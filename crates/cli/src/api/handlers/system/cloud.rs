@@ -442,9 +442,9 @@ pub async fn desktop_auth_callback(
         Err((code, msg)) => {
             let html = format!(
                 r#"<!DOCTYPE html><html><body style="font-family: sans-serif; text-align: center; padding: 3rem;">
-                <h2 style="color: #ef4444;">Xác thực không thành công ({})</h2>
+                <h2 style="color: #ef4444;">Authentication failed ({})</h2>
                 <p>{}</p>
-                <p>Vui lòng mở lại Desk và thử lại.</p></body></html>"#,
+                <p>Please reopen Desk and try again.</p></body></html>"#,
                 code, msg
             );
             (code, [("content-type", "text/html; charset=utf-8")], html).into_response()

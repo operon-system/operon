@@ -201,15 +201,15 @@ use utoipa_swagger_ui::SwaggerUi;
         )
     ),
     tags(
-        (name = "Health", description = "System health check endpoints"),
-        (name = "Jobs", description = "Workflow job dispatching and execution telemetry endpoints"),
-        (name = "Tasks", description = "SQLite automation tasks linked to browser profiles"),
         (name = "Browsers", description = "Chromium instance lifecycle and profile isolation endpoints"),
+        (name = "Events", description = "Real-time SSE and WebSocket telemetry endpoints"),
         (name = "History", description = "Execution audit history and log queries"),
-        (name = "Storage", description = "Local SQLite variables, tables, and workflow storage endpoints"),
-        (name = "System", description = "System metrics and developer studio launcher"),
+        (name = "Jobs", description = "Workflow job dispatching and execution telemetry endpoints"),
         (name = "Lint", description = "Workflow static analysis endpoints"),
-        (name = "Settings", description = "Core runtime configuration endpoints")
+        (name = "Secrets", description = "Workspace secret store and key rotation endpoints"),
+        (name = "Settings", description = "Core runtime configuration endpoints"),
+        (name = "System", description = "System metrics, cloud pairing, and developer studio endpoints"),
+        (name = "Tasks", description = "SQLite automation tasks linked to browser profiles")
     )
 )]
 pub struct ApiDoc;

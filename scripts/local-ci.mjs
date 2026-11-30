@@ -106,6 +106,8 @@ function suiteFingerprint(name, steps) {
         'AGENTS.md',
         'SECURITY.md',
         'CODE_OF_CONDUCT.md',
+        '.github',
+        '.vscode',
       ]);
     }
     return hash.digest('hex');

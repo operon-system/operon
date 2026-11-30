@@ -1,4 +1,4 @@
-name: "Release: opn Local Bridge"
+name: "Release: Operon CLI"
 
 on:
   push:
@@ -95,7 +95,7 @@ jobs:
           cache-workspace-crates: true
           key: ${{ matrix.target }}
 
-      - name: Build opn binary
+      - name: Build operon binary
         shell: bash
         run: |
           cargo build --release --bin operon --target ${{ matrix.target }}

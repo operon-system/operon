@@ -96,6 +96,8 @@ scanRepoAliases('docs', rootDir, [
   'AGENTS.md',
   'SECURITY.md',
   'CODE_OF_CONDUCT.md',
+  '.github/',
+  '.vscode/',
 ]);
 
 if (errors.length > 0) {
