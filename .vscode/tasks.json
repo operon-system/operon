@@ -71,14 +71,12 @@
       "label": "dev: cli",
       "type": "shell",
       "command": "cargo run --bin operon -- ${input:opnArgs}",
-      "options": { "cwd": "${workspaceFolder}/core" },
       "problemMatcher": []
     },
     {
       "label": "dev: cli daemon",
       "type": "shell",
       "command": "cargo run --bin operon -- daemon start -H 127.0.0.1 -p 8765",
-      "options": { "cwd": "${workspaceFolder}/core" },
       "isBackground": true,
       "presentation": { "panel": "dedicated" },
       "problemMatcher": []
@@ -87,14 +85,12 @@
       "label": "core: daemon stop",
       "type": "shell",
       "command": "cargo run --bin operon -- daemon stop",
-      "options": { "cwd": "${workspaceFolder}/core" },
       "problemMatcher": []
     },
     {
       "label": "core: check",
       "type": "shell",
       "command": "cargo check --workspace --all-targets",
-      "options": { "cwd": "${workspaceFolder}/core" },
       "group": { "kind": "build", "isDefault": true },
       "problemMatcher": []
     },
@@ -102,14 +98,12 @@
       "label": "core: fmt",
       "type": "shell",
       "command": "cargo fmt --all",
-      "options": { "cwd": "${workspaceFolder}/core" },
       "problemMatcher": []
     },
     {
       "label": "core: test",
       "type": "shell",
       "command": "cargo test --workspace --lib --bins --tests",
-      "options": { "cwd": "${workspaceFolder}/core" },
       "group": { "kind": "test", "isDefault": true },
       "problemMatcher": []
     },

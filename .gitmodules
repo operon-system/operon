@@ -1,7 +1,4 @@
 [submodule "console"]
 	path = console
-	url = https://github.com/tuquet/console.git
+	url = https://github.com/operon-system/console.git
 	branch = main
-[submodule "core"]
-	path = core
-	url = https://github.com/tuquet/core.git

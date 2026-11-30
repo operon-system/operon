@@ -12,7 +12,7 @@ const CACHE_PATH = path.join(LOGS_DIR, '.ci-cache.json');
 
 const SUITES = {
   core: {
-    cwd: path.join(ROOT, 'core'),
+    cwd: ROOT,
     steps: [
       ['cargo fmt', 'cargo fmt --all -- --check'],
       ['cargo clippy', 'cargo clippy --workspace --all-targets -- -D warnings'],
@@ -60,10 +60,11 @@ function hashFile(hash, filePath) {
   return hash.update(fs.readFileSync(filePath));
 }
 
-function hashGitRepo(hash, repoDir) {
+function hashGitRepo(hash, repoDir, pathFilters = []) {
   hash.update(execFileSync('git', ['rev-parse', 'HEAD'], { cwd: repoDir, encoding: 'utf8' }));
-  hash.update(execFileSync('git', ['diff', 'HEAD'], { cwd: repoDir, maxBuffer: 50 * 1024 * 1024 }));
-  const untracked = execFileSync('git', ['ls-files', '--others', '--exclude-standard', '-z'], { cwd: repoDir, encoding: 'utf8' });
+  const filterArgs = pathFilters.length ? ['--', ...pathFilters] : [];
+  hash.update(execFileSync('git', ['diff', 'HEAD', ...filterArgs], { cwd: repoDir, maxBuffer: 50 * 1024 * 1024 }));
+  const untracked = execFileSync('git', ['ls-files', '--others', '--exclude-standard', '-z', ...filterArgs], { cwd: repoDir, encoding: 'utf8' });
   for (const rel of untracked.split('\0').filter(Boolean).sort()) {
     hash.update(rel);
     hashFile(hash, path.join(repoDir, rel));
@@ -77,8 +78,8 @@ function suiteFingerprint(name, steps) {
   hashFile(hash, fileURLToPath(import.meta.url));
   try {
     if (name === 'core') {
-      hashGitRepo(hash, path.join(ROOT, 'core'));
-      hash.update(execFileSync('rustc', ['--version'], { cwd: path.join(ROOT, 'core'), encoding: 'utf8' }));
+      hashGitRepo(hash, ROOT, ['crates', 'Cargo.toml', 'Cargo.lock']);
+      hash.update(execFileSync('rustc', ['--version'], { cwd: ROOT, encoding: 'utf8' }));
     } else if (name === 'console') {
       hashGitRepo(hash, path.join(ROOT, 'console'));
       const modYaml = path.join(ROOT, 'console', 'node_modules', '.modules.yaml');
@@ -91,7 +92,7 @@ function suiteFingerprint(name, steps) {
       hashFile(hash, path.join(ROOT, 'GLOSSARY.json'));
       hashFile(hash, path.join(ROOT, 'scripts', 'check-glossary.mjs'));
       hashGitRepo(hash, path.join(ROOT, 'console'));
-      hashGitRepo(hash, path.join(ROOT, 'core'));
+      hashGitRepo(hash, ROOT, ['crates']);
     }
     return hash.digest('hex');
   } catch {

@@ -1,0 +1,71 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "OperonBrowserConfig",
+  "description": "Configuration schema for Dedicated Isolated Chromium Runtime (~/.operon/browser/browser.json)",
+  "type": "object",
+  "properties": {
+    "$schema": {
+      "type": "string",
+      "description": "JSON Schema reference URL"
+    },
+    "active_version": {
+      "type": "string",
+      "default": "148.0.7778.215",
+      "description": "Active Chromium Golden LTS engine revision"
+    },
+    "active_runtime": {
+      "type": "string",
+      "default": "stealth",
+      "description": "Active runtime engine descriptor or alias ('stealth', 'lts')"
+    },
+    "default_browser": {
+      "type": "string",
+      "default": "chromium",
+      "enum": ["chromium", "chrome", "edge", "brave"],
+      "description": "Primary dedicated browser family"
+    },
+    "headless": {
+      "type": "boolean",
+      "default": false,
+      "description": "Launch browser in headless background mode by default"
+    },
+    "viewport_width": {
+      "type": "integer",
+      "default": 1280,
+      "description": "Default window and viewport render width in pixels"
+    },
+    "viewport_height": {
+      "type": "integer",
+      "default": 800,
+      "description": "Default window and viewport render height in pixels"
+    },
+    "default_proxy": {
+      "type": "string",
+      "description": "Default proxy server URL for launched browser sessions (e.g. socks5://127.0.0.1:1080)"
+    },
+    "default_cdp_port": {
+      "type": "integer",
+      "default": 9222,
+      "description": "Default DevTools CDP debugging port for browser automation when --cdp is enabled without port"
+    },
+    "autoload_extensions": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "default": ["automation"],
+      "description": "List of extensions automationtically injected into newly launched profiles"
+    },
+    "extra_args": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "Extra Chromium command-line switches passed on every profile launch"
+    },
+    "custom_binary_path": {
+      "type": "string",
+      "description": "Optional absolute path override to custom Chromium executable"
+    }
+  }
+}

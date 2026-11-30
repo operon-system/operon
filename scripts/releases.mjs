@@ -74,7 +74,7 @@ async function main() {
 
   const tagIdx = args.indexOf('--tag');
   const selectedTag = tagIdx >= 0 ? args[tagIdx + 1] : undefined;
-  const cliCargo = fs.readFileSync(path.join(ROOT, 'core/crates/cli/Cargo.toml'), 'utf8');
+  const cliCargo = fs.readFileSync(path.join(ROOT, 'crates/cli/Cargo.toml'), 'utf8');
   const cliVersion = cliCargo.match(/^version\s*=\s*"([^"]+)"/m)?.[1] ?? 'unknown';
   const consoleVersion = readJson('console/release/version.json').version ?? 'unknown';
   const { repository: repo, stateBranch } = readJson('console/release/config.json');

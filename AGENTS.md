@@ -15,19 +15,20 @@ Two decoupled planes:
 
 | Subsystem | Path | Stack | Role |
 | :--- | :--- | :--- | :--- |
-| **CLI** | `./core/crates/cli` | Rust (Axum, Clap, Tokio) | `opn` binary, `daemon` API (`:8765`) (`tuquet/core`). |
-| **Worker** | `./core/crates/daemon` | Rust (Tokio, PostgREST) | Process supervisor & cloud claim loop (`tuquet/core`). |
-| **Browser** | `./core/crates/browser` | Rust (CDP, PRNG) | Stealth Chromium launcher & `browser profile` isolation (`tuquet/core`). |
-| **Console** | `./console` | Vue 3, Shadcn, Tauri v2 | `host shell`, `kernel`, `micro-app` modules (`tuquet/console`). |
+| **CLI** | `./crates/cli` | Rust (Axum, Clap, Tokio) | `opn` binary, `daemon` API (`:8765`). |
+| **Worker** | `./crates/daemon` | Rust (Tokio, PostgREST) | Process supervisor & cloud claim loop. |
+| **Browser** | `./crates/browser` | Rust (CDP, PRNG) | Stealth Chromium launcher & `browser profile` isolation. |
+| **Cloud** | `./supabase` | Supabase (Postgres, RLS, Vault) | Control plane migrations, plugins, seeds & isolation checks. |
+| **Console** | `./console` | Vue 3, Shadcn, Tauri v2 | `host shell`, `kernel`, `micro-app` modules (`operon-system/console`). |
 | **Docs** | `./docs` | Markdown, Kanban | Glossary, ADRs, specs, roadmaps, phase boards. |
-| **CI/CD** | `./.github` | GitHub Actions | Centralized workflows for `core`, `console`, umbrella. |
+| **CI/CD** | `./.github` | GitHub Actions | Centralized workflows for Rust, `console`, Docker. |
 
 ## 3. Local CI/CD & Verification
 
 Run locally before pushing (mirrors `.github/workflows/ci.yml` & `console-quality.yml`; tasks in [`.vscode/tasks.json`](./.vscode/tasks.json) invoke [`scripts/local-ci.mjs`](./scripts/local-ci.mjs) and write UTF-8 logs to `~/.operon/logs/ci/ci-<target>.log`, follow with `Get-Content "$env:USERPROFILE/.operon/logs/ci/ci-core.log" -Encoding utf8 -Wait`):
 
 - **Quick check (per-edit):**
-  - Core: `cargo check --manifest-path core/Cargo.toml --workspace --all-targets`
+  - Core: `cargo check --workspace --all-targets`
   - Console: `pnpm --dir console check:type`
 - **Local CI (`ci: core`, `ci: console`, `ci: docker`, `ci: all`):**
   ```bash
@@ -44,5 +45,5 @@ Run locally before pushing (mirrors `.github/workflows/ci.yml` & `console-qualit
 
 - **Minimal change:** Smallest diff that solves the task; no unrelated refactoring.
 - **Commit & push:** When finishing a coding task, only commit locally with `git commit --no-verify`; only push when the user explicitly requests it in the latest prompt. Never deploy without explicit user instruction.
-- **VPS limits (3.8GB RAM / 2 Cores):** **NEVER** run `cargo build --release` on host; clean `core/target/` if disk $> 85\%$.
-- **Progressive discovery:** Inspect `./GLOSSARY.json`, `./core/AGENTS.md`, or `./console/AGENTS.md` only when working in that domain.
+- **VPS limits (3.8GB RAM / 2 Cores):** **NEVER** run `cargo build --release` on host; clean `target/` if disk $> 85\%$.
+- **Progressive discovery:** Inspect `./GLOSSARY.json`, `./supabase/`, or `./console/AGENTS.md` only when working in that domain.

@@ -10,7 +10,7 @@ depends_on: [CLI-001]
 # CLI-002: CLI-Centric Install, `desk` Launcher & `update`
 
 ## Goal
-Standardize end-user installation and launch around the CLI (`operon` primary binary, `opn` CLI alias, `~/.operon` SSOT directory), ensuring the local `daemon` runs before any `host shell` surface (Web or Tauri Desktop) and enabling automatic install/update from `tuquet/operon` releases.
+Standardize end-user installation and launch around the CLI (`operon` primary binary, `opn` CLI alias, `~/.operon` SSOT directory), ensuring the local `daemon` runs before any `host shell` surface (Web or Tauri Desktop) and enabling automatic install/update from `operon-system/operon` releases.
 
 ---
 
@@ -25,7 +25,7 @@ Standardize end-user installation and launch around the CLI (`operon` primary bi
 
 ---
 
-## 2. Release Assets & Tag Mapping (`tuquet/operon`)
+## 2. Release Assets & Tag Mapping (`operon-system/operon`)
 
 - **CLI (`core-v*`, marks GitHub `/releases/latest`):**
   - Assets: `operon-<os>-<arch>[.exe]`, `install.ps1`, `install.sh`, `SHA256SUMS.txt`.
@@ -36,7 +36,7 @@ Standardize end-user installation and launch around the CLI (`operon` primary bi
 
 ## 3. Initial CLI Installation (`install.ps1` / `install.sh`)
 
-1. Download `operon-<os>-<arch>[.exe]` and `SHA256SUMS.txt` from `tuquet/operon/releases/latest/download`.
+1. Download `operon-<os>-<arch>[.exe]` and `SHA256SUMS.txt` from `operon-system/operon/releases/latest/download`.
 2. **Integrity (Fail-Fast):** Compute SHA256 and abort immediately on hash mismatch; never fall through with a warning when `SHA256SUMS.txt` is present.
 3. **Safe Replace:** Stop any active `daemon`, wait for process exit / file unlock, install `operon` and `opn` alias into `~/.operon/bin`, and add `~/.operon/bin` to user `PATH` idempotently.
 4. **Daemon Autostart & Readiness:** Because `daemon` (`127.0.0.1:8765`) is required before opening the Web or Desktop `host shell`:
@@ -63,7 +63,7 @@ Unifies and replaces legacy `desktop` (`desktop` becomes `desk`; Tauri Desktop i
 
 Canonical command is **`opn update`** (replaces all `opn upgrade` strings in CLI messages/banners).
 
-1. **Background Check:** Non-blocking 24h check queries `tuquet/operon/releases/latest` (normalizing `core-v` and `v` tags) and caches update availability.
+1. **Background Check:** Non-blocking 24h check queries `operon-system/operon/releases/latest` (normalizing `core-v` and `v` tags) and caches update availability.
 2. **Interactive / Explicit `opn update` (`--desk`, `--all`, `--yes`):**
    - Fetch target manifest/assets (CLI from `core-v*`, Desktop from `release-state/updates/<channel>/latest.json`), verify SHA256 / Ed25519 signature, and replace binaries safely (stopping active `daemon` / Desktop processes first).
    - **Restart Confirmation:** If `daemon` was running before update, prompt to confirm restarting `daemon` (`Restart daemon now? [Y/n]`; auto-confirm with `--yes`).

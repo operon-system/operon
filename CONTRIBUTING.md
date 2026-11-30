@@ -7,7 +7,7 @@ git clone --recurse-submodules https://github.com/<your-username>/operon.git
 cd operon
 cp .env.example .env
 pnpm --dir console install
-cargo check --manifest-path core/Cargo.toml --workspace
+cargo check --workspace
 ```
 
 Requires **Git**, **Rust** (edition 2024), **Node 20+**, **pnpm 9+**, and optionally **Docker**.
@@ -24,10 +24,10 @@ node scripts/db-reset.mjs
 # Options
 node scripts/db-reset.mjs --workspace <id>   # Reset/seed a specific workspace
 node scripts/db-reset.mjs --all              # Clear all workspaces before seeding
-node scripts/db-reset.mjs --offline          # Run core/crates/cli/examples/db_reset.rs directly
+node scripts/db-reset.mjs --offline          # Run crates/cli/examples/db_reset.rs directly
 ```
 
-- Single source of truth for fixtures lives in `core/crates/cli/src/infrastructure/db/seed.rs`.
+- Single source of truth for fixtures lives in `crates/cli/src/infrastructure/db/seed.rs`.
 - VS Code task: **Run Task → `db: reset`**.
 - Drizzle (`@operon/local-db`) schema migrations: `pnpm --dir console --filter @operon/local-db db:generate`.
 
@@ -49,7 +49,7 @@ node scripts/local-ci.mjs all      # full local suite
 - **Core CLI (`opn`):** Push tag `core-v*` (or `workflow_dispatch`) to trigger `.github/workflows/release.yml`.
 - **Desktop Binaries (Tauri):** Trigger `.github/workflows/console-release-prepare.yml` (`workflow_dispatch`) and `.github/workflows/console-release.yml` (currently manual `workflow_dispatch` only; tag trigger `console-v*` is paused).
 - **Check release status & install commands:** `node scripts/releases.mjs --commands`.
-- **Host / VPS guardrails:** Never run `cargo build --release` on low-RAM hosts; keep `core/target/` disk usage under 85%.
+- **Host / VPS guardrails:** Never run `cargo build --release` on low-RAM hosts; keep `target/` disk usage under 85%.
 
 ## Commits & PRs
 
@@ -59,5 +59,5 @@ node scripts/local-ci.mjs all      # full local suite
 
 ## Links
 
-- **Discussions:** [tuquet/operon/discussions](https://github.com/tuquet/operon/discussions)
-- **Security:** [core/SECURITY.md](core/SECURITY.md)
+- **Discussions:** [operon-system/operon/discussions](https://github.com/operon-system/operon/discussions)
+- **Security:** [SECURITY.md](SECURITY.md)

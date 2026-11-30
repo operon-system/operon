@@ -86,11 +86,11 @@ async function main() {
     }
   }
 
-  console.log('[db-reset] Running offline SQLite reset & seed via core...');
+  console.log('[db-reset] Running offline SQLite reset & seed via crates/cli...');
   const cargoArgs = [
     'run',
     '--manifest-path',
-    path.join(ROOT, 'core', 'Cargo.toml'),
+    path.join(ROOT, 'Cargo.toml'),
     '-p',
     'operon',
     '--example',

@@ -17,14 +17,10 @@ jobs:
   verify:
     name: Verify Workspace
     runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: core
     steps:
       - name: Checkout Code
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          submodules: recursive
           persist-credentials: false
 
       - name: Read toolchain pin
@@ -40,7 +36,6 @@ jobs:
       - name: Rust Cache
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
-          workspaces: core -> target
           cache-workspace-crates: true
 
       - name: Format Check
@@ -77,14 +72,10 @@ jobs:
           #   bin: operon
           #   asset: operon-macos-x64
     runs-on: ${{ matrix.os }}
-    defaults:
-      run:
-        working-directory: core
     steps:
       - name: Checkout Code
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          submodules: recursive
           persist-credentials: false
 
       - name: Read toolchain pin
@@ -101,7 +92,6 @@ jobs:
       - name: Rust Cache
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
-          workspaces: core -> target
           cache-workspace-crates: true
           key: ${{ matrix.target }}
 
@@ -116,7 +106,7 @@ jobs:
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: ${{ matrix.asset }}
-          path: core/dist/${{ matrix.asset }}
+          path: dist/${{ matrix.asset }}
 
   release:
     name: Publish GitHub Release
@@ -126,7 +116,6 @@ jobs:
       - name: Checkout Code
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          submodules: recursive
           persist-credentials: false
 
       - name: Download All Artifacts
@@ -137,8 +126,8 @@ jobs:
 
       - name: Copy Installers & Compute Checksums
         run: |
-          cp core/crates/cli/install.ps1 release-assets/install.ps1
-          cp core/crates/cli/install.sh release-assets/install.sh
+          cp crates/cli/install.ps1 release-assets/install.ps1
+          cp crates/cli/install.sh release-assets/install.sh
           cd release-assets
           sha256sum operon-* > SHA256SUMS.txt
           cat SHA256SUMS.txt

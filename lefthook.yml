@@ -3,7 +3,7 @@ pre-commit:
   commands:
     rustfmt:
       glob: "*.rs"
-      run: cargo fmt --manifest-path core/Cargo.toml --all -- --check
+      run: cargo fmt --all -- --check
     docker-compose:
       glob: "docker-compose.yml"
       run: docker compose config -q

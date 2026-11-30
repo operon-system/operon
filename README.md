@@ -27,8 +27,9 @@ Operon is an execution runtime and browser orchestration platform built in Rust,
 ```text
 operon/
 ├── .github/             # Centralized CI/CD workflows
-├── console/             # Submodule (tuquet/console) — Vue 3 host shell, micro-apps, Tauri v2
-├── core/                # Submodule (tuquet/core) — Rust workspace (crates/cli, daemon, browser)
+├── crates/              # Rust workspace (cli, daemon, browser)
+├── supabase/            # Cloud control plane (migrations, plugins, seeds)
+├── console/             # Submodule (operon-system/console) — Vue 3 host shell, micro-apps, Tauri v2
 ├── docs/                # Specs, ADRs, ROADMAP.md
 └── docker-compose.yml   # Local stack
 ```
@@ -36,7 +37,7 @@ operon/
 ## Quickstart
 
 ```bash
-git clone --recurse-submodules https://github.com/tuquet/operon.git
+git clone --recurse-submodules https://github.com/operon-system/operon.git
 cd operon
 cp .env.example .env
 ```
@@ -50,8 +51,8 @@ docker compose up -d
 **Local dev:**
 ```bash
 # Core (Rust)
-cargo check --manifest-path core/Cargo.toml --workspace
-cargo run --manifest-path core/Cargo.toml -p operon --bin operon -- doctor
+cargo check --workspace
+cargo run -p operon --bin operon -- doctor
 
 # Console (Frontend / Tauri)
 pnpm --dir console install

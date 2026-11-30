@@ -26,7 +26,7 @@ erDiagram
 ```
 
 - **Local DB (SQLite — `~/.operon/data/operon.sqlite` & `@operon/local-db`):**
-  - Core SQLite (`core/crates/cli`) owns device-local runtime tables `browsers`, `tasks` (`browser_id` FK → `browsers(id) ON DELETE SET NULL`), `jobs` (`browser_id` & `task_id` FKs), `logs` (`job_id` FK `ON DELETE CASCADE`), and `system_settings` (drops legacy `workflows`).
+  - Core SQLite (`crates/cli`) owns device-local runtime tables `browsers`, `tasks` (`browser_id` FK → `browsers(id) ON DELETE SET NULL`), `jobs` (`browser_id` & `task_id` FKs), `logs` (`job_id` FK `ON DELETE CASCADE`), and `system_settings` (drops legacy `workflows`).
   - `@operon/local-db` (Drizzle) mirrors the cloud-aligned schema (`browser_profiles`, `proxies`, `workflows`, `tasks` with `profile_id` FK, `jobs`, `execution_logs`, `assets`) scoped by `workspace_id`.
   - Both enforce `PRAGMA foreign_keys = ON` with `ON DELETE SET NULL` from `tasks` and `jobs` to their parent browser/profile.
 - **Cloud DB (Postgres + RLS):**

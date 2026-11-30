@@ -1,0 +1,89 @@
+### Automation Runner - Browser Profiles & Lifecycle Isolation
+@baseUrl = http://127.0.0.1:8765
+@contentType = application/json
+
+### 4.1 List Browser Profiles (scoped by workspace)
+GET {{baseUrl}}/api/v1/browsers?workspaceId=local-default
+
+### 4.2 Create Browser Profile (Fingerprint & Proxy)
+# @name createProfile
+POST {{baseUrl}}/api/v1/browsers
+Content-Type: {{contentType}}
+
+{
+  "workspaceId": "local-default",
+  "name": "Dev Automation Profile",
+  "groupName": "marketing",
+  "tags": ["sea", "qa"],
+  "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+  "timezone": "Asia/Ho_Chi_Minh",
+  "proxy": "socks5://127.0.0.1:1080",
+  "fingerprintConfig": {
+    "osPlatform": "windows",
+    "hardwareConcurrency": 8,
+    "deviceMemoryGb": 16,
+    "webrtcMode": "proxy_shielded"
+  }
+}
+
+### 4.3 Inspect Browser Profile Detail
+@targetProfileId = {{createProfile.response.body.id}}
+GET {{baseUrl}}/api/v1/browsers/{{targetProfileId}}
+
+### 4.4 Partial Update Browser Profile (PATCH preserves omitted fields)
+PATCH {{baseUrl}}/api/v1/browsers/{{targetProfileId}}
+Content-Type: {{contentType}}
+
+{
+  "name": "Updated Dev Automation Profile",
+  "timezone": "UTC"
+}
+
+### 4.5 Probe Proxy Connectivity
+POST {{baseUrl}}/api/v1/browsers/proxy/probe
+Content-Type: {{contentType}}
+
+{
+  "proxy": "socks5://127.0.0.1:1080",
+  "timeoutSecs": 5
+}
+
+### 4.6 Clone Browser Profile (fresh seed)
+POST {{baseUrl}}/api/v1/browsers/{{targetProfileId}}/clone
+Content-Type: {{contentType}}
+
+{
+  "targetWorkspaceId": "local-default"
+}
+
+### 4.7 Move Browser Profile to Another Workspace
+POST {{baseUrl}}/api/v1/browsers/{{targetProfileId}}/move
+Content-Type: {{contentType}}
+
+{
+  "targetWorkspaceId": "local-staging"
+}
+
+### 4.8 Set Workspace Default Browser Profile
+POST {{baseUrl}}/api/v1/browsers/{{targetProfileId}}/set-default
+
+### 4.9 Launch Browser Session
+POST {{baseUrl}}/api/v1/browsers/{{targetProfileId}}/session
+Content-Type: {{contentType}}
+
+{
+  "headless": false,
+  "startUrl": "https://www.google.com"
+}
+
+### 4.10 Close Browser Session
+DELETE {{baseUrl}}/api/v1/browsers/{{targetProfileId}}/session
+
+### 4.11 Clean All Active Chromium Sessions
+DELETE {{baseUrl}}/api/v1/browsers/sessions
+
+### 4.12 Delete Browser Profile
+DELETE {{baseUrl}}/api/v1/browsers/{{targetProfileId}}?force=false
+
+### 4.13 Negative Test - Missing Browser Profile (Expect 404 Not Found)
+GET {{baseUrl}}/api/v1/browsers/non-existent-profile-uuid

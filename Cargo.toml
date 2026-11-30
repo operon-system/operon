@@ -1,0 +1,10 @@
+[workspace]
+members = [
+    "crates/cli",
+    "crates/daemon",
+    "crates/browser",
+]
+resolver = "2"
+
+[workspace.metadata.ci]
+rust-toolchain = "1.99.1"

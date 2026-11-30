@@ -44,6 +44,6 @@ flowchart LR
 
 ## 5. Checks
 - `node scripts/local-ci.mjs glossary`
-- `cargo clippy --manifest-path core/Cargo.toml --workspace --all-targets -- -D warnings`
-- `cargo test --manifest-path core/Cargo.toml --workspace --lib --tests`
+- `cargo clippy --workspace --all-targets -- -D warnings`
+- `cargo test --workspace --lib --tests`
 - `node scripts/local-ci.mjs console`

@@ -25,12 +25,12 @@ function main() {
   if (!sub.ok || uninit) add('submodules', 'FAIL', sub.ok ? `${uninit} uninitialized` : 'git failed', 'git submodule update --init --recursive');
   else add('submodules', dirty ? 'WARN' : 'OK', `${subLines.length} ready${dirty ? `, ${dirty} modified` : ''}`);
 
-  const rustPin = fs.readFileSync(path.join(ROOT, 'core/Cargo.toml'), 'utf8').match(/^\s*rust-toolchain\s*=\s*"([^"]+)"/m)?.[1] ?? '';
-  const rustc = runCheck('rustc --version', path.join(ROOT, 'core'));
+  const rustPin = fs.readFileSync(path.join(ROOT, 'Cargo.toml'), 'utf8').match(/^\s*rust-toolchain\s*=\s*"([^"]+)"/m)?.[1] ?? '';
+  const rustc = runCheck('rustc --version', ROOT);
   if (!rustc.ok) add('rustc', 'FAIL', 'missing', 'Install Rust via rustup');
   else add('rustc', rustPin && !rustc.out.includes(rustPin) ? 'WARN' : 'OK', `${rustc.out} (pin: ${rustPin || 'none'})`);
 
-  const rustTools = runCheck('cargo clippy --version', path.join(ROOT, 'core')).ok && runCheck('cargo fmt --version', path.join(ROOT, 'core')).ok;
+  const rustTools = runCheck('cargo clippy --version', ROOT).ok && runCheck('cargo fmt --version', ROOT).ok;
   add('rust-tools', rustTools ? 'OK' : 'FAIL', rustTools ? 'clippy + rustfmt' : 'missing', 'rustup component add clippy rustfmt');
 
   const wantNode = fs.readFileSync(path.join(ROOT, 'console/.node-version'), 'utf8').trim();

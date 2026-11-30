@@ -1,0 +1,1690 @@
+{
+  "$schema": "https://operon.com/schema/cli.manifest.schema.json",
+  "name": "operon",
+  "version": "1.0.0",
+  "description": "- Autonomous Browser Automation & Distributed Mesh Runtime",
+  "homepage": "https://operon.com",
+  "repository": "https://github.com/operon/cli",
+  "brand": {
+    "productName": "Operon",
+    "cliAlias": "operon",
+    "canonicalRoot": "operon",
+    "category": "Hạ tầng Tự động hóa & Trình duyệt Ẩn danh All-in-One",
+    "tagline": "Vũ khí All-in-One miễn phí chuẩn kỹ thuật cao dành cho dân MMO, Dropshipping và Web Scraper.",
+    "organization": "Operon",
+    "mcpServerName": "operon",
+    "telegram": "operon"
+  },
+  "pillars": [
+    "system",
+    "automation",
+    "browser",
+    "runner",
+    "cloud"
+  ],
+  "commands": [
+    {
+      "id": "operon.automation.inspect",
+      "route": [
+        "automation",
+        "inspect"
+      ],
+      "pillar": "automation",
+      "title": "Inspect Workflow DAG",
+      "description": "Inspect and validate a workflow JSON file, its block sequence, and parameters.",
+      "arguments": [
+        {
+          "name": "workflow",
+          "type": "string",
+          "required": true,
+          "description": "Path to workflow file or saved workflow ID."
+        }
+      ],
+      "mcp": {
+        "tool_name": "workflow_inspect",
+        "exported": true
+      }
+    },
+    {
+      "id": "operon.automation.probe",
+      "route": [
+        "automation",
+        "probe"
+      ],
+      "pillar": "automation",
+      "title": "Probe Automation Engine",
+      "description": "Probe Automation manifest capabilities and protocol version."
+    },
+    {
+      "id": "operon.automation.run",
+      "route": [
+        "automation",
+        "run"
+      ],
+      "pillar": "automation",
+      "title": "Execute Automation Workflow",
+      "description": "Execute a DAG workflow directly via Chromium automation daemon.",
+      "arguments": [
+        {
+          "name": "workflow_pos",
+          "type": "string",
+          "required": false,
+          "description": "Positional path or saved workflow ID."
+        }
+      ],
+      "options": [
+        {
+          "name": "workflow",
+          "short": "w",
+          "type": "string",
+          "description": "Path to workflow JSON file or stored workflow ID."
+        },
+        {
+          "name": "headless",
+          "type": "boolean",
+          "default": false,
+          "description": "Run browser in headless mode."
+        },
+        {
+          "name": "var",
+          "short": "p",
+          "type": "string",
+          "description": "Workflow variable overrides in KEY=VALUE format."
+        },
+        {
+          "name": "timeout",
+          "short": "t",
+          "type": "integer",
+          "description": "Optional execution timeout in seconds."
+        }
+      ],
+      "mcp": {
+        "tool_name": "workflow_run",
+        "exported": true
+      }
+    },
+    {
+      "id": "operon.automation.studio",
+      "route": [
+        "automation",
+        "studio"
+      ],
+      "pillar": "automation",
+      "title": "Launch Automation Web Studio",
+      "description": "Launch Automation Web Studio in default system browser."
+    },
+    {
+      "id": "operon.automation.workflow.delete",
+      "route": [
+        "automation",
+        "workflow",
+        "delete"
+      ],
+      "pillar": "automation",
+      "title": "Delete Stored Workflow",
+      "description": "Delete a workflow from database and vault.",
+      "arguments": [
+        {
+          "name": "id",
+          "type": "string",
+          "required": true,
+          "description": "Workflow ID to delete."
+        }
+      ],
+      "options": [
+        {
+          "name": "vault",
+          "type": "boolean",
+          "default": true,
+          "description": "Also delete from vault directory if present."
+        }
+      ]
+    },
+    {
+      "id": "operon.automation.workflow.export",
+      "route": [
+        "automation",
+        "workflow",
+        "export"
+      ],
+      "pillar": "automation",
+      "title": "Export Workflow File",
+      "description": "Export a workflow from database or vault to a JSON file.",
+      "arguments": [
+        {
+          "name": "id",
+          "type": "string",
+          "required": true,
+          "description": "Workflow ID or Name to export."
+        }
+      ],
+      "options": [
+        {
+          "name": "output",
+          "short": "o",
+          "type": "path",
+          "description": "Destination file path (default: <id>.workflow.json)."
+        }
+      ]
+    },
+    {
+      "id": "operon.automation.workflow.import",
+      "route": [
+        "automation",
+        "workflow",
+        "import"
+      ],
+      "pillar": "automation",
+      "title": "Import Workflow File",
+      "description": "Import a workflow file (.json) into SQLite database and vault.",
+      "arguments": [
+        {
+          "name": "file",
+          "type": "path",
+          "required": true,
+          "description": "Path to workflow JSON file (.workflow.json or .json)."
+        }
+      ],
+      "options": [
+        {
+          "name": "id",
+          "type": "string",
+          "description": "Custom identifier for the workflow."
+        },
+        {
+          "name": "name",
+          "short": "n",
+          "type": "string",
+          "description": "Custom display name for the workflow."
+        },
+        {
+          "name": "description",
+          "short": "d",
+          "type": "string",
+          "description": "Custom description for the workflow."
+        }
+      ]
+    },
+    {
+      "id": "operon.automation.workflow.info",
+      "route": [
+        "automation",
+        "workflow",
+        "info"
+      ],
+      "pillar": "automation",
+      "title": "Inspect Stored Workflow Details",
+      "description": "Inspect details, triggers, parameters, and block sequence of a stored workflow.",
+      "arguments": [
+        {
+          "name": "id",
+          "type": "string",
+          "required": true,
+          "description": "Workflow ID or Name."
+        }
+      ]
+    },
+    {
+      "id": "operon.automation.workflow.list",
+      "route": [
+        "automation",
+        "workflow",
+        "list"
+      ],
+      "pillar": "automation",
+      "title": "List Stored Workflows",
+      "description": "List all workflows saved in SQLite database and local file vault.",
+      "options": [
+        {
+          "name": "search",
+          "short": "s",
+          "type": "string",
+          "description": "Filter workflows by keyword."
+        },
+        {
+          "name": "format",
+          "short": "f",
+          "type": "string",
+          "default": "json",
+          "description": "Output format: json, table, or card (default: json)."
+        },
+        {
+          "name": "table",
+          "type": "boolean",
+          "default": false,
+          "description": "Display formatted terminal table view (shortcut for -f table)."
+        },
+        {
+          "name": "card",
+          "short": "c",
+          "type": "boolean",
+          "default": false,
+          "description": "Display rich visual card view (shortcut for -f card)."
+        },
+        {
+          "name": "json",
+          "short": "j",
+          "type": "boolean",
+          "default": true,
+          "description": "Output results in raw JSON format (default)."
+        }
+      ],
+      "mcp": {
+        "tool_name": "workflow_list",
+        "exported": true
+      }
+    },
+    {
+      "id": "operon.browser.clean",
+      "route": [
+        "browser",
+        "clean"
+      ],
+      "pillar": "browser",
+      "title": "Clean Browser Runtimes",
+      "description": "Delete installed browser runtime to reclaim disk space."
+    },
+    {
+      "id": "operon.browser.ext.add",
+      "route": [
+        "browser",
+        "ext",
+        "add"
+      ],
+      "pillar": "browser",
+      "title": "Add Local Extension",
+      "description": "Register a new browser extension from an unpacked directory.",
+      "arguments": [
+        {
+          "name": "path",
+          "type": "path",
+          "required": true,
+          "description": "Path to unpacked extension directory containing manifest.json."
+        }
+      ],
+      "options": [
+        {
+          "name": "id",
+          "short": "i",
+          "type": "string",
+          "description": "Optional custom ID for the extension (defaults to slugified manifest name)."
+        }
+      ]
+    },
+    {
+      "id": "operon.browser.ext.catalog",
+      "route": [
+        "browser",
+        "ext",
+        "catalog"
+      ],
+      "pillar": "browser",
+      "title": "Browse Extensions Catalog",
+      "description": "Browse and search available extensions from scoop catalog.",
+      "arguments": [
+        {
+          "name": "query",
+          "type": "string",
+          "required": false,
+          "description": "Optional keyword to filter extensions."
+        }
+      ]
+    },
+    {
+      "id": "operon.browser.ext.disable",
+      "route": [
+        "browser",
+        "ext",
+        "disable"
+      ],
+      "pillar": "browser",
+      "title": "Disable Extension",
+      "description": "Disable an extension.",
+      "arguments": [
+        {
+          "name": "id",
+          "type": "string",
+          "required": true,
+          "description": "Extension ID to disable."
+        }
+      ]
+    },
+    {
+      "id": "operon.browser.ext.enable",
+      "route": [
+        "browser",
+        "ext",
+        "enable"
+      ],
+      "pillar": "browser",
+      "title": "Enable Extension",
+      "description": "Enable an extension for automationted browser sessions.",
+      "arguments": [
+        {
+          "name": "id",
+          "type": "string",
+          "required": true,
+          "description": "Extension ID to enable."
+        }
+      ]
+    },
+    {
+      "id": "operon.browser.ext.info",
+      "route": [
+        "browser",
+        "ext",
+        "info"
+      ],
+      "pillar": "browser",
+      "title": "Extension Information",
+      "description": "Show detailed metadata and manifest for an extension.",
+      "arguments": [
+        {
+          "name": "id",
+          "type": "string",
+          "required": false,
+          "default": "automation",
+          "description": "Extension ID to inspect (defaults to 'automation')."
+        }
+      ]
+    },
+    {
+      "id": "operon.browser.ext.install",
+      "route": [
+        "browser",
+        "ext",
+        "install"
+      ],
+      "pillar": "browser",
+      "title": "Install Extension Package",
+      "description": "Download and install an extension package from scoop catalog.",
+      "arguments": [
+        {
+          "name": "id",
+          "type": "string",
+          "required": true,
+          "description": "Extension ID from catalog (e.g. 'automation', 'ublock', 'cookie-injector')."
+        }
+      ],
+      "options": [
+        {
+          "name": "force",
+          "short": "f",
+          "type": "boolean",
+          "default": false,
+          "description": "Force re-download and overwrite existing installation."
+        }
+      ]
+    },
+    {
+      "id": "operon.browser.ext.launch",
+      "route": [
+        "browser",
+        "ext",
+        "launch"
+      ],
+      "pillar": "browser",
+      "title": "Launch Browser With Extensions",
+      "description": "Launch browser with specified extension(s) or all enabled extensions.",
+      "options": [
+        {
+          "name": "ext",
+          "short": "e",
+          "type": "string",
+          "description": "Comma-separated extension IDs to load (or 'all' for all enabled)."
+        },
+        {
+          "name": "browser",
+          "short": "b",
+          "type": "string",
+          "default": "chrome",
+          "description": "Target browser to launch (chrome, edge, brave)."
+        }
+      ]
+    },
+    {
+      "id": "operon.browser.ext.list",
+      "route": [
+        "browser",
+        "ext",
+        "list"
+      ],
+      "pillar": "browser",
+      "title": "List Registered Extensions",
+      "description": "List all registered browser extensions."
+    },
+    {
+      "id": "operon.browser.ext.path",
+      "route": [
+        "browser",
+        "ext",
+        "path"
+      ],
+      "pillar": "browser",
+      "title": "Extension Filesystem Path",
+      "description": "Print the absolute filesystem path of an extension (defaults to 'automation').",
+      "arguments": [
+        {
+          "name": "id",
+          "type": "string",
+          "required": false,
+          "default": "automation",
+          "description": "Extension ID (defaults to 'automation')."
+        }
+      ]
+    },
+    {
+      "id": "operon.browser.ext.remove",
+      "route": [
+        "browser",
+        "ext",
+        "remove"
+      ],
+      "pillar": "browser",
+      "title": "Remove Extension",
+      "description": "Unregister a browser extension by ID.",
+      "arguments": [
+        {
+          "name": "id",
+          "type": "string",
+          "required": true,
+          "description": "Extension ID to remove."
+        }
+      ]
+    },
+    {
+      "id": "operon.browser.install",
+      "route": [
+        "browser",
+        "install"
+      ],
+      "pillar": "browser",
+      "title": "Install Antidetect Chromium",
+      "description": "Download and provision Chromium C++ Antidetect engine from curated manifest.",
+      "arguments": [
+        {
+          "name": "version",
+          "type": "string",
+          "required": false,
+          "description": "Target version or channel (e.g. '148', 'v148', '144', 'lts')."
+        }
+      ],
+      "options": [
+        {
+          "name": "force",
+          "short": "f",
+          "type": "boolean",
+          "default": false,
+          "description": "Force re-download even if already installed."
+        }
+      ]
+    },
+    {
+      "id": "operon.browser.launch",
+      "route": [
+        "browser",
+        "launch"
+      ],
+      "pillar": "browser",
+      "title": "Launch Browser In Profile",
+      "description": "Launch an antidetect browser profile (zero-port stealth & detached by default).",
+      "arguments": [
+        {
+          "name": "target",
+          "type": "string",
+          "required": false,
+          "description": "Target profile ID or target URL if single argument is a URL."
+        },
+        {
+          "name": "url",
+          "type": "string",
+          "required": false,
+          "description": "Optional target URL to navigate to when profile is specified."
+        }
+      ],
+      "options": [
+        {
+          "name": "cdp",
+          "type": "boolean",
+          "default": false,
+          "description": "Enable Chrome DevTools Protocol (CDP) for automation."
+        },
+        {
+          "name": "port",
+          "short": "p",
+          "type": "integer",
+          "default": 0,
+          "description": "Chrome DevTools Protocol (CDP) port (defaults to 0 for stealth; when --cdp is set without port, picks next free from 9222)."
+        },
+        {
+          "name": "foreground",
+          "short": "f",
+          "type": "boolean",
+          "default": false,
+          "description": "Run in foreground and keep terminal attached (default is detached background)."
+        },
+        {
+          "name": "headless",
+          "type": "boolean",
+          "default": false,
+          "description": "Run browser in headless mode."
+        },
+        {
+          "name": "detach",
+          "short": "d",
+          "type": "boolean",
+          "default": false,
+          "description": "Run in background without keeping terminal attached."
+        },
+        {
+          "name": "proxy",
+          "type": "string",
+          "description": "Override proxy server (e.g. socks5://127.0.0.1:1080)."
+        },
+        {
+          "name": "mode",
+          "short": "m",
+          "type": "string",
+          "default": "extension",
+          "description": "Automation mode: 'extension' (Zero-port ultra-stealth default) or 'driver' (CDP DevTools gateway)."
+        },
+        {
+          "name": "no_cdp",
+          "type": "boolean",
+          "default": false,
+          "description": "Shortcut for zero-port extension stealth mode."
+        },
+        {
+          "name": "force",
+          "type": "boolean",
+          "default": false,
+          "description": "Force launch even if profile is already running."
+        },
+        {
+          "name": "skip_proxy_check",
+          "type": "boolean",
+          "default": false,
+          "description": "Bypass pre-flight proxy healthcheck and launch immediately."
+        }
+      ]
+    },
+    {
+      "id": "operon.browser.list",
+      "route": [
+        "browser",
+        "list"
+      ],
+      "pillar": "browser",
+      "title": "List Installed Browser Engines",
+      "description": "List all locally installed Chromium runtimes on this desktop.",
+      "options": [
+        {
+          "name": "format",
+          "short": "f",
+          "type": "string",
+          "default": "json",
+          "description": "Output format: json, table, or card (default: json)."
+        },
+        {
+          "name": "table",
+          "type": "boolean",
+          "default": false,
+          "description": "Display formatted terminal table view (shortcut for -f table)."
+        },
+        {
+          "name": "card",
+          "short": "c",
+          "type": "boolean",
+          "default": false,
+          "description": "Display rich visual card view (shortcut for -f card)."
+        },
+        {
+          "name": "json",
+          "short": "j",
+          "type": "boolean",
+          "default": true,
+          "description": "Output results in raw JSON format (default)."
+        }
+      ]
+    },
+    {
+      "id": "operon.browser.path",
+      "route": [
+        "browser",
+        "path"
+      ],
+      "pillar": "browser",
+      "title": "Browser Executable Path",
+      "description": "Print the absolute executable path of the browser (for scripting / integrations)."
+    },
+    {
+      "id": "operon.browser.profile.cloud.acquire",
+      "route": [
+        "browser",
+        "profile",
+        "cloud",
+        "acquire"
+      ],
+      "pillar": "browser",
+      "title": "Acquire Cloud Profile Lease Lock",
+      "description": "Acquire exclusive distributed lease lock on a cloud browser profile.",
+      "arguments": [
+        {
+          "name": "id",
+          "type": "string",
+          "required": true,
+          "description": "Cloud Browser Profile ID (UUID) or name."
+        }
+      ],
+      "options": [
+        {
+          "name": "json",
+          "type": "boolean",
+          "default": false,
+          "description": "Output result in raw JSON format."
+        }
+      ]
+    },
+    {
+      "id": "operon.browser.profile.cloud.list",
+      "route": [
+        "browser",
+        "profile",
+        "cloud",
+        "list"
+      ],
+      "pillar": "browser",
+      "title": "List Cloud Browser Profiles",
+      "description": "List all central cloud browser profiles in current workspace.",
+      "options": [
+        {
+          "name": "json",
+          "type": "boolean",
+          "default": false,
+          "description": "Output result in raw JSON format."
+        }
+      ]
+    },
+    {
+      "id": "operon.browser.profile.cloud.release",
+      "route": [
+        "browser",
+        "profile",
+        "cloud",
+        "release"
+      ],
+      "pillar": "browser",
+      "title": "Release Cloud Profile Lease Lock",
+      "description": "Release distributed lease lock and synchronize session delta back to cloud.",
+      "arguments": [
+        {
+          "name": "id",
+          "type": "string",
+          "required": true,
+          "description": "Cloud Browser Profile ID (UUID) or name."
+        }
+      ],
+      "options": [
+        {
+          "name": "json",
+          "type": "boolean",
+          "default": false,
+          "description": "Output result in raw JSON format."
+        }
+      ]
+    },
+    {
+      "id": "operon.browser.profile.create",
+      "route": [
+        "browser",
+        "profile",
+        "create"
+      ],
+      "pillar": "browser",
+      "title": "Create Browser Profile",
+      "description": "Create a new isolated profile with deterministic hardware specs and PRNG seed.",
+      "arguments": [
+        {
+          "name": "name",
+          "type": "string",
+          "required": true,
+          "description": "Profile name (e.g. Facebook-Ad-VN, TikTok-US)."
+        }
+      ],
+      "options": [
+        {
+          "name": "seed",
+          "short": "s",
+          "type": "integer",
+          "description": "Deterministic PRNG seed (random u32 if omitted)."
+        },
+        {
+          "name": "os",
+          "type": "choice",
+          "default": "windows",
+          "description": "Operating system platform to spoof.",
+          "choices": [
+            "windows",
+            "macos",
+            "linux"
+          ]
+        },
+        {
+          "name": "cores",
+          "type": "integer",
+          "description": "CPU cores count to spoof in navigator.hardwareConcurrency."
+        },
+        {
+          "name": "ram",
+          "type": "integer",
+          "description": "RAM size in GB to spoof in navigator.deviceMemory."
+        },
+        {
+          "name": "proxy",
+          "type": "string",
+          "description": "Proxy URL to route profile traffic (e.g. socks5://127.0.0.1:1080)."
+        }
+      ]
+    },
+    {
+      "id": "operon.browser.profile.delete",
+      "route": [
+        "browser",
+        "profile",
+        "delete"
+      ],
+      "pillar": "browser",
+      "title": "Delete Browser Profile",
+      "description": "Delete a browser profile and permanently purge its sandbox directory.",
+      "arguments": [
+        {
+          "name": "id",
+          "type": "string",
+          "required": true,
+          "description": "Profile identifier or display name."
+        }
+      ],
+      "options": [
+        {
+          "name": "force",
+          "short": "f",
+          "type": "boolean",
+          "default": false,
+          "description": "Force deletion without confirmation prompt."
+        }
+      ]
+    },
+    {
+      "id": "operon.browser.profile.inspect",
+      "route": [
+        "browser",
+        "profile",
+        "inspect"
+      ],
+      "pillar": "browser",
+      "title": "Inspect Profile Hardware Specs",
+      "description": "Inspect detailed hardware fingerprint specifications of an isolated profile.",
+      "arguments": [
+        {
+          "name": "id",
+          "type": "string",
+          "required": true,
+          "description": "Profile identifier or display name."
+        }
+      ],
+      "options": [
+        {
+          "name": "format",
+          "short": "f",
+          "type": "string",
+          "default": "json",
+          "description": "Output format: json, table, or card (default: json)."
+        },
+        {
+          "name": "table",
+          "type": "boolean",
+          "default": false,
+          "description": "Display formatted terminal table view (shortcut for -f table)."
+        },
+        {
+          "name": "card",
+          "short": "c",
+          "type": "boolean",
+          "default": false,
+          "description": "Display rich visual card view (shortcut for -f card)."
+        },
+        {
+          "name": "json",
+          "short": "j",
+          "type": "boolean",
+          "default": true,
+          "description": "Output results in raw JSON format (default)."
+        }
+      ]
+    },
+    {
+      "id": "operon.browser.profile.list",
+      "route": [
+        "browser",
+        "profile",
+        "list"
+      ],
+      "pillar": "browser",
+      "title": "List Browser Profiles",
+      "description": "List all local browser profiles in ~/.operon/browser/profiles/.",
+      "options": [
+        {
+          "name": "format",
+          "short": "f",
+          "type": "string",
+          "default": "json",
+          "description": "Output format: json, table, or card (default: json)."
+        },
+        {
+          "name": "table",
+          "type": "boolean",
+          "default": false,
+          "description": "Display formatted terminal table view (shortcut for -f table)."
+        },
+        {
+          "name": "card",
+          "short": "c",
+          "type": "boolean",
+          "default": false,
+          "description": "Display rich visual card view (shortcut for -f card)."
+        },
+        {
+          "name": "json",
+          "short": "j",
+          "type": "boolean",
+          "default": true,
+          "description": "Output results in raw JSON format (default)."
+        }
+      ]
+    },
+    {
+      "id": "operon.browser.profile.pack",
+      "route": [
+        "browser",
+        "profile",
+        "pack"
+      ],
+      "pillar": "browser",
+      "title": "Pack Profile Snapshot",
+      "description": "Pack a profile into a lightweight .tar.zst archive with cache filtering and SHA-256 hash.",
+      "arguments": [
+        {
+          "name": "id",
+          "type": "string",
+          "required": true,
+          "description": "Profile identifier to compress."
+        }
+      ],
+      "options": [
+        {
+          "name": "output",
+          "short": "o",
+          "type": "path",
+          "description": "Custom destination archive path."
+        },
+        {
+          "name": "level",
+          "short": "l",
+          "type": "integer",
+          "default": 3,
+          "description": "Zstandard compression level (1-19)."
+        }
+      ]
+    },
+    {
+      "id": "operon.browser.profile.test_proxy",
+      "route": [
+        "browser",
+        "profile",
+        "test-proxy"
+      ],
+      "pillar": "browser",
+      "title": "Test Profile Proxy",
+      "description": "Probe and test the proxy configured for a specific profile.",
+      "arguments": [
+        {
+          "name": "id",
+          "type": "string",
+          "required": true,
+          "description": "Profile ID or name."
+        }
+      ],
+      "options": [
+        {
+          "name": "timeout",
+          "short": "t",
+          "type": "integer",
+          "default": 5,
+          "description": "Probe timeout in seconds (default: 5)."
+        },
+        {
+          "name": "json",
+          "type": "boolean",
+          "default": false,
+          "description": "Output diagnostic result in raw JSON format."
+        }
+      ]
+    },
+    {
+      "id": "operon.browser.profile.unpack",
+      "route": [
+        "browser",
+        "profile",
+        "unpack"
+      ],
+      "pillar": "browser",
+      "title": "Unpack Profile Snapshot",
+      "description": "Unpack and restore a profile from a .tar.zst archive into SSOT storage with integrity check.",
+      "arguments": [
+        {
+          "name": "archive",
+          "type": "path",
+          "required": true,
+          "description": "Path to .tar.zst profile archive."
+        }
+      ],
+      "options": [
+        {
+          "name": "hash",
+          "type": "string",
+          "description": "Optional expected SHA-256 integrity hash."
+        }
+      ]
+    },
+    {
+      "id": "operon.browser.ps",
+      "route": [
+        "browser",
+        "ps"
+      ],
+      "pillar": "browser",
+      "title": "List Running Browser Profiles",
+      "description": "List active running antidetect browser profiles.",
+      "options": [
+        {
+          "name": "format",
+          "short": "f",
+          "type": "string",
+          "default": "json",
+          "description": "Output format: json, table, or card (default: json)."
+        },
+        {
+          "name": "table",
+          "type": "boolean",
+          "default": false,
+          "description": "Display formatted terminal table view (shortcut for -f table)."
+        },
+        {
+          "name": "card",
+          "short": "c",
+          "type": "boolean",
+          "default": false,
+          "description": "Display rich visual card view (shortcut for -f card)."
+        },
+        {
+          "name": "json",
+          "short": "j",
+          "type": "boolean",
+          "default": true,
+          "description": "Output results in raw JSON format (default)."
+        }
+      ]
+    },
+    {
+      "id": "operon.browser.search",
+      "route": [
+        "browser",
+        "search"
+      ],
+      "pillar": "browser",
+      "title": "Search Browser Releases",
+      "description": "Search and list available engine releases from the curated manifest.",
+      "options": [
+        {
+          "name": "remote",
+          "short": "r",
+          "type": "boolean",
+          "default": false,
+          "description": "Force refreshing remote manifest from GitHub CDN."
+        }
+      ]
+    },
+    {
+      "id": "operon.browser.status",
+      "route": [
+        "browser",
+        "status"
+      ],
+      "pillar": "browser",
+      "title": "Browser Engine Status",
+      "description": "Display installation status, executable path, and disk usage of dedicated browser.",
+      "options": [
+        {
+          "name": "format",
+          "short": "f",
+          "type": "string",
+          "default": "json",
+          "description": "Output format: json, table, or card (default: json)."
+        },
+        {
+          "name": "table",
+          "type": "boolean",
+          "default": false,
+          "description": "Display formatted terminal table view (shortcut for -f table)."
+        },
+        {
+          "name": "card",
+          "short": "c",
+          "type": "boolean",
+          "default": false,
+          "description": "Display rich visual card view (shortcut for -f card)."
+        },
+        {
+          "name": "json",
+          "short": "j",
+          "type": "boolean",
+          "default": true,
+          "description": "Output results in raw JSON format (default)."
+        }
+      ],
+      "mcp": {
+        "tool_name": "browser_status",
+        "exported": true
+      }
+    },
+    {
+      "id": "operon.browser.stop",
+      "route": [
+        "browser",
+        "stop"
+      ],
+      "pillar": "browser",
+      "title": "Stop Browser Profile",
+      "description": "Terminate running browser profile process tree cleanly.",
+      "arguments": [
+        {
+          "name": "profile",
+          "type": "string",
+          "required": false,
+          "description": "Target profile ID or name."
+        }
+      ],
+      "options": [
+        {
+          "name": "all",
+          "short": "a",
+          "type": "boolean",
+          "default": false,
+          "description": "Stop all running browser profiles."
+        },
+        {
+          "name": "force",
+          "short": "f",
+          "type": "boolean",
+          "default": false,
+          "description": "Force immediate termination."
+        }
+      ]
+    },
+    {
+      "id": "operon.browser.use",
+      "route": [
+        "browser",
+        "use"
+      ],
+      "pillar": "browser",
+      "title": "Switch Active Browser Engine",
+      "description": "Switch the active Chromium antidetect version (e.g. '148', '144', 'lts').",
+      "arguments": [
+        {
+          "name": "version",
+          "type": "string",
+          "required": true,
+          "description": "Version identifier or alias to activate."
+        }
+      ]
+    },
+    {
+      "id": "operon.browser.verify",
+      "route": [
+        "browser",
+        "verify"
+      ],
+      "pillar": "browser",
+      "title": "Live Stealth Verification Demo",
+      "description": "Live visual verification & stealth presentation (Cloudflare Turnstile, Bézier mouse, smooth scroll).",
+      "arguments": [
+        {
+          "name": "url",
+          "type": "string",
+          "required": false,
+          "description": "Target URL to test (defaults to Cloudflare Turnstile challenge test)."
+        }
+      ],
+      "options": [
+        {
+          "name": "headless",
+          "type": "boolean",
+          "default": false,
+          "description": "Run in headless mode."
+        },
+        {
+          "name": "timeout",
+          "short": "t",
+          "type": "integer",
+          "default": 30,
+          "description": "Timeout in seconds for challenge resolution."
+        }
+      ]
+    },
+    {
+      "id": "operon.runner.logs",
+      "route": [
+        "daemon",
+        "logs"
+      ],
+      "pillar": "runner",
+      "title": "View Runner Logs",
+      "description": "View or tail runner daemon execution and telemetry logs.",
+      "options": [
+        {
+          "name": "follow",
+          "short": "f",
+          "type": "boolean",
+          "default": false,
+          "description": "Follow / stream log output continuously."
+        },
+        {
+          "name": "lines",
+          "short": "n",
+          "type": "integer",
+          "default": 50,
+          "description": "Number of tail lines to display."
+        }
+      ]
+    },
+    {
+      "id": "operon.runner.probe",
+      "route": [
+        "daemon",
+        "probe"
+      ],
+      "pillar": "runner",
+      "title": "Probe Runner Capabilities",
+      "description": "Active capability negotiation probe returning manifest JSON for Runner.",
+      "mcp": {
+        "tool_name": "runner_probe",
+        "exported": true
+      }
+    },
+    {
+      "id": "operon.runner.restart",
+      "route": [
+        "daemon",
+        "restart"
+      ],
+      "pillar": "runner",
+      "title": "Restart Runner Daemon",
+      "description": "Restart the local runner daemon.",
+      "options": [
+        {
+          "name": "detach",
+          "short": "d",
+          "type": "boolean",
+          "default": false,
+          "description": "Run in background as detached daemon process."
+        }
+      ]
+    },
+    {
+      "id": "operon.runner.start",
+      "route": [
+        "daemon",
+        "start"
+      ],
+      "pillar": "runner",
+      "title": "Start Runner Daemon",
+      "description": "Start local runner daemon and cloud daemon HTTP server on port 8765.",
+      "options": [
+        {
+          "name": "port",
+          "short": "p",
+          "type": "integer",
+          "default": 8765,
+          "description": "Listening HTTP port."
+        },
+        {
+          "name": "detach",
+          "short": "d",
+          "type": "boolean",
+          "default": false,
+          "description": "Run in background as detached daemon process."
+        }
+      ]
+    },
+    {
+      "id": "operon.runner.status",
+      "route": [
+        "daemon",
+        "status"
+      ],
+      "pillar": "runner",
+      "title": "Runner Daemon Status",
+      "description": "Inspect local runner daemon status and health check endpoint.",
+      "options": [
+        {
+          "name": "format",
+          "short": "f",
+          "type": "string",
+          "default": "json",
+          "description": "Output format: json, table, or card (default: json)."
+        },
+        {
+          "name": "table",
+          "type": "boolean",
+          "default": false,
+          "description": "Display formatted terminal table view (shortcut for -f table)."
+        },
+        {
+          "name": "card",
+          "short": "c",
+          "type": "boolean",
+          "default": false,
+          "description": "Display rich visual card view (shortcut for -f card)."
+        },
+        {
+          "name": "json",
+          "short": "j",
+          "type": "boolean",
+          "default": true,
+          "description": "Output results in raw JSON format (default)."
+        }
+      ]
+    },
+    {
+      "id": "operon.runner.stop",
+      "route": [
+        "daemon",
+        "stop"
+      ],
+      "pillar": "runner",
+      "title": "Stop Runner Daemon",
+      "description": "Gracefully stop the running runner daemon.",
+      "options": [
+        {
+          "name": "force",
+          "short": "f",
+          "type": "boolean",
+          "default": false,
+          "description": "Force terminate without waiting for active jobs."
+        }
+      ]
+    },
+    {
+      "id": "operon.runner.daemon",
+      "route": [
+        "daemon",
+        "daemon"
+      ],
+      "pillar": "runner",
+      "title": "Cloud Sync Daemon",
+      "description": "Run as an autonomous cloud daemon polling and executing jobs.",
+      "options": [
+        {
+          "name": "cloud_profile",
+          "type": "string",
+          "description": "Target cloud profile ID or name to execute."
+        },
+        {
+          "name": "workflow",
+          "short": "w",
+          "type": "string",
+          "description": "Path to workflow JSON file to execute on cloud profile."
+        },
+        {
+          "name": "headless",
+          "type": "boolean",
+          "default": false,
+          "description": "Headless browser execution."
+        },
+        {
+          "name": "interval",
+          "short": "i",
+          "type": "integer",
+          "default": 15,
+          "description": "Poll interval in seconds (default: 15)."
+        },
+        {
+          "name": "once",
+          "type": "boolean",
+          "default": false,
+          "description": "Run once and exit."
+        }
+      ]
+    },
+    {
+      "id": "operon.cloud.login",
+      "route": [
+        "auth",
+        "login"
+      ],
+      "pillar": "cloud",
+      "title": "Cloud Authentication Login",
+      "description": "Authenticate operator identity, resolve multi-workspace workspace, and pair desktop with Cloud.",
+      "options": [
+        {
+          "name": "url",
+          "short": "u",
+          "type": "string",
+          "description": "Cloud endpoint URL (e.g. https://cloud.operon.dev)."
+        },
+        {
+          "name": "email",
+          "short": "e",
+          "type": "string",
+          "description": "Operator account email for Supabase GoTrue authentication."
+        },
+        {
+          "name": "password",
+          "short": "p",
+          "type": "string",
+          "description": "Operator account password."
+        },
+        {
+          "name": "otp",
+          "type": "boolean",
+          "default": false,
+          "description": "Request and authenticate via One-Time Passcode (OTP)."
+        },
+        {
+          "name": "code",
+          "short": "c",
+          "type": "string",
+          "description": "Pre-supplied 6-digit One-Time Passcode (OTP)."
+        },
+        {
+          "name": "token",
+          "short": "t",
+          "type": "string",
+          "description": "Organization / Workspace enrollment token or JWT."
+        },
+        {
+          "name": "workspace",
+          "type": "string",
+          "description": "Pre-select target workspace by slug or ID."
+        },
+        {
+          "name": "name",
+          "short": "n",
+          "type": "string",
+          "description": "Custom desktop name (defaults to machine hostname)."
+        },
+        {
+          "name": "api-key",
+          "type": "string",
+          "description": "Custom Supabase API publishable or anon key."
+        },
+        {
+          "name": "format",
+          "short": "f",
+          "type": "string",
+          "default": "json",
+          "description": "Output format: json, table, or card (default: json)."
+        },
+        {
+          "name": "card",
+          "short": "c",
+          "type": "boolean",
+          "default": false,
+          "description": "Display rich visual card view (shortcut for -f card)."
+        },
+        {
+          "name": "table",
+          "type": "boolean",
+          "default": false,
+          "description": "Display formatted terminal table view (shortcut for -f table)."
+        },
+        {
+          "name": "json",
+          "short": "j",
+          "type": "boolean",
+          "default": true,
+          "description": "Output results in raw JSON format (default)."
+        }
+      ]
+    },
+    {
+      "id": "operon.cloud.logout",
+      "route": [
+        "auth",
+        "logout"
+      ],
+      "pillar": "cloud",
+      "title": "Cloud Disconnect & Logout",
+      "description": "Log out and disconnect this desktop from Cloud."
+    },
+    {
+      "id": "operon.cloud.whoami",
+      "route": [
+        "auth",
+        "whoami"
+      ],
+      "pillar": "cloud",
+      "title": "Display Cloud Enrollment Identity",
+      "description": "Show current Cloud identity, enrolled device GUID, and workspace ID.",
+      "options": [
+        {
+          "name": "format",
+          "short": "f",
+          "type": "string",
+          "default": "json",
+          "description": "Output format: json, table, or card (default: json)."
+        },
+        {
+          "name": "card",
+          "short": "c",
+          "type": "boolean",
+          "default": false,
+          "description": "Display rich visual card view (shortcut for -f card)."
+        },
+        {
+          "name": "table",
+          "type": "boolean",
+          "default": false,
+          "description": "Display formatted terminal table view (shortcut for -f table)."
+        },
+        {
+          "name": "json",
+          "short": "j",
+          "type": "boolean",
+          "default": true,
+          "description": "Output results in raw JSON format (default)."
+        }
+      ],
+      "mcp": {
+        "tool_name": "cloud_whoami",
+        "exported": true
+      }
+    },
+    {
+      "id": "operon.cloud.workspace.list",
+      "route": [
+        "auth",
+        "workspace",
+        "list"
+      ],
+      "pillar": "cloud",
+      "title": "List Accessible Workspaces",
+      "description": "List all accessible multi-workspace workspaces for the authenticated operator.",
+      "options": [
+        {
+          "name": "format",
+          "short": "f",
+          "type": "string",
+          "default": "json",
+          "description": "Output format: json, table, or card (default: json)."
+        },
+        {
+          "name": "table",
+          "type": "boolean",
+          "default": false,
+          "description": "Display formatted terminal table view (shortcut for -f table)."
+        },
+        {
+          "name": "card",
+          "short": "c",
+          "type": "boolean",
+          "default": false,
+          "description": "Display rich visual card view (shortcut for -f card)."
+        },
+        {
+          "name": "json",
+          "short": "j",
+          "type": "boolean",
+          "default": true,
+          "description": "Output list in raw JSON format (default)."
+        }
+      ]
+    },
+    {
+      "id": "operon.cloud.workspace.switch",
+      "route": [
+        "auth",
+        "workspace",
+        "switch"
+      ],
+      "pillar": "cloud",
+      "title": "Switch Active Workspace",
+      "description": "Switch active workspace context for this desktop and re-pair device.",
+      "arguments": [
+        {
+          "name": "target",
+          "type": "string",
+          "required": true,
+          "description": "Target workspace slug or UUID."
+        }
+      ],
+      "options": [
+        {
+          "name": "format",
+          "short": "f",
+          "type": "string",
+          "default": "json",
+          "description": "Output format: json, table, or card (default: json)."
+        },
+        {
+          "name": "card",
+          "short": "c",
+          "type": "boolean",
+          "default": false,
+          "description": "Display rich visual card view (shortcut for -f card)."
+        },
+        {
+          "name": "table",
+          "type": "boolean",
+          "default": false,
+          "description": "Display formatted terminal table view (shortcut for -f table)."
+        },
+        {
+          "name": "json",
+          "short": "j",
+          "type": "boolean",
+          "default": true,
+          "description": "Output results in raw JSON format (default)."
+        }
+      ]
+    },
+    {
+      "id": "operon.cloud.workspace.current",
+      "route": [
+        "auth",
+        "workspace",
+        "current"
+      ],
+      "pillar": "cloud",
+      "title": "Display Current Workspace",
+      "description": "Display current active workspace details and membership role.",
+      "options": [
+        {
+          "name": "format",
+          "short": "f",
+          "type": "string",
+          "default": "json",
+          "description": "Output format: json, table, or card (default: json)."
+        },
+        {
+          "name": "card",
+          "short": "c",
+          "type": "boolean",
+          "default": false,
+          "description": "Display rich visual card view (shortcut for -f card)."
+        },
+        {
+          "name": "table",
+          "type": "boolean",
+          "default": false,
+          "description": "Display formatted terminal table view (shortcut for -f table)."
+        },
+        {
+          "name": "json",
+          "short": "j",
+          "type": "boolean",
+          "default": true,
+          "description": "Output results in raw JSON format (default)."
+        }
+      ]
+    },
+    {
+      "id": "operon.env",
+      "title": "Manage Environment & Secrets",
+      "description": "Inspect, validate, and switch environment profiles with secret masking and leak prevention",
+      "route": [
+        "env"
+      ],
+      "pillar": "system",
+      "arguments": [],
+      "options": [
+        {
+          "name": "project",
+          "type": "string",
+          "description": "Target project name (e.g. admin, bot, cloud)"
+        },
+        {
+          "name": "check",
+          "type": "boolean",
+          "short": "c",
+          "description": "Check environment integrity vs template"
+        },
+        {
+          "name": "switch",
+          "type": "string",
+          "short": "s",
+          "description": "Switch profile (.env.<profile> -> .env)"
+        },
+        {
+          "name": "list",
+          "type": "boolean",
+          "short": "l",
+          "description": "List all discovered projects with .env files"
+        },
+        {
+          "name": "path",
+          "type": "string",
+          "short": "p",
+          "description": "Custom root path to scan"
+        },
+        {
+          "name": "format",
+          "type": "string",
+          "short": "f",
+          "description": "Format: table, json, or card"
+        }
+      ]
+    }
+  ]
+}

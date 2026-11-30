@@ -82,5 +82,5 @@ erDiagram
 
 ## 5. Checks
 
-- `cargo test --manifest-path core/Cargo.toml --workspace --lib` (`tasks::tests`, `routes::tests::test_tasks_and_browsers_sqlite_fk_roundtrip`)
+- `cargo test --workspace --lib` (`tasks::tests`, `routes::tests::test_tasks_and_browsers_sqlite_fk_roundtrip`)
 - `node scripts/local-ci.mjs console` (`@operon/local-db`, `@operon/tasks`)

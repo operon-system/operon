@@ -10,7 +10,7 @@ apps: [core, console]
 
 ## Context
 Two local persistence definitions exist in the monorepo:
-- `core/crates/cli` opens `~/.operon/data/operon.sqlite` (`browsers`, `tasks.browser_id`, `jobs`, `logs`, `system_settings`) and drops legacy `workflows`.
+- `crates/cli` opens `~/.operon/data/operon.sqlite` (`browsers`, `tasks.browser_id`, `jobs`, `logs`, `system_settings`) and drops legacy `workflows`.
 - `console/packages/local-db` (Drizzle) defines Cloud-aligned offline mirror tables (`browser_profiles`, `tasks.profile_id`, `jobs`, `execution_logs`, `workflows`, `proxies`, `devices`, `assets`).
 
 Forcing an immediate rename across both layers risks breaking running daemon migrations or diverging from Supabase Postgres table names.

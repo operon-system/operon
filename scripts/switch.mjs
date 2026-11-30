@@ -4,7 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const CORE_DIR = path.join(ROOT, 'core');
+const CORE_DIR = ROOT;
 const IS_WIN = process.platform === 'win32';
 const EXT = IS_WIN ? '.exe' : '';
 const OPERON_HOME = process.env.OPERON_HOME || path.join(process.env.USERPROFILE || process.env.HOME || '.', '.operon');
@@ -32,7 +32,7 @@ function readMode() {
 function resolveDevBinary(shouldBuild) {
   if (shouldBuild) {
     console.log('[switch] Building debug operon binary...');
-    const res = spawnSync('cargo', ['build', '--manifest-path', 'core/Cargo.toml', '--bin', 'operon'], {
+    const res = spawnSync('cargo', ['build', '--manifest-path', 'Cargo.toml', '--bin', 'operon'], {
       cwd: ROOT,
       stdio: 'inherit',
       windowsHide: true,

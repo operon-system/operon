@@ -1,0 +1,623 @@
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use tokio::sync::Mutex;
+use tracing::{Level, info};
+use tracing_subscriber::FmtSubscriber;
+
+use crate::AppState;
+use crate::config::AppConfig;
+
+pub fn get_pid_file_path(data_dir: &str) -> PathBuf {
+    Path::new(data_dir)
+        .join(crate::constants::DIR_WORKER)
+        .join(crate::constants::FILE_WORKER_PID)
+}
+
+pub fn get_log_file_path(data_dir: &str) -> PathBuf {
+    Path::new(data_dir)
+        .join(crate::constants::DIR_LOGS)
+        .join(crate::constants::FILE_WORKER_LOG)
+}
+
+pub fn is_valid_daemon_name(raw_name: &str) -> bool {
+    let name = raw_name.trim().to_lowercase();
+    let base = name.strip_suffix(".exe").unwrap_or(&name);
+    base == "operon" || base == "opn"
+}
+
+use crate::ui::{OutputFormat, respond_with};
+
+pub async fn check_status(
+    url: &str,
+    format: OutputFormat,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let target = format!("{}/api/v1/health", url.trim_end_matches('/'));
+    let client = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_millis(1500))
+        .build()?;
+
+    match client.get(&target).send().await {
+        Ok(res) if res.status().is_success() => {
+            let out = serde_json::json!({
+                "status": "online",
+                "code": 200,
+                "endpoint": url,
+                "health_route": target,
+                "driver": "mv3_extension_worker"
+            });
+            respond_with(format, &out, |_| {
+                let rows = vec![
+                    crate::ui::TabularRow::new(
+                        "Worker Daemon",
+                        url,
+                        "CDP Extension Worker",
+                        crate::ui::badge_online("ONLINE"),
+                    ),
+                    crate::ui::TabularRow::new(
+                        "Health Route",
+                        &target,
+                        "HTTP Keepalive (200)",
+                        crate::ui::badge_online("HEALTHY"),
+                    ),
+                    crate::ui::TabularRow::new(
+                        "Worker Driver",
+                        "mv3_extension",
+                        "Blink Automation Engine",
+                        crate::ui::badge_online("READY"),
+                    ),
+                ];
+                let card = crate::ui::create_tabular_card(
+                    "DAEMON",
+                    Some(crate::ui::badge_online("ONLINE (HTTP 200)")),
+                    ["COMPONENT", "ENDPOINT / ROUTE", "ROLE / DETAILS", "STATUS"],
+                    &rows,
+                    Some("Daemon is ready to receive and execute tasks"),
+                    72,
+                );
+                println!();
+                card.print();
+                println!();
+            })
+        }
+        Ok(res) => {
+            let out = serde_json::json!({
+                "status": "error",
+                "code": res.status().as_u16(),
+                "endpoint": url,
+                "health_route": target
+            });
+            respond_with(format, &out, |_| {
+                let rows = vec![
+                    crate::ui::TabularRow::new(
+                        "Worker Daemon",
+                        url,
+                        "CDP Extension Worker",
+                        crate::ui::badge_error(&format!("HTTP {}", res.status())),
+                    ),
+                    crate::ui::TabularRow::new(
+                        "Health Route",
+                        &target,
+                        "Health Check Endpoint",
+                        crate::ui::badge_warn("DEGRADED"),
+                    ),
+                ];
+                let card = crate::ui::create_tabular_card(
+                    "WORKER ENGINE",
+                    Some(crate::ui::badge_error(&format!("HTTP {}", res.status()))),
+                    ["COMPONENT", "ENDPOINT / ROUTE", "ROLE / DETAILS", "STATUS"],
+                    &rows,
+                    Some("Server responded with error status. Inspect daemon logs."),
+                    72,
+                );
+                println!();
+                card.print();
+                println!();
+            })
+        }
+        Err(e) => {
+            let out = serde_json::json!({
+                "status": "offline",
+                "endpoint": url,
+                "error": format!("{}", e)
+            });
+            respond_with(format, &out, |_| {
+                let rows = vec![
+                    crate::ui::TabularRow::new(
+                        "Worker Daemon",
+                        url,
+                        "CDP Extension Worker",
+                        crate::ui::badge_offline("OFFLINE"),
+                    ),
+                    crate::ui::TabularRow::new(
+                        "Health Route",
+                        &target,
+                        "Health Check Endpoint",
+                        crate::ui::badge_offline("UNREACHABLE"),
+                    ),
+                ];
+                let card = crate::ui::create_tabular_card(
+                    "WORKER ENGINE",
+                    Some(crate::ui::badge_offline("OFFLINE")),
+                    ["COMPONENT", "ENDPOINT / ROUTE", "ROLE / DETAILS", "STATUS"],
+                    &rows,
+                    Some("Start local daemon with 'opn daemon start -d'"),
+                    72,
+                );
+                println!();
+                card.print();
+                println!();
+            })
+        }
+    }
+}
+
+pub async fn stop_daemon(force: bool) -> Result<(), Box<dyn std::error::Error>> {
+    let _ = force;
+    let config = AppConfig::load();
+    let pid_file = get_pid_file_path(&config.data_dir);
+
+    let pid_to_kill: Option<u32> = std::fs::read_to_string(&pid_file)
+        .ok()
+        .and_then(|c| c.trim().parse::<u32>().ok());
+
+    let mut sys = sysinfo::System::new_all();
+    sys.refresh_all();
+
+    let current_pid = std::process::id();
+    let mut found_pids = Vec::new();
+    if let Some(p) = pid_to_kill {
+        found_pids.push(p);
+    }
+
+    for (p, proc) in sys.processes() {
+        let p_u32 = p.as_u32();
+        if p_u32 == current_pid {
+            continue;
+        }
+        let name = proc.name().to_string_lossy();
+        if is_valid_daemon_name(&name) {
+            let cmd = proc
+                .cmd()
+                .iter()
+                .map(|s| s.to_string_lossy())
+                .collect::<Vec<_>>()
+                .join(" ");
+            if (cmd.contains("daemon") || cmd.contains("operon"))
+                && cmd.contains("start")
+                && !found_pids.contains(&p_u32)
+            {
+                found_pids.push(p_u32);
+            }
+        }
+    }
+
+    if found_pids.is_empty() {
+        let health_url = format!(
+            "http://{}:{}/api/v1/health",
+            config.server_host, config.server_port
+        );
+        let client = reqwest::Client::builder()
+            .timeout(std::time::Duration::from_millis(500))
+            .build()?;
+        let is_running = client
+            .get(&health_url)
+            .send()
+            .await
+            .map(|r| r.status().is_success())
+            .unwrap_or(false);
+        if !is_running {
+            let mut card = crate::ui::Card::new("DAEMON");
+            card.with_badge(crate::ui::badge_offline("NOT RUNNING"));
+            card.with_min_width(64);
+            card.add_line("No active daemon process found on this machine.");
+            card.with_footer("Start daemon with 'opn daemon start -d'");
+            println!();
+            card.print();
+            println!();
+            let _ = std::fs::remove_file(&pid_file);
+            return Ok(());
+        }
+    }
+
+    let mut terminated_pids = Vec::new();
+    for &pid in &found_pids {
+        let sys_pid = sysinfo::Pid::from(pid as usize);
+        let Some(proc) = sys.process(sys_pid) else {
+            tracing::warn!(
+                "Stale PID {} detected (process not found in system table). Skipping kill.",
+                pid
+            );
+            eprintln!(
+                "Warning: Stale PID {} detected (process not found). Skipping kill.",
+                pid
+            );
+            continue;
+        };
+
+        let raw_name = proc.name().to_string_lossy();
+        if !is_valid_daemon_name(&raw_name) {
+            tracing::warn!(
+                "Stale PID {} detected: process name '{}' does not match opn. Skipping kill.",
+                pid,
+                raw_name
+            );
+            eprintln!(
+                "Warning: Stale PID {} detected: process name '{}' does not match opn. Skipping kill.",
+                pid, raw_name
+            );
+            continue;
+        }
+
+        #[cfg(target_os = "windows")]
+        {
+            let pid_str = pid.to_string();
+            let mut cmd = tokio::process::Command::new("taskkill");
+            // Windows console processes have no GUI window for WM_CLOSE, requiring /F to terminate
+            let args = vec!["/F", "/T", "/PID", pid_str.as_str()];
+            cmd.args(&args)
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null());
+            let _ = cmd.status().await;
+        }
+        #[cfg(not(target_os = "windows"))]
+        {
+            let sig = if force { "-9" } else { "-15" };
+            let _ = tokio::process::Command::new("kill")
+                .args([sig, &pid.to_string()])
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .status()
+                .await;
+        }
+
+        terminated_pids.push(pid);
+    }
+
+    let _ = std::fs::remove_file(&pid_file);
+
+    let mut card = crate::ui::Card::new("DAEMON");
+    card.with_badge(crate::ui::badge_online("STOPPED"));
+    card.with_min_width(64);
+    if !terminated_pids.is_empty() {
+        let pids_str = terminated_pids
+            .iter()
+            .map(|p| p.to_string())
+            .collect::<Vec<_>>()
+            .join(", ");
+        card.add_kv("Terminated PID(s)", pids_str);
+    }
+    card.add_line("Daemon has been gracefully terminated.");
+    card.with_footer("Start daemon again with 'opn daemon start -d'");
+    println!();
+    card.print();
+    println!();
+
+    Ok(())
+}
+
+pub async fn restart_daemon(detach: bool) -> Result<(), Box<dyn std::error::Error>> {
+    crate::ui::Notify::info(crate::constants::MSG_SERVER_STOPPING);
+    let _ = stop_daemon(false).await;
+    tokio::time::sleep(std::time::Duration::from_millis(1200)).await;
+    crate::ui::Notify::info(crate::constants::MSG_SERVER_STARTING);
+    run_server(None, None, detach, None, None, false, false).await
+}
+
+pub async fn run_server(
+    host_override: Option<String>,
+    port_override: Option<u16>,
+    detach: bool,
+    data_dir_override: Option<PathBuf>,
+    log_level_override: Option<String>,
+    cloud: bool,
+    claim: bool,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let mut config = AppConfig::load();
+    if let Some(host) = host_override.clone() {
+        config.server_host = host;
+    }
+    if let Some(port) = port_override {
+        config.server_port = port;
+    }
+    if let Some(dir) = data_dir_override.clone() {
+        config.data_dir = dir.to_string_lossy().to_string();
+    }
+    if let Some(level) = log_level_override.clone() {
+        config.log_level = level;
+    }
+
+    if detach {
+        let log_file_path = get_log_file_path(&config.data_dir);
+        if let Some(parent) = log_file_path.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        let exe = std::env::current_exe()?;
+        let mut args = vec!["daemon".to_string(), "start".to_string()];
+        if cloud {
+            args.push("-c".to_string());
+        }
+        if claim {
+            args.push("--claim".to_string());
+        }
+        if let Some(ref h) = host_override {
+            args.push("-H".to_string());
+            args.push(h.clone());
+        }
+        if let Some(p) = port_override {
+            args.push("-p".to_string());
+            args.push(p.to_string());
+        }
+        if let Some(ref d) = data_dir_override {
+            args.push("--data-dir".to_string());
+            args.push(d.to_string_lossy().to_string());
+        }
+        if let Some(ref l) = log_level_override {
+            args.push("--log-level".to_string());
+            args.push(l.clone());
+        }
+
+        let out_file = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&log_file_path)?;
+        let err_file = out_file.try_clone()?;
+
+        let mut cmd = std::process::Command::new(exe);
+        cmd.args(&args)
+            .stdout(std::process::Stdio::from(out_file))
+            .stderr(std::process::Stdio::from(err_file));
+
+        #[cfg(target_os = "windows")]
+        {
+            use std::os::windows::process::CommandExt;
+            // CREATE_NO_WINDOW (0x08000000) | DETACHED_PROCESS (0x00000008)
+            cmd.creation_flags(0x08000008);
+        }
+
+        let child = cmd.spawn()?;
+        let child_pid = child.id();
+        let pid_file_path = get_pid_file_path(&config.data_dir);
+        let _ = std::fs::write(&pid_file_path, child_pid.to_string());
+
+        tokio::time::sleep(std::time::Duration::from_millis(600)).await;
+
+        let mut card = crate::ui::Card::new("DAEMON");
+        card.with_badge(crate::ui::badge_online("STARTED (DETACHED)"));
+        card.with_min_width(64);
+        let mode_desc = if cloud {
+            "Background Cloud Worker (Detached)"
+        } else {
+            "Background Daemon (Detached)"
+        };
+        card.add_kv("Mode", mode_desc);
+        card.add_kv("PID", child_pid.to_string());
+        card.add_kv(
+            "Endpoint",
+            format!("http://{}:{}", config.server_host, config.server_port),
+        );
+        card.add_kv("Log File", log_file_path.display().to_string());
+        card.with_footer("Stop daemon with 'opn daemon stop'");
+        println!();
+        card.print();
+        println!();
+        return Ok(());
+    }
+
+    let log_level = match config.log_level.to_lowercase().as_str() {
+        "debug" => Level::DEBUG,
+        "warn" => Level::WARN,
+        "error" => Level::ERROR,
+        "trace" => Level::TRACE,
+        _ => Level::INFO,
+    };
+
+    let subscriber = FmtSubscriber::builder().with_max_level(log_level).finish();
+    let _ = tracing::subscriber::set_global_default(subscriber);
+
+    info!("Automation Core Gateway starting in Native Launcher mode...");
+    info!("Environment: {}", config.environment);
+    info!("Data Directory: {}", config.data_dir);
+
+    std::fs::create_dir_all(&config.data_dir)?;
+
+    let pid = std::process::id();
+    let pid_file_path = get_pid_file_path(&config.data_dir);
+    let _ = std::fs::write(&pid_file_path, pid.to_string());
+
+    let persistent_db = crate::infrastructure::db::open_persistent_db(&config.data_dir)?;
+    let browsers_rel =
+        crate::core::browser::archive::get_browsers_base_path(&config.data_dir).await;
+    let recovered = crate::infrastructure::db::reconcile_orphan_browser_dirs(
+        &persistent_db,
+        &config.data_dir,
+        &browsers_rel,
+    );
+    if recovered > 0 {
+        info!(
+            "Recovered {} orphaned browser profile(s) from disk",
+            recovered
+        );
+    }
+    let db = Arc::new(Mutex::new(persistent_db));
+
+    let (tx, _) = tokio::sync::broadcast::channel(10000);
+    let (worker_tx, _) = tokio::sync::broadcast::channel(10000);
+
+    let state = AppState {
+        db,
+        config: Arc::new(config.clone()),
+        tx,
+        worker_tx,
+        active_jobs: Arc::new(tokio::sync::RwLock::new(HashMap::new())),
+    };
+
+    let app = crate::api::routes::create_router(state.clone());
+
+    // Start background Cloud Telemetry & Inventory Reporter (runs if SUPABASE_URL is configured)
+    let _reporter_handle =
+        crate::infrastructure::cloud_reporter::CloudReporter::start_background_loop(state.clone());
+
+    // Watch for browsers closed directly by the user (OS close button) and emit SSE offline events
+    let exit_monitor_state = state.clone();
+    tokio::spawn(async move {
+        let mut ticker = tokio::time::interval(std::time::Duration::from_secs(1));
+        loop {
+            ticker.tick().await;
+            let exited = crate::core::browser::manager::reap_exited_browsers().await;
+            if !exited.is_empty() {
+                let mut connected = crate::api::handlers::jobs::connected_browsers()
+                    .write()
+                    .await;
+                for id in exited {
+                    connected.remove(&id);
+                    let _ = exit_monitor_state.tx.send(
+                        serde_json::json!({
+                            "type": "browser_offline",
+                            "id": id,
+                        })
+                        .to_string(),
+                    );
+                }
+            }
+        }
+    });
+
+    // Start in-process Supabase Claim Loop if --claim is set or CLAIM_ENABLED=1
+    let claim_requested = claim
+        || std::env::var("CLAIM_ENABLED")
+            .map(|v| v == "1" || v.to_lowercase() == "true")
+            .unwrap_or(false);
+    if claim_requested {
+        if let Some(creds) =
+            crate::infrastructure::cloud_reporter::CloudReporter::load_credentials(&config.data_dir)
+                .await
+        {
+            let resolved_cloud_url = config
+                .cloud_url
+                .clone()
+                .or_else(|| creds.cloud_url.clone())
+                .unwrap_or_else(|| "https://dswhacsoaxgpfnkaxnhz.supabase.co".to_string());
+            let ident = ::daemon::core::identity::DeviceIdentity {
+                device_id: creds.device_id.clone(),
+                workspace_id: creds.workspace_id.clone().unwrap_or_default(),
+                device_token: creds.device_token.clone(),
+                name: creds.name.clone(),
+                cloud_url: resolved_cloud_url,
+                api_key: creds.api_key.clone(),
+                env: "dev".to_string(),
+                enrolled_at: creds
+                    .registered_at
+                    .clone()
+                    .unwrap_or_else(|| chrono::Utc::now().to_rfc3339()),
+            };
+            let engine = std::sync::Arc::new(::daemon::core::engine::RunnerEngine::new());
+            let mut claim_cfg = ::daemon::core::claim_loop::ClaimConfig::from_env();
+            claim_cfg.enabled = true;
+            let _ = ::daemon::core::claim_loop::spawn(engine, ident, claim_cfg);
+            tracing::info!(
+                "In-process Supabase Cloud Claim Loop spawned successfully with Unified CredentialStore (SSOT)."
+            );
+        } else {
+            tracing::warn!(
+                "Claim loop requested but no enrolled DeviceCredentials found in ~/.operon/system/.identity.json"
+            );
+        }
+    }
+
+    if cloud {
+        let creds = crate::infrastructure::cloud_reporter::CloudReporter::load_credentials(
+            &config.data_dir,
+        )
+        .await;
+        let mut card = crate::ui::Card::new("DAEMON CLOUD SYNC");
+        card.with_badge(crate::ui::badge_online("CLOUD CONNECTED"));
+        card.with_min_width(74);
+        if let Some(ref c) = creds {
+            card.add_kv("Device ID", &c.device_id);
+            card.add_kv("Device Name", &c.name);
+            if let Some(ref t) = c.workspace_id {
+                card.add_kv("Workspace ID", t);
+            }
+        }
+        card.add_kv(
+            "Cloud Hub",
+            config.cloud_url.as_deref().unwrap_or("(not configured)"),
+        );
+        card.add_kv(
+            "Proxy Mesh",
+            "Smart Gateway Auto-Detect (127.0.0.1:1080 / 8118)",
+        );
+        card.add_kv(
+            "Local Endpoint",
+            format!("http://{}:{}", config.server_host, config.server_port),
+        );
+        card.with_footer("Daemon active in Cloud Mesh mode. Ready for distributed workloads.");
+        println!();
+        card.print();
+        println!();
+    }
+
+    let addr_str = format!("{}:{}", config.server_host, config.server_port);
+    use std::net::ToSocketAddrs;
+    let socket_addr = addr_str
+        .to_socket_addrs()?
+        .next()
+        .ok_or_else(|| format!("Could not resolve bind address: {}", addr_str))?;
+
+    let domain = if socket_addr.is_ipv6() {
+        socket2::Domain::IPV6
+    } else {
+        socket2::Domain::IPV4
+    };
+
+    let socket = socket2::Socket::new(domain, socket2::Type::STREAM, None)?;
+    socket.set_reuse_address(true)?;
+    socket.set_nonblocking(true)?;
+    socket.bind(&socket_addr.into())?;
+    socket.listen(1024)?;
+
+    let std_listener: std::net::TcpListener = socket.into();
+    let listener = tokio::net::TcpListener::from_std(std_listener)?;
+    info!("Server listening on http://{}", listener.local_addr()?);
+    let panic_log_path = PathBuf::from(&config.data_dir).join("panic.log");
+    std::panic::set_hook(Box::new(move |info| {
+        let msg = format!("[TQ-PANIC] {:?}\n", info);
+        eprintln!("{}", msg);
+        let _ = std::fs::write(&panic_log_path, &msg);
+    }));
+
+    let pid_file_clone = pid_file_path.clone();
+    let shutdown_signal = async move {
+        #[cfg(windows)]
+        {
+            if std::env::var("AUTOMATION_NO_CTRLC_SHUTDOWN").is_ok() {
+                std::future::pending::<()>().await;
+            } else {
+                let _ = tokio::signal::ctrl_c().await;
+            }
+        }
+        #[cfg(not(windows))]
+        {
+            let _ = tokio::signal::ctrl_c().await;
+        }
+        crate::ui::Notify::shutdown(crate::constants::MSG_SHUTDOWN_SIGNAL);
+        info!("Shutdown signal received. Cleaning up child processes...");
+        crate::core::browser::manager::BrowserManager::destroy_all().await;
+        let _ = std::fs::remove_file(&pid_file_clone);
+        info!("All browser processes cleaned up.");
+    };
+
+    if let Err(e) = axum::serve(listener, app)
+        .with_graceful_shutdown(shutdown_signal)
+        .await
+    {
+        let _ = std::fs::remove_file(&pid_file_path);
+        crate::ui::Notify::error(format!("Server execution error: {:?}", e));
+        return Err(e.into());
+    }
+
+    let _ = std::fs::remove_file(&pid_file_path);
+    crate::ui::Notify::shutdown_clean(crate::constants::MSG_SHUTDOWN_CLEAN);
+    Ok(())
+}

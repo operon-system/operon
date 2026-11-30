@@ -4,7 +4,7 @@
 - [ ] `node scripts/doctor.mjs`
 
 ## 1. While Coding (fast checks, no full binary needed)
-- [ ] **Rust (`core/`):** `cargo check --manifest-path core/Cargo.toml --workspace --all-targets` · `cargo test --manifest-path core/Cargo.toml -p operon <test>`
+- [ ] **Rust (`crates/`):** `cargo check --workspace --all-targets` · `cargo test -p operon <test>`
 - [ ] **UI / Tauri (`console/`):** `pnpm --dir console check:type` · `pnpm --dir console vitest run <file>` · `pnpm --dir console tauri:check`
 
 ## 2. Live Dev Mode (daemon + UI)
@@ -35,4 +35,4 @@
 ## 4. Before Commit & Release
 - [ ] `node scripts/local-ci.mjs core` | `console` | `all`
 - [ ] `gitleaks detect --no-banner --redact`
-- [ ] Release check: `node scripts/releases.mjs --commands` & `pnpm --dir console release:check` (commit inside `core/` / `console/` submodules before root)
+- [ ] Release check: `node scripts/releases.mjs --commands` & `pnpm --dir console release:check` (commit inside `console/` submodule before root)

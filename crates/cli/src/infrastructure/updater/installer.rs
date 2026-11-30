@@ -1,0 +1,510 @@
+use sha2::Digest;
+use std::io::{Cursor, Read};
+use std::path::Path;
+
+use super::cache::get_cached_update;
+use super::client::{
+    check_and_save_latest_version, fetch_bytes_with_fallback, fetch_bytes_with_progress,
+};
+use super::types::{GITHUB_REPO, UpdateInfo};
+
+/// Update Operon CLI and/or Operon Desktop from GitHub Releases.
+pub async fn run_update(
+    desk: bool,
+    all: bool,
+    channel: &str,
+    yes: bool,
+) -> Result<(), Box<dyn std::error::Error>> {
+    use crate::ui::prompt::{clack_intro, clack_outro, clack_step_info, clack_step_ok};
+
+    clack_intro("opn update", "CLI & Operon Desktop Updater");
+
+    let update_cli = !desk || all;
+    let update_desk = desk || all;
+
+    if update_cli {
+        run_cli_update(yes).await?;
+    }
+
+    if update_desk {
+        let meta = super::desktop::read_installed_desktop_meta();
+        if all && meta.is_none() && !super::desktop::desktop_bin_path().exists() {
+            clack_step_info("Operon Desktop is not installed (run 'opn desk' to install).");
+        } else {
+            let sp = crate::ui::prompt::ClackSpinner::start(format!(
+                "Checking Operon Desktop ({channel} channel)..."
+            ));
+            match super::desktop::install_or_update_desktop(
+                channel,
+                meta.as_ref().map(|m| m.version.as_str()),
+            )
+            .await?
+            {
+                super::desktop::DesktopInstallOutcome::UpToDate(v) => {
+                    sp.finish(format!("Operon Desktop is up to date (v{v})"));
+                }
+                super::desktop::DesktopInstallOutcome::Installed { version, path } => {
+                    sp.finish(format!(
+                        "Operon Desktop updated to v{version} ({})",
+                        path.display()
+                    ));
+                }
+            }
+            clack_step_ok("Operon Desktop check completed.");
+        }
+    }
+
+    clack_outro("Update complete.");
+    Ok(())
+}
+
+async fn run_cli_update(yes: bool) -> Result<(), Box<dyn std::error::Error>> {
+    use crate::ui::prompt::{
+        ClackSpinner, clack_confirm, clack_step_info, clack_step_ok, clack_step_warn,
+    };
+
+    let sp = ClackSpinner::start(format!(
+        "Checking latest CLI release from GitHub ({})...",
+        GITHUB_REPO
+    ));
+
+    let current = env!("CARGO_PKG_VERSION");
+    let info = match check_and_save_latest_version().await {
+        Ok(info) => {
+            sp.finish(format!(
+                "Checked GitHub release channel (latest: v{})",
+                info.latest_version
+            ));
+            info
+        }
+        Err(e) => {
+            sp.clear();
+            clack_step_warn(format!(
+                "Failed to reach GitHub API ({}). Checking local cache...",
+                e
+            ));
+            if let Some(cached) = get_cached_update() {
+                cached
+            } else {
+                return Err(format!("Unable to determine latest version: {}", e).into());
+            }
+        }
+    };
+
+    if !info.has_update {
+        clack_step_ok(format!(
+            "CLI is already up to date (Current: \x1b[1;32mv{current}\x1b[0m)"
+        ));
+        return Ok(());
+    }
+
+    clack_step_warn(format!(
+        "New CLI version available: \x1b[38;2;251;191;36mv{current}\x1b[0m -> \x1b[1;32mv{}\x1b[0m",
+        info.latest_version
+    ));
+
+    let current_exe = std::env::current_exe()?;
+    let exe_lower = current_exe.to_string_lossy().to_lowercase();
+    let is_scoop_install =
+        exe_lower.contains("scoop\\apps\\operon") || exe_lower.contains("scoop/apps/operon");
+
+    // 1. If installed as a dedicated Scoop app, delegate to scoop update
+    if is_scoop_install {
+        let has_scoop = tokio::process::Command::new("powershell")
+            .args([
+                "-NoProfile",
+                "-Command",
+                "Get-Command scoop -ErrorAction SilentlyContinue",
+            ])
+            .output()
+            .await
+            .map(|o| o.status.success() && !o.stdout.is_empty())
+            .unwrap_or(false);
+
+        if has_scoop {
+            clack_step_info("Detected Scoop installation. Executing package update...");
+
+            if let Ok(output) = tokio::process::Command::new("powershell")
+                .args(["-NoProfile", "-Command", "scoop update operon"])
+                .output()
+                .await
+            {
+                let stdout_str = String::from_utf8_lossy(&output.stdout);
+                if output.status.success() && !stdout_str.contains("isn't installed") {
+                    clack_step_ok(format!(
+                        "Successfully updated to v{} via Scoop!",
+                        info.latest_version
+                    ));
+                    return Ok(());
+                }
+            }
+        }
+    }
+
+    let daemon_port = crate::commands::desk::resolve_daemon_port();
+    let daemon_was_online = crate::commands::desk::is_daemon_healthy(daemon_port).await;
+    if daemon_was_online {
+        clack_step_info("Stopping active daemon before binary replacement...");
+        let _ = crate::commands::daemon::stop_daemon(true).await;
+        for _ in 0..20 {
+            if !crate::commands::desk::is_daemon_healthy(daemon_port).await {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+        }
+    }
+
+    // 2. Perform native in-place self-update
+    perform_in_place_self_update(&info, &current_exe).await?;
+
+    if daemon_was_online {
+        let should_restart = if yes {
+            true
+        } else if crate::ui::is_interactive_tty() {
+            clack_confirm("Restart daemon now?", true)?.unwrap_or(false)
+        } else {
+            false
+        };
+
+        if should_restart {
+            crate::commands::desk::ensure_daemon_online(daemon_port).await?;
+        } else {
+            clack_step_info("Daemon stopped; start later with 'opn daemon start -d'.");
+        }
+    }
+
+    Ok(())
+}
+
+/// Pure Rust in-place self-updater: downloads release asset, extracts binary in-memory,
+/// and atomically swaps the currently executing binary on disk.
+async fn perform_in_place_self_update(
+    info: &UpdateInfo,
+    current_exe: &Path,
+) -> Result<(), Box<dyn std::error::Error>> {
+    println!();
+    println!("Initiating in-place self-update...");
+    println!("  Current version   : v{}", info.current_version);
+    println!("  Target version    : v{}", info.latest_version);
+    println!("  Target executable : {}", current_exe.display());
+    println!();
+
+    let url = format!(
+        "https://api.github.com/repos/{}/releases/latest",
+        GITHUB_REPO
+    );
+    let release_bytes = fetch_bytes_with_fallback(&url, 30).await?;
+
+    let release_json: serde_json::Value = serde_json::from_slice(&release_bytes)?;
+    let assets = release_json
+        .get("assets")
+        .and_then(|v| v.as_array())
+        .ok_or("No assets found in latest GitHub release")?;
+
+    // Determine target platform asset patterns
+    let os = std::env::consts::OS;
+    let arch = match std::env::consts::ARCH {
+        "x86_64" => "x64",
+        "aarch64" => "arm64",
+        other => other,
+    };
+
+    let prefix = format!("{}-{}", os, arch);
+
+    // Match release binary asset (prefer canonical `operon-<prefix>`, fallback to `opn-<prefix>`)
+    let mut selected_asset: Option<(String, String, u64)> = None;
+    let mut checksum_asset: Option<(String, String)> = None;
+    let preferred_names = [format!("operon-{prefix}.exe"), format!("operon-{prefix}")];
+    let fallback_names = [format!("opn-{prefix}.exe"), format!("opn-{prefix}")];
+
+    for asset in assets {
+        if let (Some(name), Some(download_url)) = (
+            asset.get("name").and_then(|v| v.as_str()),
+            asset.get("browser_download_url").and_then(|v| v.as_str()),
+        ) {
+            let size = asset.get("size").and_then(|v| v.as_u64()).unwrap_or(0);
+
+            if name.eq_ignore_ascii_case("sha256sums.txt")
+                || name.eq_ignore_ascii_case("checksums.txt")
+                || name.ends_with(".sha256")
+            {
+                checksum_asset = Some((name.to_string(), download_url.to_string()));
+            }
+
+            if preferred_names.iter().any(|p| p == name) {
+                selected_asset = Some((name.to_string(), download_url.to_string(), size));
+                continue;
+            }
+            if selected_asset.is_none()
+                && (fallback_names.iter().any(|f| f == name)
+                    || (name.starts_with(&prefix)
+                        && (name.ends_with(".zip") || name.ends_with(".tar.gz")))
+                    || (name.contains("operon")
+                        && name.contains(arch)
+                        && name.contains(os)
+                        && name.ends_with(".zip"))
+                    || matches!(name, "operon.exe" | "operon" | "opn.exe" | "opn"))
+            {
+                selected_asset = Some((name.to_string(), download_url.to_string(), size));
+            }
+        }
+    }
+
+    let (asset_name, download_url, asset_size) = selected_asset.ok_or_else(|| {
+        format!(
+            "No compatible release binary found for target: {} ({}) on GitHub",
+            os, arch
+        )
+    })?;
+
+    let known_total = (asset_size > 0).then_some(asset_size);
+    let sp_dl = crate::ui::prompt::ClackSpinner::start(crate::ui::prompt::format_download_bar(
+        &format!("Downloading {asset_name}"),
+        0,
+        known_total,
+    ));
+
+    let mut last_rendered = 0u64;
+    let downloaded_bytes = fetch_bytes_with_progress(&download_url, 120, |dl, total| {
+        let tot = total.or(known_total);
+        if dl.saturating_sub(last_rendered) >= 65_536 || tot.is_some_and(|t| dl >= t) {
+            last_rendered = dl;
+            sp_dl.set_message(crate::ui::prompt::format_download_bar(
+                &format!("Downloading {asset_name}"),
+                dl,
+                tot,
+            ));
+        }
+    })
+    .await?;
+
+    sp_dl.finish(format!(
+        "Downloaded \x1b[38;2;56;189;248m{asset_name}\x1b[0m ({:.1} MB)",
+        downloaded_bytes.len() as f64 / 1_048_576.0
+    ));
+
+    // Optional SHA-256 verification when checksum asset exists
+    if let Some((_, csum_url)) = checksum_asset
+        && let Ok(csum_bytes) = fetch_bytes_with_fallback(&csum_url, 30).await
+        && let Ok(csum_text) = String::from_utf8(csum_bytes)
+    {
+        let actual_hash = hex::encode(sha2::Sha256::digest(&downloaded_bytes));
+        for line in csum_text.lines() {
+            let parts: Vec<&str> = line.split_whitespace().collect();
+            if parts.len() >= 2 && parts[1].contains(&asset_name) {
+                let expected_hash = parts[0].trim();
+                if !expected_hash.eq_ignore_ascii_case(&actual_hash) {
+                    return Err(format!(
+                        "Security Alert: SHA256 checksum mismatch for {}! Expected {}, got {}",
+                        asset_name, expected_hash, actual_hash
+                    )
+                    .into());
+                }
+                crate::ui::prompt::clack_step_ok(
+                    "Verified SHA256 checksum: \x1b[38;2;34;197;94mMATCH\x1b[0m",
+                );
+                break;
+            }
+        }
+    }
+
+    // Extract binary in-memory from archive if needed
+    let binary_bytes = if asset_name.ends_with(".zip") {
+        println!(
+            "{} Extracting binary from ZIP archive in-memory...",
+            crate::ui::badge_step("EXTRACT")
+        );
+        let cursor = Cursor::new(&downloaded_bytes);
+        let mut archive = zip::ZipArchive::new(cursor)?;
+        let mut extracted: Option<Vec<u8>> = None;
+
+        for i in 0..archive.len() {
+            let mut file = archive.by_index(i)?;
+            let file_name = file.name().to_string();
+            if file_name.ends_with("opn.exe")
+                || file_name.ends_with("opn")
+                || file_name.ends_with("operon.exe")
+                || file_name.ends_with("operon")
+            {
+                let mut buf = Vec::new();
+                file.read_to_end(&mut buf)?;
+                extracted = Some(buf);
+                break;
+            }
+        }
+        extracted.ok_or("Failed to locate 'opn' executable inside the downloaded ZIP archive")?
+    } else if asset_name.ends_with(".tar.gz") {
+        println!(
+            "{} Extracting binary from Tarball archive in-memory...",
+            crate::ui::badge_step("EXTRACT")
+        );
+        let cursor = Cursor::new(&downloaded_bytes);
+        let gz_decoder = flate2::read::GzDecoder::new(cursor);
+        let mut tar_archive = tar::Archive::new(gz_decoder);
+        let mut extracted: Option<Vec<u8>> = None;
+
+        for entry in tar_archive.entries()? {
+            let mut entry = entry?;
+            let path = entry.path()?.to_string_lossy().to_string();
+            if path.ends_with("opn")
+                || path.ends_with("opn.exe")
+                || path.ends_with("operon")
+                || path.ends_with("operon.exe")
+            {
+                let mut buf = Vec::new();
+                entry.read_to_end(&mut buf)?;
+                extracted = Some(buf);
+                break;
+            }
+        }
+        extracted
+            .ok_or("Failed to locate 'opn' executable inside the downloaded tarball archive")?
+    } else {
+        // Direct raw binary
+        downloaded_bytes.to_vec()
+    };
+
+    // Swap primary binary (`operon`) in-place and refresh `opn` CLI alias
+    println!(
+        "{} Performing atomic in-place binary swap (operon + opn)...",
+        crate::ui::badge_step("SWAP")
+    );
+
+    let bin_name = platform_binary_name();
+    let target_primary = current_exe
+        .parent()
+        .map(|p| p.join(bin_name))
+        .unwrap_or_else(|| current_exe.to_path_buf());
+
+    atomic_swap_binary(&target_primary, &binary_bytes)?;
+    sync_cli_alias(&target_primary, &binary_bytes)?;
+
+    let ssot_bin = crate::config::canonical_dir().join("bin");
+    if ssot_bin.exists() {
+        let candidate = ssot_bin.join(bin_name);
+        if candidate != target_primary {
+            let _ = atomic_swap_binary(&candidate, &binary_bytes);
+            let _ = sync_cli_alias(&candidate, &binary_bytes);
+        }
+    }
+
+    println!();
+    println!("CLI update completed successfully.");
+    println!("  Previous version  : v{}", info.current_version);
+    println!("  Active version    : v{}", info.latest_version);
+    println!("  Target executable : {}", target_primary.display());
+    println!();
+
+    Ok(())
+}
+
+fn platform_binary_name() -> &'static str {
+    #[cfg(windows)]
+    {
+        "operon.exe"
+    }
+    #[cfg(not(windows))]
+    {
+        "operon"
+    }
+}
+
+fn alias_binary_name() -> &'static str {
+    #[cfg(windows)]
+    {
+        "opn.exe"
+    }
+    #[cfg(not(windows))]
+    {
+        "opn"
+    }
+}
+
+fn sync_cli_alias(primary: &Path, binary_bytes: &[u8]) -> Result<(), Box<dyn std::error::Error>> {
+    let Some(parent) = primary.parent() else {
+        return Ok(());
+    };
+    let alias = parent.join(alias_binary_name());
+    if alias == primary {
+        return Ok(());
+    }
+
+    #[cfg(windows)]
+    {
+        let old_alias = alias.with_extension("exe.old");
+        let _ = std::fs::remove_file(&old_alias);
+        if alias.exists() {
+            let _ = std::fs::rename(&alias, &old_alias);
+        }
+        if std::fs::hard_link(primary, &alias).is_err() {
+            atomic_swap_binary(&alias, binary_bytes)?;
+        }
+        let _ = std::fs::remove_file(&old_alias);
+    }
+
+    #[cfg(unix)]
+    {
+        let _ = binary_bytes;
+        let tmp_link = parent.join("opn.tmp_link");
+        let _ = std::fs::remove_file(&tmp_link);
+        std::os::unix::fs::symlink(platform_binary_name(), &tmp_link)?;
+        std::fs::rename(&tmp_link, &alias)?;
+    }
+
+    Ok(())
+}
+
+pub(super) fn atomic_swap_binary(
+    target_exe: &Path,
+    binary_bytes: &[u8],
+) -> Result<(), Box<dyn std::error::Error>> {
+    #[cfg(windows)]
+    {
+        let old_exe = target_exe.with_extension("exe.old");
+        if old_exe.exists() {
+            let _ = std::fs::remove_file(&old_exe);
+        }
+
+        if target_exe.exists() {
+            // On Windows NTFS, an open executable handle can be renamed, but not overwritten directly.
+            std::fs::rename(target_exe, &old_exe).map_err(|e| {
+                format!(
+                    "Failed to rename running executable '{}' to backup: {}",
+                    target_exe.display(),
+                    e
+                )
+            })?;
+        }
+
+        if let Err(e) = std::fs::write(target_exe, binary_bytes) {
+            if old_exe.exists() {
+                let _ = std::fs::rename(&old_exe, target_exe);
+            }
+            return Err(format!(
+                "Failed to write new binary to '{}': {}. Reverted to previous version.",
+                target_exe.display(),
+                e
+            )
+            .into());
+        }
+        let _ = std::fs::remove_file(&old_exe);
+    }
+
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let tmp_new = target_exe.with_extension("tmp_new");
+        std::fs::write(&tmp_new, binary_bytes)?;
+        let _ = std::fs::set_permissions(&tmp_new, std::fs::Permissions::from_mode(0o755));
+
+        std::fs::rename(&tmp_new, target_exe).map_err(|e| {
+            format!(
+                "Failed to atomically swap binary at '{}': {}",
+                target_exe.display(),
+                e
+            )
+        })?;
+    }
+
+    Ok(())
+}

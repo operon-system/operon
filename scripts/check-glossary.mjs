@@ -7,8 +7,8 @@ import { basename, resolve } from 'node:path';
 const rootDir = resolve(import.meta.dirname, '..');
 const glossary = JSON.parse(readFileSync(resolve(rootDir, 'GLOSSARY.json'), 'utf8'));
 
-function gitFiles(repoDir) {
-  return execFileSync('git', ['-C', repoDir, 'ls-files'], { encoding: 'utf8' })
+function gitFiles(repoDir, pathFilters = []) {
+  return execFileSync('git', ['-C', repoDir, 'ls-files', ...(pathFilters.length ? ['--', ...pathFilters] : [])], { encoding: 'utf8' })
     .trim()
     .split(/\r?\n/)
     .filter(Boolean);
@@ -38,12 +38,12 @@ for (const file of consoleFiles) {
 
 // 2. Validate core snake_case Rust file naming convention
 const coreRule = glossary.namingConventions.core;
-const coreFiles = gitFiles(resolve(rootDir, 'core'));
+const coreFiles = gitFiles(rootDir, ['crates/']);
 for (const file of coreFiles) {
   if (!coreRule.extensions.some((ext) => file.endsWith(ext))) continue;
   const stem = basename(file).replace(/\.rs$/, '');
   if (/[A-Z-]/.test(stem)) {
-    errors.push(`[naming:core] Expected snake_case filename: core/${file}`);
+    errors.push(`[naming:core] Expected snake_case filename: ${file}`);
   }
 }
 
@@ -52,8 +52,7 @@ const forbiddenAliases = glossary.terms.flatMap((entry) =>
   (entry.forbiddenAliases ?? []).map((alias) => ({ alias, canonical: entry.term })),
 );
 
-function scanRepoAliases(repoName, pathFilters) {
-  const repoDir = resolve(rootDir, repoName);
+function scanRepoAliases(label, repoDir, pathFilters) {
   for (const { alias, canonical } of forbiddenAliases) {
     try {
       const out = execFileSync(
@@ -64,7 +63,7 @@ function scanRepoAliases(repoName, pathFilters) {
       if (out) {
         for (const line of out.split(/\r?\n/)) {
           errors.push(
-            `[glossary:${repoName}] Forbidden alias "${alias}" (use "${canonical}") -> ${repoName}/${line}`,
+            `[glossary:${label}] Forbidden alias "${alias}" (use "${canonical}") -> ${line}`,
           );
         }
       }
@@ -74,8 +73,8 @@ function scanRepoAliases(repoName, pathFilters) {
   }
 }
 
-scanRepoAliases('console', ['apps/', 'packages/']);
-scanRepoAliases('core', ['crates/']);
+scanRepoAliases('console', resolve(rootDir, 'console'), ['apps/', 'packages/']);
+scanRepoAliases('core', rootDir, ['crates/']);
 
 if (errors.length > 0) {
   console.error('Glossary & naming convention check failed:\n');
