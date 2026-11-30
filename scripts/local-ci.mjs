@@ -104,6 +104,7 @@ function suiteFingerprint(name, steps) {
         'README.md',
         'CONSTRAINTS.md',
         'CONTRIBUTING.md',
+        'AGENTS.md',
       ]);
     }
     return hash.digest('hex');

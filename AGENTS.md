@@ -15,10 +15,10 @@ Two decoupled planes:
 
 | Subsystem | Path | Stack | Role |
 | :--- | :--- | :--- | :--- |
-| **CLI** | `./crates/cli` | Rust (Axum, Clap, Tokio) | `opn` binary, `daemon` API (`:8765`). |
-| **Worker** | `./crates/daemon` | Rust (Tokio, PostgREST) | Process supervisor & cloud claim loop. |
+| **CLI** | `./crates/cli` | Rust (Axum, Clap, Tokio) | `operon` binary (`opn` alias), `daemon` API (`:8765`). |
+| **Daemon** | `./crates/daemon` | Rust (Tokio, PostgREST) | Process supervisor & cloud `job` claim loop. |
 | **Browser** | `./crates/browser` | Rust (CDP, PRNG) | Stealth Chromium launcher & `browser profile` isolation. |
-| **Cloud** | `./supabase` | Supabase (Postgres, RLS, Vault) | Control plane migrations, plugins, seeds & isolation checks. |
+| **Cloud** | `./supabase` | Supabase (Postgres, RLS, Vault) | Control plane migrations, `public.*` RPCs, seeds & SQL checks. |
 | **Console** | `./console` | Vue 3, Shadcn, Tauri v2 | `host shell`, `kernel`, `micro-app` modules (`operon-system/console`). |
 | **Docs** | `./docs` | Markdown, Kanban | Glossary, ADRs, specs, roadmaps, phase boards. |
 | **CI/CD** | `./.github` | GitHub Actions | Centralized workflows for Rust, `console`, Docker. |
@@ -35,7 +35,7 @@ Run locally before pushing (mirrors `.github/workflows/ci.yml` & `console-qualit
   node scripts/local-ci.mjs core     # fmt, clippy -D warnings, cargo test
   node scripts/local-ci.mjs console  # release:check, check:architecture/circular/type/i18n/dep, lint, test:unit
   node scripts/local-ci.mjs docker   # docker compose config -q
-  node scripts/local-ci.mjs all      # runs core, console, docker in sequence without masking failures
+  node scripts/local-ci.mjs all      # runs glossary, core, console, docker in sequence without masking failures
   node scripts/local-ci.mjs logs     # summarize ~/.operon/logs/ci/ci-*.log and show recent failure tails
   node scripts/doctor.mjs            # verify submodules, toolchains, .env, and docker
   node scripts/releases.mjs --commands # check CLI (core-v*) / Desktop (console-v*) releases & install commands

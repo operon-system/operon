@@ -73,7 +73,7 @@ function scanRepoAliases(label, repoDir, pathFilters) {
   }
 }
 
-scanRepoAliases('console', resolve(rootDir, 'console'), ['apps/', 'packages/']);
+scanRepoAliases('console', resolve(rootDir, 'console'), ['apps/', 'packages/', 'AGENTS.md']);
 scanRepoAliases('core', rootDir, [
   'crates/',
   'supabase/migrations/',
@@ -88,6 +88,7 @@ scanRepoAliases('docs', rootDir, [
   'README.md',
   'CONSTRAINTS.md',
   'CONTRIBUTING.md',
+  'AGENTS.md',
 ]);
 
 if (errors.length > 0) {
