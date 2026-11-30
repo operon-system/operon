@@ -92,7 +92,19 @@ function suiteFingerprint(name, steps) {
       hashFile(hash, path.join(ROOT, 'GLOSSARY.json'));
       hashFile(hash, path.join(ROOT, 'scripts', 'check-glossary.mjs'));
       hashGitRepo(hash, path.join(ROOT, 'console'));
-      hashGitRepo(hash, ROOT, ['crates', 'supabase/migrations', 'supabase/seed.sql', 'supabase/snippets']);
+      hashGitRepo(hash, ROOT, [
+        'crates',
+        'supabase/migrations',
+        'supabase/seed.sql',
+        'supabase/snippets',
+        'docs/specs',
+        'docs/adr',
+        'docs/README.md',
+        'docs/ROADMAP.md',
+        'README.md',
+        'CONSTRAINTS.md',
+        'CONTRIBUTING.md',
+      ]);
     }
     return hash.digest('hex');
   } catch {

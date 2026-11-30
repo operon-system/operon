@@ -41,41 +41,41 @@ This document codifies the non-negotiable architectural boundaries, system invar
 
 ---
 
-## 3. Distributed Mesh & Concurrency Arbitration
+## 3. Job Queue & Browser Sandbox
 
-### Invariant M1: Lease-Bounded Autonomous Job Claiming
-- **Principle:** Task distribution across distributed daemon nodes operates via non-blocking, lease-bounded database transactions.
+### Invariant M1: Lease-Based Job Claiming
+- **Principle:** `device`s claim `job`s through non-blocking database transactions with time limits.
 - **Enforcement:**
-  - Workers acquire jobs atomically using row-level locking (`FOR UPDATE SKIP LOCKED`).
-  - Every running job holds a strictly bounded lease (`lease_expires_at`). If a node disconnects, crashes, or stalls, the orchestrator automatically reaps and releases the job back to the fleet without orphan states or double-execution.
+  - `device`s claim `job`s with `FOR UPDATE SKIP LOCKED`.
+  - Each running `job` holds a `lease_expires_at` deadline. If a `device` disconnects or stalls, expired `job`s return for another `device` to claim without double runs.
 
-### Invariant M2: Deterministic Antidetect Sandbox Isolation
-- **Principle:** Browser profiles running automation must guarantee zero mutual interference and zero hardware fingerprint leaks.
+### Invariant M2: Browser Profile Isolation
+- **Principle:** Running `browser profile`s must not leak state or collide with each other.
 - **Enforcement:**
-  - PRNG fingerprint seeds, screen geometries, client hints, and proxy forwarders are deterministically derived and isolated per profile directory.
-  - Multiple concurrent browser profiles must run with dedicated debugging ports and isolated user-data directories.
+  - Fingerprint seeds, screen sizes, and `proxy` settings stay isolated per profile folder.
+  - Concurrent `browser session`s use separate debugging ports and user-data directories.
 
 ---
 
-## 4. Cloud Control Plane & Storage Governance (Supabase / Postgres)
+## 4. Cloud Database & Storage Rules (Supabase / Postgres)
 
-### Invariant D1: Public RPC Encapsulation (Private Schema Perimeter)
-- **Principle:** External clients, edge workers, and client-facing frontends must never directly query or mutate internal domain schemas (`operon`, `secrets`).
+### Invariant D1: Public RPC Layer
+- **Principle:** Clients and `device`s must never query or write private schemas (`operon`, `secrets`) directly.
 - **Enforcement:**
-  - All public mutations and workflow dispatches must route through dedicated `public.<domain>_*` RPC wrappers.
-  - RPC wrappers must execute under `SECURITY INVOKER` semantics to enforce Row-Level Security (RLS) rules against the caller's JWT identity.
+  - All cloud calls go through `public.*` RPC functions.
+  - User-facing RPCs run as `SECURITY INVOKER` so Postgres Row-Level Security (RLS) checks the caller JWT.
 
-### Invariant D2: Dual-Plane Connection Multiplexing
-- **Principle:** High-frequency edge daemon nodes must not exhaust relational database connection limits.
+### Invariant D2: Connection Pooling
+- **Principle:** `device` connections must not exhaust Postgres connection limits.
 - **Enforcement:**
-  - Distributed fleet workers must connect exclusively via the Transaction Pooler (Port 6543 / Supavisor).
-  - Direct Session access (Port 5432) is restricted exclusively to DDL schema migrations, database seeding, and administrative operators.
+  - Enrolled `device`s connect through the Transaction Pooler (Port 6543 / Supavisor).
+  - Direct Session access (Port 5432) is only for migrations, seeds, and admin checks.
 
-### Invariant D3: Immutable Migration Discipline
-- **Principle:** Database schemas are immutable code artifacts. Manual schema alterations via visual dashboards are prohibited.
+### Invariant D3: Migrations Only
+- **Principle:** Database schemas live only in versioned SQL files; manual dashboard schema edits are banned.
 - **Enforcement:**
-  - 100% of schema definitions, RLS policies, and triggers must be committed as reproducible SQL migrations under `supabase/migrations/`.
-  - All database changes must pass automated database test suites prior to Staging/Production promotion.
+  - All tables, RLS policies, functions, and triggers live in `supabase/migrations/`.
+  - Schema changes must pass local checks before Staging/Production deploy.
 
 ---
 

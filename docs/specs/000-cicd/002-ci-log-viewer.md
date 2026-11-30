@@ -37,7 +37,7 @@ flowchart LR
 | `steps` | `CiStepBlock[]` | Yes | `[]` | Grouped by `> [<step>] <command>` |
 
 ## 4. Behavior & Guardrails
-- **Daemon API perimeter:** `GET /api/v1/system/ci-logs` binds only on local `daemon` (`127.0.0.1:8765`), whitelists `^ci-[a-z0-9-]+\.log$` and `.ci-cache.json` inside SSOT `~/.operon/logs/ci/` (or `$DATA_DIR/logs/ci/`), and returns empty `files: []` when missing.
+- **Daemon API scope:** `GET /api/v1/system/ci-logs` binds only on local `daemon` (`127.0.0.1:8765`), whitelists `^ci-[a-z0-9-]+\.log$` and `.ci-cache.json` inside `~/.operon/logs/ci/` (or `$DATA_DIR/logs/ci/`), and returns empty `files: []` when missing.
 - **MCP parity:** `logs_read` tool in `opn mcp` shares the same SSOT `~/.operon/logs/` readers for `ci` and `daemon` logs with `suite`, `errors_only`, `search`, and `tail` filters.
 - **Architecture boundaries:** `@operon/logs` consumes host state strictly via `@operon/kernel`, UI primitives from `@operon-core/shadcn-ui`, and translations via `@operon/locales` (no cross-app imports).
 - **Live tail & filtering:** Supports `ci suite` selection, `ci step` accordion/filter, severity filter (`all` | `error` | `warn` | `summary`), `@operon/*` / `crates/*` scope filter, regex/text search with jump next/prev, and noise toggle (`cache hit` & Git CRLF).

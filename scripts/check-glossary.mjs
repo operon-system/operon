@@ -80,6 +80,15 @@ scanRepoAliases('core', rootDir, [
   'supabase/seed.sql',
   'supabase/snippets/',
 ]);
+scanRepoAliases('docs', rootDir, [
+  'docs/specs/',
+  'docs/adr/',
+  'docs/README.md',
+  'docs/ROADMAP.md',
+  'README.md',
+  'CONSTRAINTS.md',
+  'CONTRIBUTING.md',
+]);
 
 if (errors.length > 0) {
   console.error('Glossary & naming convention check failed:\n');

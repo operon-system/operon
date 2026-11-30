@@ -4,7 +4,7 @@ Architectural contracts, domain glossary, ADRs, and delivery specs for `operon-s
 
 ## Core Contracts & Planning
 
-- [`CONSTRAINTS.md`](../CONSTRAINTS.md) — Non-negotiable system invariants (process isolation, SSOT storage, RLS/Vault, CI gates).
+- [`CONSTRAINTS.md`](../CONSTRAINTS.md) — Core rules (process isolation, local storage, RLS/Vault, CI checks).
 - [`GLOSSARY.md`](GLOSSARY.md) & [`GLOSSARY.json`](../GLOSSARY.json) — Canonical domain terms and file naming conventions (`node scripts/check-glossary.mjs`).
 - [`ROADMAP.md`](ROADMAP.md) — Delivery status tracker across specs.
 
@@ -24,7 +24,7 @@ Architectural contracts, domain glossary, ADRs, and delivery specs for `operon-s
 | **Kernel** | [`001-kernel/002-frontend-routes.md`](specs/001-kernel/002-frontend-routes.md) | Route manifests & micro-app navigation |
 | **Auth** | [`002-auth/001-session.md`](specs/002-auth/001-session.md) | Session handoff & RLS boundary |
 | **Workspace** | [`003-workspace/001-management.md`](specs/003-workspace/001-management.md) | Multi-workspace CRUD & switching |
-| **Sync & Cloud** | [`004-data-sync/001-erd-sync.md`](specs/004-data-sync/001-erd-sync.md) | Single SQLite SSOT, Supabase RPC perimeter & Vault contract |
+| **Sync & Cloud** | [`004-data-sync/001-erd-sync.md`](specs/004-data-sync/001-erd-sync.md) | Local SQLite, Cloud RPC layer & Secret Store |
 | **CLI** | [`005-cli/001-overview.md`](specs/005-cli/001-overview.md) | `operon` / `opn` CLI & daemon API (`:8765`) |
 | **CLI** | [`005-cli/002-install-and-desk.md`](specs/005-cli/002-install-and-desk.md) | Install scripts, `opn desk` & self-update |
 | **Browsers** | [`006-browsers/001-crud.md`](specs/006-browsers/001-crud.md) | `browser profile` CRUD API & SQLite contract |

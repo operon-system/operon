@@ -9,7 +9,7 @@ Single delivery tracker referencing `docs/specs/`. Detailed contracts stay in ea
 | `000` CI/CD & Cloudflare | `implemented` | [CICD-001](./specs/000-cicd/001-github-cloudflare.md) | `.github/workflows/*.yml`, Cloudflare Pages deploy; desktop tag trigger paused |
 | `001` Host Shell & Kernel | `implemented` | [KERNEL-001](./specs/001-kernel/001-shell.md), [KERNEL-002](./specs/001-kernel/002-frontend-routes.md) | `useKernel()` boundary and shell route modules |
 | `003` Workspace Management | `implemented` | [WORKSPACE-001](./specs/003-workspace/001-management.md) | Local/cloud switching, `WorkspaceSelector`, `/workspaces` CRUD |
-| `004` Cloud DB, RPC & Vault | `implemented` | [DATA-SYNC-001](./specs/004-data-sync/001-erd-sync.md) | 3 clean `supabase/migrations/` (`identity`, `operon`, `secrets`), `public.*` RPCs & single SQLite SSOT |
+| `004` Cloud DB, RPC & Vault | `implemented` | [DATA-SYNC-001](./specs/004-data-sync/001-erd-sync.md) | 3 SQL migrations (`identity`, `operon`, `secrets`), `public.*` RPCs & single SQLite store |
 | `005` CLI & Daemon API | `implemented` / `approved` | [CLI-001](./specs/005-cli/001-overview.md), [CLI-002](./specs/005-cli/002-install-and-desk.md) | `operon` / `opn` CLI and daemon `:8765`; `desk` / `update` release flows tracked in `CLI-002` |
 | `006` Browsers & Drivers | `implemented` | [BROWSERS-001](./specs/006-browsers/001-crud.md), [BROWSERS-002](./specs/006-browsers/002-antidetect-runtime.md), [BROWSERS-003](./specs/006-browsers/003-console-ui.md) | Profile CRUD, browser driver store, `/browsers/index` UI |
 

@@ -207,7 +207,7 @@
         "ts": "plugin",
         "sql": "system_plugins"
       },
-      "definition": "Capability module gating platform features (`identity`, `operon`, `billing`).",
+      "definition": "Platform feature module (`identity`, `operon`, `vault`) tracked in `public.system_plugins`.",
       "forbiddenAliases": []
     },
     {

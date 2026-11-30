@@ -1,19 +1,27 @@
 # Glossary
 
-Every spec, API, schema, and UI label in the Operon project must use these standard domain terms ([`GLOSSARY.json`](../GLOSSARY.json)).
+Every spec, API, schema, and UI label in Operon must use these terms ([`GLOSSARY.json`](../GLOSSARY.json)).
 
 | Term | Definition | Forbidden Aliases |
 | :--- | :--- | :--- |
 | **`workspace`** | Primary isolation boundary for accounts, data, and resources. | `tenant` |
-| **`kernel`** | Host runtime bridge exposing shared reactive context (`workspace`, session, daemon API) to micro-apps. | — |
-| **`host shell`** | Top-level application frame hosting navigation, layouts, and micro-app modules. | — |
-| **`micro-app`** | Independently developed feature module consuming host capabilities via `kernel`. | — |
-| **`daemon`** | Device-local background service (`opn`, `:8765`) managing local execution, SQLite state, browser sessions, and schedules. | `local-bridge`, `Fleet Bridge`, `Desktop Bridge`, `fleet`, `Sandbox Fleet` |
-| **`browser profile`** | Saved antidetect browser configuration (fingerprint, proxy, extensions, data directory, `local` or `cloud` source). | `cloud fleet`, `fleet profiles` |
-| **`browser session`** | Live running browser process bound to a `browser profile`. | — |
-| **`browser driver`** | Versioned Chromium engine binary (`fingerprint-chromium`) installed in Driver Store and used to run a `browser session`. | — |
-| **`device`** | Enrolled host machine running an `operon` `daemon` paired with Cloud. | `device fleet`, `worker fleet`, `cloud fleet` |
-| **`task`** | Executable automation unit assigned to a `browser profile` and backed by SQLite. | — |
-| **`schedule`** | Trigger plan defining when a `browser profile` runs assigned `task`s. | — |
+| **`kernel`** | Runtime bridge exposing `workspace`, session, and `daemon` API to micro-apps. | — |
+| **`host shell`** | Main app frame hosting navigation, layouts, and micro-apps. | — |
+| **`micro-app`** | Feature module inside `host shell` using `kernel`. | — |
+| **`daemon`** | Local background service (`opn`, `:8765`) running local SQLite, `browser session`s, and `job`s. | `local-bridge`, `Fleet Bridge`, `Desktop Bridge`, `fleet`, `Sandbox Fleet` |
+| **`browser profile`** | Saved browser setup (fingerprint, `proxy`, extensions, profile folder). | `cloud fleet`, `fleet profiles` |
+| **`browser session`** | Live Chromium process running for a `browser profile`. | — |
+| **`browser driver`** | Versioned Chromium binary used to launch a `browser session`. | — |
+| **`task`** | Automation unit assigned to a `browser profile` in local SQLite. | — |
+| **`schedule`** | Plan defining when a `browser profile` runs assigned `task`s. | — |
+| **`workflow`** | Saved automation flow graph run inside a `browser session`. | — |
+| **`job`** | Queued or running execution created from a `task` or `workflow`. | — |
+| **`proxy`** | Network endpoint (`HTTP`, `HTTPS`, `SOCKS5`) used by a `browser profile`. | — |
+| **`device`** | Enrolled machine running the Operon `daemon`. | `device fleet`, `worker fleet`, `Cloud Fleet` |
+| **`secret`** | Encrypted credential in Vault or local secret store (`{{secrets@name}}`). | — |
+| **`plugin`** | Platform module (`identity`, `operon`, `vault`) registered in `system_plugins`. | — |
+| **`ci suite`** | Verification group (`core`, `console`, `docker`, `glossary`) in `scripts/local-ci.mjs`. | — |
+| **`ci step`** | Single command inside a `ci suite`. | — |
+| **`ci log`** | Log file `~/.operon/logs/ci/ci-<suite>.log` and `.ci-cache.json`. | — |
 
-> Build tooling (`pnpm workspace`, `Cargo workspace`) uses `workspace`; domain scoping also uses `workspace` uniformly across schemas, APIs, and UI.
+> Build tools (`pnpm workspace`, `Cargo workspace`) keep their tool names; domain data uses `workspace` everywhere.

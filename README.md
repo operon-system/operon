@@ -2,7 +2,7 @@
 
 # Operon
 
-**Distributed automation mesh and antidetect browser sandbox runtime in Rust**
+**Local-first automation runtime and antidetect browser manager in Rust**
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Rust](https://img.shields.io/badge/Rust-2024%20Edition-orange?logo=rust)](https://www.rust-lang.org)
