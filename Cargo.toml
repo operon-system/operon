@@ -4,6 +4,9 @@ members = [
     "crates/daemon",
     "crates/browser",
 ]
+exclude = [
+    "console",
+]
 resolver = "2"
 
 [workspace.metadata.ci]

@@ -64,9 +64,13 @@ jobs:
           persist-credentials: false
 
       - name: Run Gitleaks
-        uses: gitleaks/gitleaks-action@ff98106e4c7b2bc287b24eaf42907196329070c7 # v2
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          GITLEAKS_DIR=$(mktemp -d)
+          gh release download --repo gitleaks/gitleaks --pattern '*_linux_x64.tar.gz' --dir "$GITLEAKS_DIR"
+          tar -xzf "$GITLEAKS_DIR"/*_linux_x64.tar.gz -C "$GITLEAKS_DIR" gitleaks
+          "$GITLEAKS_DIR/gitleaks" detect --no-banner --redact
 
   # ============================================================================
   # 2. RUST WORKSPACE VERIFICATION
