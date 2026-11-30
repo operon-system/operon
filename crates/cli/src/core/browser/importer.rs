@@ -1,6 +1,6 @@
 use crate::core::models::id::BrowserId;
 use crate::infrastructure::db::{
-    AutomationDb, CreateBrowserRecord, DEFAULT_WORKSPACE_ID, FingerprintConfig,
+    CreateBrowserRecord, DEFAULT_WORKSPACE_ID, FingerprintConfig, OperonDb,
 };
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
@@ -135,7 +135,7 @@ pub fn parse_csv_profiles(csv_string: &str) -> Vec<CsvBrowserProfile> {
 
 /// Batch import parsed browser profiles into SQLite database with row-level reporting.
 pub fn import_csv_into_db_with_workspace(
-    db: &AutomationDb,
+    db: &OperonDb,
     csv_string: &str,
     default_workspace_id: Option<&str>,
 ) -> CsvImportReport {
@@ -226,7 +226,7 @@ pub fn import_csv_into_db_with_workspace(
             continue;
         }
 
-        let default_exts = vec!["automation".to_string()];
+        let default_exts: Vec<String> = Vec::new();
         let fp = FingerprintConfig {
             os_platform: Some("windows".to_string()),
             webrtc_mode: Some("proxy_shielded".to_string()),
@@ -265,7 +265,7 @@ pub fn import_csv_into_db_with_workspace(
 }
 
 /// Backward-compatible wrapper defaulting to `'local-default'` workspace.
-pub fn import_csv_into_db(db: &AutomationDb, csv_string: &str) -> usize {
+pub fn import_csv_into_db(db: &OperonDb, csv_string: &str) -> usize {
     import_csv_into_db_with_workspace(db, csv_string, None).imported
 }
 
@@ -296,7 +296,7 @@ mod tests {
 
     #[test]
     fn test_import_csv_reports_errors_and_workspaces() {
-        let db = AutomationDb::new_in_memory().unwrap();
+        let db = OperonDb::new_in_memory().unwrap();
         let csv = "id,name,userAgent,timezone,proxy,group,tags\np_ok,Good Profile,,UTC,socks5://127.0.0.1:1080,marketing,vip|sea\n,Auto Id Profile,,UTC,,,\np_bad_name,,,UTC,,,\np_bad_proxy,Bad Proxy,,UTC,ftp://bad-proxy:21,,";
         let report = import_csv_into_db_with_workspace(&db, csv, Some("workspace-custom"));
         assert_eq!(report.imported, 2);

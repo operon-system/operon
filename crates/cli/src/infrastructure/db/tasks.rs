@@ -286,11 +286,11 @@ impl<'a> SqliteTaskRepository<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::infrastructure::db::AutomationDb;
+    use crate::infrastructure::db::OperonDb;
 
     #[test]
     fn tasks_enforce_browser_fk_join_name_and_set_null_on_delete() {
-        let db = AutomationDb::new_in_memory().unwrap();
+        let db = OperonDb::new_in_memory().unwrap();
         db.browsers()
             .create_browser("prf_1", "Stealth Alpha", None, None, None, None)
             .unwrap();

@@ -69,7 +69,10 @@
         "run_cloud_worker",
         "fleet",
         "Fleet gateway",
-        "Sandbox Fleet"
+        "Sandbox Fleet",
+        "AutomationDb",
+        "AutomationError",
+        "resolve_cli_runner_extension_path"
       ]
     },
     {
@@ -84,7 +87,8 @@
       "forbiddenAliases": [
         "cloud fleet",
         "fleet profiles",
-        "CLOUD BROWSER FLEET"
+        "CLOUD BROWSER FLEET",
+        "allowRemoveAutomation"
       ]
     },
     {

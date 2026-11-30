@@ -19,7 +19,7 @@ use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
 use crate::AppState;
-use crate::core::error::AutomationError;
+use crate::core::error::ApiError;
 use crate::infrastructure::cloud::SecretClient;
 use daemon::core::secrets::{DeviceKeypair, SecretStore};
 
@@ -81,9 +81,9 @@ fn store() -> SecretStore {
 )]
 pub async fn get_secrets(
     State(_state): State<AppState>,
-) -> Result<Json<SecretStoreStatus>, AutomationError> {
+) -> Result<Json<SecretStoreStatus>, ApiError> {
     let s = store();
-    let local = s.load_all().map_err(AutomationError::Internal)?;
+    let local = s.load_all().map_err(ApiError::Internal)?;
     let device_public_key = DeviceKeypair::load_or_create(s.dir())
         .ok()
         .map(|k| k.public_b64());
@@ -128,9 +128,9 @@ pub async fn get_secrets(
 )]
 pub async fn list_credentials(
     State(_state): State<AppState>,
-) -> Result<Json<CredentialList>, AutomationError> {
+) -> Result<Json<CredentialList>, ApiError> {
     let s = store();
-    let local = s.load_all().map_err(AutomationError::Internal)?;
+    let local = s.load_all().map_err(ApiError::Internal)?;
 
     let mut cloud = Vec::new();
     let mut cloud_error = None;
@@ -180,15 +180,15 @@ pub async fn list_credentials(
 pub async fn set_secret(
     State(_state): State<AppState>,
     Json(req): Json<SetSecretRequest>,
-) -> Result<Json<SecretOpResult>, AutomationError> {
+) -> Result<Json<SecretOpResult>, ApiError> {
     if req.name.trim().is_empty() {
-        return Err(AutomationError::BadRequest(
+        return Err(ApiError::BadRequest(
             "Credential name must not be empty".into(),
         ));
     }
     let s = store();
     s.set(req.name.trim(), &req.value)
-        .map_err(AutomationError::Internal)?;
+        .map_err(ApiError::Internal)?;
     Ok(Json(SecretOpResult {
         ok: true,
         affected: 1,
@@ -216,9 +216,9 @@ pub async fn set_secret(
 pub async fn delete_secret(
     State(_state): State<AppState>,
     AxumPath(name): AxumPath<String>,
-) -> Result<Json<SecretOpResult>, AutomationError> {
+) -> Result<Json<SecretOpResult>, ApiError> {
     let s = store();
-    let existed = s.remove(&name).map_err(AutomationError::Internal)?;
+    let existed = s.remove(&name).map_err(ApiError::Internal)?;
     Ok(Json(SecretOpResult {
         ok: existed,
         affected: usize::from(existed),
@@ -246,9 +246,9 @@ pub async fn delete_secret(
 )]
 pub async fn push_secrets(
     State(_state): State<AppState>,
-) -> Result<Json<SecretOpResult>, AutomationError> {
+) -> Result<Json<SecretOpResult>, ApiError> {
     let s = store();
-    let map = s.load_all().map_err(AutomationError::Internal)?;
+    let map = s.load_all().map_err(ApiError::Internal)?;
     if map.is_empty() {
         return Ok(Json(SecretOpResult {
             ok: true,
@@ -258,8 +258,8 @@ pub async fn push_secrets(
     }
     let client = SecretClient::connect(s.dir())
         .await
-        .map_err(AutomationError::BadRequest)?;
-    let n = client.push(&map).await.map_err(AutomationError::Internal)?;
+        .map_err(ApiError::BadRequest)?;
+    let n = client.push(&map).await.map_err(ApiError::Internal)?;
     Ok(Json(SecretOpResult {
         ok: true,
         affected: n,
@@ -286,14 +286,14 @@ pub async fn push_secrets(
 )]
 pub async fn pull_secrets(
     State(_state): State<AppState>,
-) -> Result<Json<SecretOpResult>, AutomationError> {
+) -> Result<Json<SecretOpResult>, ApiError> {
     let s = store();
     let client = SecretClient::connect(s.dir())
         .await
-        .map_err(AutomationError::BadRequest)?;
-    let map = client.pull().await.map_err(AutomationError::Internal)?;
+        .map_err(ApiError::BadRequest)?;
+    let map = client.pull().await.map_err(ApiError::Internal)?;
     let n = map.len();
-    s.save_all(&map).map_err(AutomationError::Internal)?;
+    s.save_all(&map).map_err(ApiError::Internal)?;
     Ok(Json(SecretOpResult {
         ok: true,
         affected: n,
@@ -317,12 +317,12 @@ pub async fn pull_secrets(
 )]
 pub async fn rotate_secrets(
     State(_state): State<AppState>,
-) -> Result<Json<SecretOpResult>, AutomationError> {
+) -> Result<Json<SecretOpResult>, ApiError> {
     let s = store();
     let client = SecretClient::connect(s.dir())
         .await
-        .map_err(AutomationError::BadRequest)?;
-    let n = client.rotate().await.map_err(AutomationError::Internal)? as usize;
+        .map_err(ApiError::BadRequest)?;
+    let n = client.rotate().await.map_err(ApiError::Internal)? as usize;
     Ok(Json(SecretOpResult {
         ok: true,
         affected: n,

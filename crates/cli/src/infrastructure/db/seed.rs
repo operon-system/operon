@@ -1,5 +1,5 @@
 use crate::infrastructure::db::{
-    AutomationDb, CreateBrowserRecord, CreateTaskRecord, DEFAULT_WORKSPACE_ID, FingerprintConfig,
+    CreateBrowserRecord, CreateTaskRecord, DEFAULT_WORKSPACE_ID, FingerprintConfig, OperonDb,
 };
 use rusqlite::{Result, params};
 use serde::Serialize;
@@ -240,11 +240,7 @@ const SEED_TASKS: &[SeedTaskSpec<'_>] = &[
 ];
 
 /// Resets `browsers`, `tasks`, `jobs`, and `logs` and seeds deterministic UI acceptance fixtures.
-pub fn reset_and_seed(
-    db: &AutomationDb,
-    workspace_id: &str,
-    clear_all: bool,
-) -> Result<SeedSummary> {
+pub fn reset_and_seed(db: &OperonDb, workspace_id: &str, clear_all: bool) -> Result<SeedSummary> {
     let target_ws = if workspace_id.trim().is_empty() {
         DEFAULT_WORKSPACE_ID
     } else {
@@ -285,7 +281,7 @@ pub fn reset_and_seed(
     tx.commit()?;
 
     let browsers_repo = db.browsers();
-    let exts = vec!["automation".to_string()];
+    let exts: Vec<String> = Vec::new();
     let empty_flags: Vec<String> = Vec::new();
 
     for b in SEED_BROWSERS {
@@ -409,7 +405,7 @@ mod tests {
 
     #[test]
     fn reset_and_seed_is_idempotent_and_links_fks() {
-        let db = AutomationDb::new_in_memory().unwrap();
+        let db = OperonDb::new_in_memory().unwrap();
 
         let first = reset_and_seed(&db, DEFAULT_WORKSPACE_ID, false).unwrap();
         assert_eq!(first.browsers, 5);

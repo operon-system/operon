@@ -12,7 +12,7 @@ pub struct ApiErrorResponse {
 }
 
 #[derive(Error, Debug)]
-pub enum AutomationError {
+pub enum ApiError {
     #[error("Not found: {0}")]
     NotFound(String),
 
@@ -38,29 +38,23 @@ pub enum AutomationError {
     Internal(String),
 }
 
-impl From<rusqlite::Error> for AutomationError {
+impl From<rusqlite::Error> for ApiError {
     fn from(err: rusqlite::Error) -> Self {
-        AutomationError::DatabaseError(err.to_string())
+        ApiError::DatabaseError(err.to_string())
     }
 }
 
-impl IntoResponse for AutomationError {
+impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
         let (status, message) = match self {
-            AutomationError::NotFound(ref msg) => (StatusCode::NOT_FOUND, msg.clone()),
-            AutomationError::BadRequest(ref msg) => (StatusCode::BAD_REQUEST, msg.clone()),
-            AutomationError::Conflict(ref msg) => (StatusCode::CONFLICT, msg.clone()),
-            AutomationError::ExecutionFailed(ref msg) => {
-                (StatusCode::INTERNAL_SERVER_ERROR, msg.clone())
-            }
-            AutomationError::DatabaseError(ref msg) => {
-                (StatusCode::INTERNAL_SERVER_ERROR, msg.clone())
-            }
-            AutomationError::IoError(ref err) => {
-                (StatusCode::INTERNAL_SERVER_ERROR, err.to_string())
-            }
-            AutomationError::JsonError(ref err) => (StatusCode::BAD_REQUEST, err.to_string()),
-            AutomationError::Internal(ref msg) => (StatusCode::INTERNAL_SERVER_ERROR, msg.clone()),
+            ApiError::NotFound(ref msg) => (StatusCode::NOT_FOUND, msg.clone()),
+            ApiError::BadRequest(ref msg) => (StatusCode::BAD_REQUEST, msg.clone()),
+            ApiError::Conflict(ref msg) => (StatusCode::CONFLICT, msg.clone()),
+            ApiError::ExecutionFailed(ref msg) => (StatusCode::INTERNAL_SERVER_ERROR, msg.clone()),
+            ApiError::DatabaseError(ref msg) => (StatusCode::INTERNAL_SERVER_ERROR, msg.clone()),
+            ApiError::IoError(ref err) => (StatusCode::INTERNAL_SERVER_ERROR, err.to_string()),
+            ApiError::JsonError(ref err) => (StatusCode::BAD_REQUEST, err.to_string()),
+            ApiError::Internal(ref msg) => (StatusCode::INTERNAL_SERVER_ERROR, msg.clone()),
         };
 
         let body = Json(ApiErrorResponse {

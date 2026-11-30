@@ -1,6 +1,6 @@
 use crate::AppState;
 use crate::core::browser::profile_config::resolve_workspace_id;
-use crate::core::error::AutomationError;
+use crate::core::error::ApiError;
 use crate::infrastructure::db::{
     BulkUpdateTasksRecord, CreateTaskRecord, TaskRecord, UpdateTaskRecord,
 };
@@ -17,10 +17,10 @@ where
     Deserialize::deserialize(deserializer).map(Some)
 }
 
-fn validate_task_title(raw: &str) -> Result<String, AutomationError> {
+fn validate_task_title(raw: &str) -> Result<String, ApiError> {
     let trimmed = raw.trim();
     if trimmed.is_empty() {
-        return Err(AutomationError::BadRequest(
+        return Err(ApiError::BadRequest(
             "Task title cannot be empty".to_string(),
         ));
     }
@@ -34,20 +34,18 @@ fn normalize_optional_browser_id(raw: Option<&str>) -> Option<String> {
 }
 
 fn ensure_browser_in_workspace(
-    db: &crate::infrastructure::db::AutomationDb,
+    db: &crate::infrastructure::db::OperonDb,
     browser_id: Option<&str>,
     workspace_id: &str,
-) -> Result<(), AutomationError> {
+) -> Result<(), ApiError> {
     if let Some(bid) = browser_id {
         let browser = db
             .browsers()
             .get_browser(bid)
-            .map_err(|e| AutomationError::DatabaseError(e.to_string()))?
-            .ok_or_else(|| {
-                AutomationError::NotFound(format!("Browser profile '{}' not found", bid))
-            })?;
+            .map_err(|e| ApiError::DatabaseError(e.to_string()))?
+            .ok_or_else(|| ApiError::NotFound(format!("Browser profile '{}' not found", bid)))?;
         if browser.workspace_id != workspace_id {
-            return Err(AutomationError::Conflict(format!(
+            return Err(ApiError::Conflict(format!(
                 "Browser '{}' belongs to workspace '{}', cannot link to task in workspace '{}'",
                 bid, browser.workspace_id, workspace_id
             )));
@@ -146,7 +144,7 @@ pub struct TaskMutationCountResponse {
 pub async fn list_tasks(
     State(state): State<AppState>,
     Query(query): Query<GetTasksQuery>,
-) -> Result<Json<Vec<TaskRecord>>, AutomationError> {
+) -> Result<Json<Vec<TaskRecord>>, ApiError> {
     let db = state.db.lock().await;
     let items = db
         .tasks()
@@ -156,7 +154,7 @@ pub async fn list_tasks(
             query.status.as_deref(),
             query.search.as_deref(),
         )
-        .map_err(|e| AutomationError::DatabaseError(e.to_string()))?;
+        .map_err(|e| ApiError::DatabaseError(e.to_string()))?;
     Ok(Json(items))
 }
 
@@ -176,7 +174,7 @@ pub async fn list_tasks(
 pub async fn create_task(
     State(state): State<AppState>,
     Json(req): Json<CreateTaskRequest>,
-) -> Result<Json<TaskRecord>, AutomationError> {
+) -> Result<Json<TaskRecord>, ApiError> {
     let title = validate_task_title(&req.title)?;
     let workspace_id = resolve_workspace_id(req.workspace_id.as_deref())?;
     let browser_id = normalize_optional_browser_id(req.browser_id.as_deref());
@@ -209,7 +207,7 @@ pub async fn create_task(
                 favorite: req.favorite.unwrap_or(false),
                 progress: req.progress.unwrap_or(0),
             })
-            .map_err(|e| AutomationError::DatabaseError(e.to_string()))?
+            .map_err(|e| ApiError::DatabaseError(e.to_string()))?
     };
 
     emit_task_event(&state, "create", Some(&created.id));
@@ -233,7 +231,7 @@ pub async fn patch_task(
     State(state): State<AppState>,
     Path(id): Path<String>,
     Json(req): Json<PatchTaskRequest>,
-) -> Result<Json<TaskRecord>, AutomationError> {
+) -> Result<Json<TaskRecord>, ApiError> {
     let title = match req.title.as_deref() {
         Some(t) => Some(validate_task_title(t)?),
         None => None,
@@ -247,8 +245,8 @@ pub async fn patch_task(
         let existing = db
             .tasks()
             .get_task(&id)
-            .map_err(|e| AutomationError::DatabaseError(e.to_string()))?
-            .ok_or_else(|| AutomationError::NotFound(format!("Task '{}' not found", id)))?;
+            .map_err(|e| ApiError::DatabaseError(e.to_string()))?
+            .ok_or_else(|| ApiError::NotFound(format!("Task '{}' not found", id)))?;
         if let Some(Some(ref bid)) = next_browser {
             ensure_browser_in_workspace(&db, Some(bid.as_str()), &existing.workspace_id)?;
         }
@@ -267,8 +265,8 @@ pub async fn patch_task(
                     progress: req.progress,
                 },
             )
-            .map_err(|e| AutomationError::DatabaseError(e.to_string()))?
-            .ok_or_else(|| AutomationError::NotFound(format!("Task '{}' not found", id)))?
+            .map_err(|e| ApiError::DatabaseError(e.to_string()))?
+            .ok_or_else(|| ApiError::NotFound(format!("Task '{}' not found", id)))?
     };
 
     emit_task_event(&state, "patch", Some(&updated.id));
@@ -290,7 +288,7 @@ pub async fn patch_task(
 pub async fn bulk_update_tasks(
     State(state): State<AppState>,
     Json(req): Json<BulkUpdateTasksRequest>,
-) -> Result<Json<TaskMutationCountResponse>, AutomationError> {
+) -> Result<Json<TaskMutationCountResponse>, ApiError> {
     let next_browser: Option<Option<String>> = req
         .browser_id
         .map(|opt| normalize_optional_browser_id(opt.as_deref()));
@@ -301,18 +299,18 @@ pub async fn bulk_update_tasks(
             let browser = db
                 .browsers()
                 .get_browser(bid)
-                .map_err(|e| AutomationError::DatabaseError(e.to_string()))?
+                .map_err(|e| ApiError::DatabaseError(e.to_string()))?
                 .ok_or_else(|| {
-                    AutomationError::NotFound(format!("Browser profile '{}' not found", bid))
+                    ApiError::NotFound(format!("Browser profile '{}' not found", bid))
                 })?;
             for task_id in &req.ids {
                 if let Some(task) = db
                     .tasks()
                     .get_task(task_id)
-                    .map_err(|e| AutomationError::DatabaseError(e.to_string()))?
+                    .map_err(|e| ApiError::DatabaseError(e.to_string()))?
                     && task.workspace_id != browser.workspace_id
                 {
-                    return Err(AutomationError::Conflict(format!(
+                    return Err(ApiError::Conflict(format!(
                         "Task '{}' belongs to workspace '{}', cannot link to browser '{}' in workspace '{}'",
                         task_id, task.workspace_id, bid, browser.workspace_id
                     )));
@@ -331,7 +329,7 @@ pub async fn bulk_update_tasks(
                     assignee: req.assignee.as_deref(),
                 },
             )
-            .map_err(|e| AutomationError::DatabaseError(e.to_string()))?
+            .map_err(|e| ApiError::DatabaseError(e.to_string()))?
     };
 
     emit_task_event(&state, "bulk_update", None);
@@ -352,12 +350,12 @@ pub async fn bulk_update_tasks(
 pub async fn batch_delete_tasks(
     State(state): State<AppState>,
     Json(req): Json<BatchDeleteTasksRequest>,
-) -> Result<Json<TaskMutationCountResponse>, AutomationError> {
+) -> Result<Json<TaskMutationCountResponse>, ApiError> {
     let count = {
         let db = state.db.lock().await;
         db.tasks()
             .delete_tasks(&req.ids)
-            .map_err(|e| AutomationError::DatabaseError(e.to_string()))?
+            .map_err(|e| ApiError::DatabaseError(e.to_string()))?
     };
 
     emit_task_event(&state, "delete", None);
@@ -378,12 +376,12 @@ pub async fn batch_delete_tasks(
 pub async fn delete_task(
     State(state): State<AppState>,
     Path(id): Path<String>,
-) -> Result<Json<TaskMutationCountResponse>, AutomationError> {
+) -> Result<Json<TaskMutationCountResponse>, ApiError> {
     let count = {
         let db = state.db.lock().await;
         db.tasks()
             .delete_tasks(std::slice::from_ref(&id))
-            .map_err(|e| AutomationError::DatabaseError(e.to_string()))?
+            .map_err(|e| ApiError::DatabaseError(e.to_string()))?
     };
 
     emit_task_event(&state, "delete", Some(&id));

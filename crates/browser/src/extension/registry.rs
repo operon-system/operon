@@ -1,4 +1,4 @@
-use anyhow::{Result, anyhow};
+use anyhow::Result;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -24,51 +24,15 @@ impl ExtensionRegistry {
         Self::resolve_extensions_dir().join("registry.json")
     }
 
-    /// Loads the extension registry from disk, automatically bootstrapping the default Automa extension
+    /// Loads the extension registry from disk.
     pub fn load() -> Self {
         let path = Self::registry_file_path();
-        let mut registry = if path.exists() {
-            if let Ok(content) = std::fs::read_to_string(&path) {
-                serde_json::from_str::<ExtensionRegistry>(&content).unwrap_or_default()
-            } else {
-                Self::default()
-            }
-        } else {
-            Self::default()
-        };
-
-        // Bootstrap default Automa extension if missing or needs update
-        let default_automa_path =
-            PathBuf::from(crate::coordinator::resolve_cli_runner_extension_path());
-        if !registry.extensions.contains_key("automation") {
-            let exists = default_automa_path.exists();
-            let automa_ext = Extension {
-                id: "automation".to_string(),
-                name: "Automa MV3 Runner Extension".to_string(),
-                version: "1.0.0".to_string(),
-                description: Some(
-                    "Built-in daemon driver for Chrome DevTools Protocol automation".to_string(),
-                ),
-                path: default_automa_path,
-                enabled: true,
-                is_builtin: true,
-                manifest_version: 3,
-            };
-            registry
-                .extensions
-                .insert("automation".to_string(), automa_ext);
-            if exists {
-                let _ = registry.save();
-            }
-        } else if let Some(ext) = registry.extensions.get_mut("automation")
-            && !ext.path.exists()
-            && default_automa_path.exists()
+        if path.exists()
+            && let Ok(content) = std::fs::read_to_string(&path)
         {
-            ext.path = default_automa_path;
-            let _ = registry.save();
+            return serde_json::from_str::<ExtensionRegistry>(&content).unwrap_or_default();
         }
-
-        registry
+        Self::default()
     }
 
     /// Persists registry to ~/.operon/browser/extensions/registry.json
@@ -103,11 +67,6 @@ impl ExtensionRegistry {
 
     /// Unregisters an extension by ID
     pub fn unregister(&mut self, id: &str) -> Result<bool> {
-        if id == "automation" {
-            return Err(anyhow!(
-                "Cannot unregister built-in 'automation' extension. You may disable it instead."
-            ));
-        }
         let removed = self.extensions.remove(id).is_some();
         if removed {
             self.save()?;

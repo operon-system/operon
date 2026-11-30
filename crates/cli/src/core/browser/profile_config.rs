@@ -1,4 +1,4 @@
-use crate::core::error::AutomationError;
+use crate::core::error::ApiError;
 use crate::core::models::id::BrowserId;
 use crate::infrastructure::db::{DEFAULT_WORKSPACE_ID, FingerprintConfig};
 use std::collections::HashSet;
@@ -7,22 +7,22 @@ pub fn is_valid_id(id: &str) -> bool {
     BrowserId::new(id).is_valid()
 }
 
-pub fn validate_name(name: &str) -> Result<String, AutomationError> {
+pub fn validate_name(name: &str) -> Result<String, ApiError> {
     let trimmed = name.trim();
     if trimmed.is_empty() {
-        return Err(AutomationError::BadRequest(
+        return Err(ApiError::BadRequest(
             "Browser profile name cannot be empty".to_string(),
         ));
     }
     if trimmed.chars().count() > 100 {
-        return Err(AutomationError::BadRequest(
+        return Err(ApiError::BadRequest(
             "Browser profile name must be at most 100 characters".to_string(),
         ));
     }
     Ok(trimmed.to_string())
 }
 
-pub fn validate_proxy_uri(proxy: Option<&str>) -> Result<Option<String>, AutomationError> {
+pub fn validate_proxy_uri(proxy: Option<&str>) -> Result<Option<String>, ApiError> {
     let Some(raw) = proxy else {
         return Ok(None);
     };
@@ -37,26 +37,24 @@ pub fn validate_proxy_uri(proxy: Option<&str>) -> Result<Option<String>, Automat
         .or_else(|| lower.strip_prefix("https://"))
         .or_else(|| lower.strip_prefix("http://"))
         .ok_or_else(|| {
-            AutomationError::BadRequest(
+            ApiError::BadRequest(
                 "Invalid proxy scheme (expected http://, https://, socks5://, or socks5h://)"
                     .to_string(),
             )
         })?;
     if rest.is_empty() || rest.starts_with('@') || rest.ends_with('@') {
-        return Err(AutomationError::BadRequest(
+        return Err(ApiError::BadRequest(
             "Invalid proxy URI: missing host".to_string(),
         ));
     }
     Ok(Some(trimmed.to_string()))
 }
 
-pub fn resolve_workspace_id(raw: Option<&str>) -> Result<String, AutomationError> {
+pub fn resolve_workspace_id(raw: Option<&str>) -> Result<String, ApiError> {
     match raw.map(str::trim).filter(|s| !s.is_empty()) {
         Some(tid) => {
             if !is_valid_id(tid) {
-                return Err(AutomationError::BadRequest(
-                    "Invalid workspaceId".to_string(),
-                ));
+                return Err(ApiError::BadRequest("Invalid workspaceId".to_string()));
             }
             Ok(tid.to_string())
         }
@@ -79,7 +77,7 @@ pub fn normalize_tags(tags: &[String]) -> Vec<String> {
     out
 }
 
-pub fn normalize_extensions(exts: &[String], enforce_automation: bool) -> Vec<String> {
+pub fn normalize_extensions(exts: &[String]) -> Vec<String> {
     let mut seen = HashSet::new();
     let mut out = Vec::new();
     for ext in exts {
@@ -88,13 +86,10 @@ pub fn normalize_extensions(exts: &[String], enforce_automation: bool) -> Vec<St
             out.push(clean);
         }
     }
-    if enforce_automation && !seen.contains("automation") {
-        out.insert(0, "automation".to_string());
-    }
     out
 }
 
-pub fn sanitize_startup_flags(flags: &[String]) -> Result<Vec<String>, AutomationError> {
+pub fn sanitize_startup_flags(flags: &[String]) -> Result<Vec<String>, ApiError> {
     const BLOCKED_PREFIXES: &[&str] = &[
         "--no-sandbox",
         "--disable-web-security",
@@ -109,7 +104,7 @@ pub fn sanitize_startup_flags(flags: &[String]) -> Result<Vec<String>, Automatio
             continue;
         }
         if !trimmed.starts_with('-') {
-            return Err(AutomationError::BadRequest(format!(
+            return Err(ApiError::BadRequest(format!(
                 "Startup flag '{}' must start with '-'",
                 trimmed
             )));
@@ -119,7 +114,7 @@ pub fn sanitize_startup_flags(flags: &[String]) -> Result<Vec<String>, Automatio
             .iter()
             .any(|blocked| lower == *blocked || lower.starts_with(&format!("{blocked}=")))
         {
-            return Err(AutomationError::BadRequest(format!(
+            return Err(ApiError::BadRequest(format!(
                 "Startup flag '{}' is blocked for sandbox safety",
                 trimmed
             )));

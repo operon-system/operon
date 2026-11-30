@@ -34,7 +34,7 @@ pub fn resolve_db_path(config_data_dir: &str) -> PathBuf {
 }
 
 /// Open persistent SQLite DB, migrating legacy `automation/automation.sqlite` on default SSOT runs.
-pub fn open_persistent_db(config_data_dir: &str) -> Result<AutomationDb> {
+pub fn open_persistent_db(config_data_dir: &str) -> Result<OperonDb> {
     let db_path = resolve_db_path(config_data_dir);
     let ssot_root = crate::config::canonical_ssot_dir();
     let default_db_path = ssot_root
@@ -53,15 +53,11 @@ pub fn open_persistent_db(config_data_dir: &str) -> Result<AutomationDb> {
         }
     }
 
-    AutomationDb::new(&db_path)
+    OperonDb::new(&db_path)
 }
 
 /// Recover orphaned `prf_*` browser profile folders on disk that are absent from SQLite.
-pub fn reconcile_orphan_browser_dirs(
-    db: &AutomationDb,
-    data_dir: &str,
-    browsers_rel: &str,
-) -> usize {
+pub fn reconcile_orphan_browser_dirs(db: &OperonDb, data_dir: &str, browsers_rel: &str) -> usize {
     let mut scan_roots = vec![PathBuf::from(data_dir).join(browsers_rel)];
     let ssot_profiles_dir = browser::BrowserProfile::default_profiles_dir();
     if !scan_roots.contains(&ssot_profiles_dir) {
@@ -99,11 +95,11 @@ pub fn reconcile_orphan_browser_dirs(
     recovered
 }
 
-pub struct AutomationDb {
+pub struct OperonDb {
     conn: Connection,
 }
 
-impl AutomationDb {
+impl OperonDb {
     pub fn new<P: AsRef<Path>>(path: P) -> Result<Self> {
         let path_ref = path.as_ref();
         if let Some(parent) = path_ref.parent() {

@@ -1,4 +1,4 @@
-use crate::core::error::AutomationError;
+use crate::core::error::ApiError;
 use axum::Json;
 use axum::http::StatusCode;
 use serde::{Deserialize, Serialize};
@@ -214,7 +214,7 @@ pub async fn get_ci_logs() -> Json<CiLogsResponse> {
 )]
 pub async fn post_ci_run(
     body: Option<Json<CiRunRequest>>,
-) -> Result<(StatusCode, Json<CiRunResponse>), AutomationError> {
+) -> Result<(StatusCode, Json<CiRunResponse>), ApiError> {
     let suite = body
         .and_then(|Json(req)| req.suite)
         .unwrap_or_else(|| "all".to_string())
@@ -222,22 +222,22 @@ pub async fn post_ci_run(
         .to_string();
 
     if !ALLOWED_CI_SUITES.contains(&suite.as_str()) {
-        return Err(AutomationError::BadRequest(format!(
+        return Err(ApiError::BadRequest(format!(
             "Unsupported CI suite: {suite}"
         )));
     }
 
     let repo_root = resolve_ci_repo_root().ok_or_else(|| {
-        AutomationError::NotFound("scripts/local-ci.mjs not found in repository".to_string())
+        ApiError::NotFound("scripts/local-ci.mjs not found in repository".to_string())
     })?;
     let script_path = repo_root.join("scripts").join("local-ci.mjs");
 
     {
         let mut active = active_ci_lock()
             .lock()
-            .map_err(|_| AutomationError::Internal("CI runner lock poisoned".to_string()))?;
+            .map_err(|_| ApiError::Internal("CI runner lock poisoned".to_string()))?;
         if let Some(running) = active.as_ref() {
-            return Err(AutomationError::Conflict(format!(
+            return Err(ApiError::Conflict(format!(
                 "CI suite \"{running}\" is already running"
             )));
         }
@@ -260,7 +260,7 @@ pub async fn post_ci_run(
             if let Ok(mut active) = active_ci_lock().lock() {
                 *active = None;
             }
-            return Err(AutomationError::ExecutionFailed(format!(
+            return Err(ApiError::ExecutionFailed(format!(
                 "Failed to spawn local-ci.mjs: {err}"
             )));
         }

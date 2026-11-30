@@ -10,7 +10,7 @@ use crate::core::browser::profile_config::{
     push_antidetect_args, resolve_workspace_id, sanitize_startup_flags, validate_name,
     validate_proxy_uri,
 };
-use crate::core::error::AutomationError;
+use crate::core::error::ApiError;
 use crate::core::models::settings::AppSettings;
 use crate::infrastructure::db::{
     Browser, CreateBrowserRecord, DEFAULT_WORKSPACE_ID, FingerprintConfig, PatchBrowserRecord,
@@ -98,9 +98,7 @@ fn build_browser_response(
         || (default_for_workspace.is_none()
             && p.workspace_id == DEFAULT_WORKSPACE_ID
             && p.id == "default");
-    let extensions = p
-        .extensions
-        .unwrap_or_else(|| vec!["automation".to_string()]);
+    let extensions = p.extensions.unwrap_or_default();
     let source = if p.workspace_id.starts_with("local-") {
         "local"
     } else {
@@ -164,7 +162,7 @@ fn emit_browser_event(
     "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
     "timezone": "Asia/Ho_Chi_Minh",
     "proxy": "socks5://127.0.0.1:1080",
-    "extensions": ["automation"],
+    "extensions": ["ublock"],
     "isDefault": true,
     "createdAt": "2026-08-25T00:00:00Z",
     "updatedAt": "2026-08-25T00:00:00Z",
@@ -225,7 +223,7 @@ pub struct BrowserResponse {
     "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
     "timezone": "Asia/Ho_Chi_Minh",
     "proxy": "socks5://127.0.0.1:1080",
-    "extensions": ["automation", "ublock"]
+    "extensions": ["ublock"]
 }))]
 /// Request payload for creating a new browser profile
 pub struct CreateBrowserRequest {
@@ -265,7 +263,7 @@ pub struct CreateBrowserRequest {
     "userAgent": null,
     "timezone": "UTC",
     "proxy": "http://10.0.0.1:8080",
-    "extensions": ["automation", "ublock", "cookie-injector"]
+    "extensions": ["ublock", "cookie-injector"]
 }))]
 /// Request payload for replacing an existing browser profile (PUT)
 pub struct UpdateBrowserRequest {
@@ -392,7 +390,7 @@ pub struct GetBrowsersQuery {
 pub async fn get_browsers(
     State(state): State<AppState>,
     Query(query): Query<GetBrowsersQuery>,
-) -> Result<Json<Vec<BrowserResponse>>, AutomationError> {
+) -> Result<Json<Vec<BrowserResponse>>, ApiError> {
     let workspace_filter = if query.scope.as_deref() == Some("all") {
         None
     } else {
@@ -426,7 +424,7 @@ pub async fn get_browsers(
                 },
                 query.search.as_deref(),
             )
-            .map_err(|e| AutomationError::DatabaseError(e.to_string()))?;
+            .map_err(|e| ApiError::DatabaseError(e.to_string()))?;
         let settings = db.settings().get_settings().unwrap_or_default();
         (rows, settings)
     };
@@ -521,15 +519,13 @@ pub async fn get_browsers(
 pub async fn create_browser(
     State(state): State<AppState>,
     Json(req): Json<CreateBrowserRequest>,
-) -> Result<Json<CreateBrowserResponse>, AutomationError> {
+) -> Result<Json<CreateBrowserResponse>, ApiError> {
     let final_id = match req.id.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
         Some(custom) => custom.to_string(),
         None => format!("prf_{}", &uuid::Uuid::new_v4().simple().to_string()[..12]),
     };
     if !is_valid_id(&final_id) {
-        return Err(AutomationError::BadRequest(
-            "Invalid browser ID".to_string(),
-        ));
+        return Err(ApiError::BadRequest("Invalid browser ID".to_string()));
     }
 
     let name = validate_name(&req.name)?;
@@ -554,7 +550,7 @@ pub async fn create_browser(
         .filter(|s| !s.is_empty())
         .unwrap_or("default");
     let tags = normalize_tags(req.tags.as_deref().unwrap_or(&[]));
-    let extensions = normalize_extensions(req.extensions.as_deref().unwrap_or(&[]), true);
+    let extensions = normalize_extensions(req.extensions.as_deref().unwrap_or(&[]));
     let startup_flags = sanitize_startup_flags(req.startup_flags.as_deref().unwrap_or(&[]))?;
     let fp = generate_fingerprint_defaults(
         &name,
@@ -568,10 +564,10 @@ pub async fn create_browser(
         if db
             .browsers()
             .get_browser(&final_id)
-            .map_err(|e| AutomationError::DatabaseError(e.to_string()))?
+            .map_err(|e| ApiError::DatabaseError(e.to_string()))?
             .is_some()
         {
-            return Err(AutomationError::Conflict(format!(
+            return Err(ApiError::Conflict(format!(
                 "Browser profile '{}' already exists",
                 final_id
             )));
@@ -591,12 +587,12 @@ pub async fn create_browser(
                 fingerprint_config: Some(&fp),
                 startup_flags: Some(&startup_flags),
             })
-            .map_err(|e| AutomationError::DatabaseError(e.to_string()))?;
+            .map_err(|e| ApiError::DatabaseError(e.to_string()))?;
 
         let record = db
             .browsers()
             .get_browser(&final_id)
-            .map_err(|e| AutomationError::DatabaseError(e.to_string()))?;
+            .map_err(|e| ApiError::DatabaseError(e.to_string()))?;
         let settings = db.settings().get_settings().unwrap_or_default();
         (record, settings)
     };
@@ -633,11 +629,9 @@ pub async fn update_browser(
     State(state): State<AppState>,
     Path(id): Path<String>,
     Json(req): Json<UpdateBrowserRequest>,
-) -> Result<Json<UpdateBrowserResponse>, AutomationError> {
+) -> Result<Json<UpdateBrowserResponse>, ApiError> {
     if !is_valid_id(&id) {
-        return Err(AutomationError::BadRequest(
-            "Invalid browser ID".to_string(),
-        ));
+        return Err(ApiError::BadRequest("Invalid browser ID".to_string()));
     }
     let name = validate_name(req.name.as_deref().unwrap_or(""))?;
     let proxy = validate_proxy_uri(req.proxy.as_deref())?;
@@ -660,10 +654,7 @@ pub async fn update_browser(
         .filter(|s| !s.is_empty())
         .map(str::to_string);
     let tags_opt = req.tags.as_deref().map(normalize_tags);
-    let exts_opt = req
-        .extensions
-        .as_deref()
-        .map(|e| normalize_extensions(e, false));
+    let exts_opt = req.extensions.as_deref().map(normalize_extensions);
     let flags_opt = match req.startup_flags.as_deref() {
         Some(f) => Some(sanitize_startup_flags(f)?),
         None => None,
@@ -674,13 +665,10 @@ pub async fn update_browser(
         if db
             .browsers()
             .get_browser(&id)
-            .map_err(|e| AutomationError::DatabaseError(e.to_string()))?
+            .map_err(|e| ApiError::DatabaseError(e.to_string()))?
             .is_none()
         {
-            return Err(AutomationError::NotFound(format!(
-                "Browser '{}' not found",
-                id
-            )));
+            return Err(ApiError::NotFound(format!("Browser '{}' not found", id)));
         }
 
         db.browsers()
@@ -698,12 +686,12 @@ pub async fn update_browser(
                     startup_flags: flags_opt.as_deref(),
                 },
             )
-            .map_err(|e| AutomationError::DatabaseError(e.to_string()))?;
+            .map_err(|e| ApiError::DatabaseError(e.to_string()))?;
 
         let record = db
             .browsers()
             .get_browser(&id)
-            .map_err(|e| AutomationError::DatabaseError(e.to_string()))?;
+            .map_err(|e| ApiError::DatabaseError(e.to_string()))?;
         let settings = db.settings().get_settings().unwrap_or_default();
         (record, settings)
     };
@@ -744,11 +732,9 @@ pub async fn patch_browser(
     State(state): State<AppState>,
     Path(id): Path<String>,
     Json(req): Json<PatchBrowserRequest>,
-) -> Result<Json<BrowserResponse>, AutomationError> {
+) -> Result<Json<BrowserResponse>, ApiError> {
     if !is_valid_id(&id) {
-        return Err(AutomationError::BadRequest(
-            "Invalid browser ID".to_string(),
-        ));
+        return Err(ApiError::BadRequest("Invalid browser ID".to_string()));
     }
 
     let name_opt = match req.name {
@@ -765,10 +751,7 @@ pub async fn patch_browser(
         None => None,
     };
     let tags_opt = req.tags.as_deref().map(normalize_tags);
-    let exts_opt = req
-        .extensions
-        .as_deref()
-        .map(|e| normalize_extensions(e, false));
+    let exts_opt = req.extensions.as_deref().map(normalize_extensions);
 
     let ua_owned = req.user_agent.map(|inner| {
         inner
@@ -791,13 +774,10 @@ pub async fn patch_browser(
         if db
             .browsers()
             .get_browser(&id)
-            .map_err(|e| AutomationError::DatabaseError(e.to_string()))?
+            .map_err(|e| ApiError::DatabaseError(e.to_string()))?
             .is_none()
         {
-            return Err(AutomationError::NotFound(format!(
-                "Browser '{}' not found",
-                id
-            )));
+            return Err(ApiError::NotFound(format!("Browser '{}' not found", id)));
         }
 
         db.browsers()
@@ -815,13 +795,13 @@ pub async fn patch_browser(
                     startup_flags: flags_opt.as_deref(),
                 },
             )
-            .map_err(|e| AutomationError::DatabaseError(e.to_string()))?;
+            .map_err(|e| ApiError::DatabaseError(e.to_string()))?;
 
         let record = db
             .browsers()
             .get_browser(&id)
-            .map_err(|e| AutomationError::DatabaseError(e.to_string()))?
-            .ok_or_else(|| AutomationError::NotFound(format!("Browser '{}' not found", id)))?;
+            .map_err(|e| ApiError::DatabaseError(e.to_string()))?
+            .ok_or_else(|| ApiError::NotFound(format!("Browser '{}' not found", id)))?;
         let settings = db.settings().get_settings().unwrap_or_default();
         (record, settings)
     };
@@ -853,30 +833,25 @@ async fn perform_delete_browser(
     state: &AppState,
     id: &str,
     force: bool,
-) -> Result<String, AutomationError> {
+) -> Result<String, ApiError> {
     if !is_valid_id(id) {
-        return Err(AutomationError::BadRequest(
-            "Invalid browser ID".to_string(),
-        ));
+        return Err(ApiError::BadRequest("Invalid browser ID".to_string()));
     }
 
     let existing = {
         let db = state.db.lock().await;
         db.browsers()
             .get_browser(id)
-            .map_err(|e| AutomationError::DatabaseError(e.to_string()))?
+            .map_err(|e| ApiError::DatabaseError(e.to_string()))?
     };
 
     let Some(profile) = existing else {
-        return Err(AutomationError::NotFound(format!(
-            "Browser '{}' not found",
-            id
-        )));
+        return Err(ApiError::NotFound(format!("Browser '{}' not found", id)));
     };
 
     if is_browser_running(id).await {
         if !force {
-            return Err(AutomationError::Conflict(format!(
+            return Err(ApiError::Conflict(format!(
                 "Browser '{}' is currently running. Stop it first or pass force=true",
                 id
             )));
@@ -898,7 +873,7 @@ async fn perform_delete_browser(
         let db = state.db.lock().await;
         db.browsers()
             .delete_browser_checked(id)
-            .map_err(|e| AutomationError::DatabaseError(e.to_string()))?;
+            .map_err(|e| ApiError::DatabaseError(e.to_string()))?;
 
         if let Ok(mut settings) = db.settings().get_settings()
             && settings
@@ -948,7 +923,7 @@ pub async fn delete_browser(
     State(state): State<AppState>,
     Path(id): Path<String>,
     Query(query): Query<DeleteBrowserQuery>,
-) -> Result<Json<DeleteBrowserResponse>, AutomationError> {
+) -> Result<Json<DeleteBrowserResponse>, ApiError> {
     perform_delete_browser(&state, &id, query.force.unwrap_or(false)).await?;
     Ok(Json(DeleteBrowserResponse {
         success: true,
@@ -976,11 +951,9 @@ pub async fn delete_browser(
 pub async fn get_browser_detail(
     State(state): State<AppState>,
     Path(id): Path<String>,
-) -> Result<Json<BrowserResponse>, AutomationError> {
+) -> Result<Json<BrowserResponse>, ApiError> {
     if !is_valid_id(&id) {
-        return Err(AutomationError::BadRequest(
-            "Invalid browser ID".to_string(),
-        ));
+        return Err(ApiError::BadRequest("Invalid browser ID".to_string()));
     }
 
     let (browser_opt, settings) = {
@@ -988,15 +961,13 @@ pub async fn get_browser_detail(
         let b = db
             .browsers()
             .get_browser(&id)
-            .map_err(|e| AutomationError::DatabaseError(e.to_string()))?;
+            .map_err(|e| ApiError::DatabaseError(e.to_string()))?;
         let settings = db.settings().get_settings().unwrap_or_default();
         (b, settings)
     };
 
     let Some(p) = browser_opt else {
-        return Err(AutomationError::NotFound(format!(
-            "Browser '{id}' not found"
-        )));
+        return Err(ApiError::NotFound(format!("Browser '{id}' not found")));
     };
 
     let is_online = is_browser_running(&p.id).await;
@@ -1053,23 +1024,21 @@ pub async fn clone_browser(
     State(state): State<AppState>,
     Path(id): Path<String>,
     Json(req): Json<CloneBrowserRequest>,
-) -> Result<Json<BrowserResponse>, AutomationError> {
+) -> Result<Json<BrowserResponse>, ApiError> {
     if !is_valid_id(&id) {
-        return Err(AutomationError::BadRequest(
-            "Invalid browser ID".to_string(),
-        ));
+        return Err(ApiError::BadRequest("Invalid browser ID".to_string()));
     }
 
     let source = {
         let db = state.db.lock().await;
         db.browsers()
             .get_browser(&id)
-            .map_err(|e| AutomationError::DatabaseError(e.to_string()))?
-            .ok_or_else(|| AutomationError::NotFound(format!("Browser '{}' not found", id)))?
+            .map_err(|e| ApiError::DatabaseError(e.to_string()))?
+            .ok_or_else(|| ApiError::NotFound(format!("Browser '{}' not found", id)))?
     };
 
     if req.copy_storage.unwrap_or(false) && is_browser_running(&id).await {
-        return Err(AutomationError::Conflict(format!(
+        return Err(ApiError::Conflict(format!(
             "Stop browser '{}' before cloning its session storage",
             id
         )));
@@ -1093,7 +1062,7 @@ pub async fn clone_browser(
         ),
     };
     if !is_valid_id(&clone_id) {
-        return Err(AutomationError::BadRequest(
+        return Err(ApiError::BadRequest(
             "Invalid target browser ID".to_string(),
         ));
     }
@@ -1119,18 +1088,16 @@ pub async fn clone_browser(
         if db
             .browsers()
             .get_browser(&clone_id)
-            .map_err(|e| AutomationError::DatabaseError(e.to_string()))?
+            .map_err(|e| ApiError::DatabaseError(e.to_string()))?
             .is_some()
         {
-            return Err(AutomationError::Conflict(format!(
+            return Err(ApiError::Conflict(format!(
                 "Browser '{}' already exists",
                 clone_id
             )));
         }
 
-        let exts = source
-            .extensions
-            .unwrap_or_else(|| vec!["automation".to_string()]);
+        let exts = source.extensions.unwrap_or_default();
         db.browsers()
             .create_browser_record(&CreateBrowserRecord {
                 id: &clone_id,
@@ -1145,13 +1112,13 @@ pub async fn clone_browser(
                 fingerprint_config: Some(&fp),
                 startup_flags: Some(&source.startup_flags),
             })
-            .map_err(|e| AutomationError::DatabaseError(e.to_string()))?;
+            .map_err(|e| ApiError::DatabaseError(e.to_string()))?;
 
         let rec = db
             .browsers()
             .get_browser(&clone_id)
-            .map_err(|e| AutomationError::DatabaseError(e.to_string()))?
-            .ok_or_else(|| AutomationError::DatabaseError("Cloned row missing".to_string()))?;
+            .map_err(|e| ApiError::DatabaseError(e.to_string()))?
+            .ok_or_else(|| ApiError::DatabaseError("Cloned row missing".to_string()))?;
         let settings = db.settings().get_settings().unwrap_or_default();
         (rec, settings)
     };
@@ -1190,21 +1157,19 @@ pub async fn move_browser(
     State(state): State<AppState>,
     Path(id): Path<String>,
     Json(req): Json<MoveBrowserRequest>,
-) -> Result<Json<BrowserResponse>, AutomationError> {
+) -> Result<Json<BrowserResponse>, ApiError> {
     if !is_valid_id(&id) {
-        return Err(AutomationError::BadRequest(
-            "Invalid browser ID".to_string(),
-        ));
+        return Err(ApiError::BadRequest("Invalid browser ID".to_string()));
     }
     if req.target_workspace_id.trim().is_empty() {
-        return Err(AutomationError::BadRequest(
+        return Err(ApiError::BadRequest(
             "targetWorkspaceId is required".to_string(),
         ));
     }
     let target_workspace = resolve_workspace_id(Some(&req.target_workspace_id))?;
 
     if is_browser_running(&id).await {
-        return Err(AutomationError::Conflict(format!(
+        return Err(ApiError::Conflict(format!(
             "Stop browser '{}' before moving it to another workspace",
             id
         )));
@@ -1215,20 +1180,20 @@ pub async fn move_browser(
         let existing = db
             .browsers()
             .get_browser(&id)
-            .map_err(|e| AutomationError::DatabaseError(e.to_string()))?
-            .ok_or_else(|| AutomationError::NotFound(format!("Browser '{}' not found", id)))?;
+            .map_err(|e| ApiError::DatabaseError(e.to_string()))?
+            .ok_or_else(|| ApiError::NotFound(format!("Browser '{}' not found", id)))?;
         let old_workspace = existing.workspace_id.clone();
 
         db.browsers()
             .move_browser_workspace(&id, &target_workspace)
-            .map_err(|e| AutomationError::DatabaseError(e.to_string()))?;
+            .map_err(|e| ApiError::DatabaseError(e.to_string()))?;
 
         let unlinked_tasks = if old_workspace == target_workspace {
             0
         } else {
             db.tasks()
                 .unlink_browser_outside_workspace(&id, &target_workspace)
-                .map_err(|e| AutomationError::DatabaseError(e.to_string()))?
+                .map_err(|e| ApiError::DatabaseError(e.to_string()))?
         };
 
         let mut settings = db.settings().get_settings().unwrap_or_default();
@@ -1244,8 +1209,8 @@ pub async fn move_browser(
         let updated = db
             .browsers()
             .get_browser(&id)
-            .map_err(|e| AutomationError::DatabaseError(e.to_string()))?
-            .ok_or_else(|| AutomationError::NotFound(format!("Browser '{}' not found", id)))?;
+            .map_err(|e| ApiError::DatabaseError(e.to_string()))?
+            .ok_or_else(|| ApiError::NotFound(format!("Browser '{}' not found", id)))?;
         (updated, old_workspace, settings, unlinked_tasks)
     };
 
@@ -1300,23 +1265,21 @@ pub struct UnbindBrowserResponse {
 pub async fn unbind_browser(
     State(state): State<AppState>,
     Path(id): Path<String>,
-) -> Result<Json<UnbindBrowserResponse>, AutomationError> {
+) -> Result<Json<UnbindBrowserResponse>, ApiError> {
     if !is_valid_id(&id) {
-        return Err(AutomationError::BadRequest(
-            "Invalid browser ID".to_string(),
-        ));
+        return Err(ApiError::BadRequest("Invalid browser ID".to_string()));
     }
 
     let profile = {
         let db = state.db.lock().await;
         db.browsers()
             .get_browser(&id)
-            .map_err(|e| AutomationError::DatabaseError(e.to_string()))?
-            .ok_or_else(|| AutomationError::NotFound(format!("Browser '{}' not found", id)))?
+            .map_err(|e| ApiError::DatabaseError(e.to_string()))?
+            .ok_or_else(|| ApiError::NotFound(format!("Browser '{}' not found", id)))?
     };
 
     if is_browser_running(&id).await {
-        return Err(AutomationError::Conflict(format!(
+        return Err(ApiError::Conflict(format!(
             "Stop browser '{}' before unbinding its device lease",
             id
         )));
@@ -1402,24 +1365,22 @@ pub struct SetDefaultBrowserResponse {
 pub async fn set_default_browser(
     State(state): State<AppState>,
     Path(id): Path<String>,
-) -> Result<Json<SetDefaultBrowserResponse>, AutomationError> {
+) -> Result<Json<SetDefaultBrowserResponse>, ApiError> {
     if !is_valid_id(&id) {
-        return Err(AutomationError::BadRequest(
-            "Invalid browser ID".to_string(),
-        ));
+        return Err(ApiError::BadRequest("Invalid browser ID".to_string()));
     }
 
     let db = state.db.lock().await;
     let existing = db
         .browsers()
         .get_browser(&id)
-        .map_err(|e| AutomationError::DatabaseError(e.to_string()))?;
+        .map_err(|e| ApiError::DatabaseError(e.to_string()))?;
 
     let workspace_id = match existing {
         Some(b) => b.workspace_id,
         None if id == "default" => DEFAULT_WORKSPACE_ID.to_string(),
         None => {
-            return Err(AutomationError::NotFound(format!(
+            return Err(ApiError::NotFound(format!(
                 "Browser profile '{}' not found",
                 id
             )));
@@ -1432,7 +1393,7 @@ pub async fn set_default_browser(
         .set_default_profile_for(&workspace_id, Some(id.clone()));
     db.settings()
         .save_settings(&settings)
-        .map_err(|e| AutomationError::DatabaseError(e.to_string()))?;
+        .map_err(|e| ApiError::DatabaseError(e.to_string()))?;
 
     let _ = state.tx.send(
         json!({
@@ -1487,9 +1448,9 @@ pub struct ProbeProxyResponse {
 )]
 pub async fn probe_browser_proxy(
     Json(req): Json<ProbeProxyRequest>,
-) -> Result<Json<ProbeProxyResponse>, AutomationError> {
+) -> Result<Json<ProbeProxyResponse>, ApiError> {
     let proxy = validate_proxy_uri(Some(&req.proxy))?
-        .ok_or_else(|| AutomationError::BadRequest("Proxy URL is required".to_string()))?;
+        .ok_or_else(|| ApiError::BadRequest("Proxy URL is required".to_string()))?;
     let timeout = req.timeout_secs.unwrap_or(5).clamp(1, 15);
     let res = browser::ProxyProbe::probe(&proxy, timeout).await;
     Ok(Json(ProbeProxyResponse {
@@ -1551,12 +1512,8 @@ pub async fn batch_delete_browsers(
     for id in req.ids {
         match perform_delete_browser(&state, &id, force).await {
             Ok(_) => deleted.push(id),
-            Err(AutomationError::Conflict(reason)) => {
-                skipped.push(BatchDeleteFailure { id, reason })
-            }
-            Err(AutomationError::NotFound(reason)) => {
-                skipped.push(BatchDeleteFailure { id, reason })
-            }
+            Err(ApiError::Conflict(reason)) => skipped.push(BatchDeleteFailure { id, reason }),
+            Err(ApiError::NotFound(reason)) => skipped.push(BatchDeleteFailure { id, reason }),
             Err(e) => errors.push(BatchDeleteFailure {
                 id,
                 reason: e.to_string(),
@@ -1575,8 +1532,6 @@ pub async fn batch_delete_browsers(
 #[serde(rename_all = "camelCase")]
 pub struct UpdateExtensionsRequest {
     pub extensions: Vec<String>,
-    #[serde(default)]
-    pub allow_remove_automation: Option<bool>,
 }
 
 #[utoipa::path(
@@ -1585,7 +1540,7 @@ pub struct UpdateExtensionsRequest {
     path = "/api/v1/browsers/{id}/extensions",
     operation_id = "update_browser_extensions",
     summary = "Set configured extensions for a browser profile",
-    description = "Replaces the profile's configured extension list while protecting core 'automation' unless explicitly allowed.",
+    description = "Replaces the profile's configured extension list.",
     params(
         ("id" = String, Path, description = "Unique browser profile identifier")
     ),
@@ -1600,29 +1555,21 @@ pub async fn update_browser_extensions(
     State(state): State<AppState>,
     Path(id): Path<String>,
     Json(req): Json<UpdateExtensionsRequest>,
-) -> Result<Json<BrowserResponse>, AutomationError> {
+) -> Result<Json<BrowserResponse>, ApiError> {
     if !is_valid_id(&id) {
-        return Err(AutomationError::BadRequest(
-            "Invalid browser ID".to_string(),
-        ));
+        return Err(ApiError::BadRequest("Invalid browser ID".to_string()));
     }
-    let clean = normalize_extensions(
-        &req.extensions,
-        !req.allow_remove_automation.unwrap_or(false),
-    );
+    let clean = normalize_extensions(&req.extensions);
 
     let (updated, settings) = {
         let db = state.db.lock().await;
         if db
             .browsers()
             .get_browser(&id)
-            .map_err(|e| AutomationError::DatabaseError(e.to_string()))?
+            .map_err(|e| ApiError::DatabaseError(e.to_string()))?
             .is_none()
         {
-            return Err(AutomationError::NotFound(format!(
-                "Browser '{}' not found",
-                id
-            )));
+            return Err(ApiError::NotFound(format!("Browser '{}' not found", id)));
         }
         db.browsers()
             .patch_browser(
@@ -1632,12 +1579,12 @@ pub async fn update_browser_extensions(
                     ..Default::default()
                 },
             )
-            .map_err(|e| AutomationError::DatabaseError(e.to_string()))?;
+            .map_err(|e| ApiError::DatabaseError(e.to_string()))?;
         let record = db
             .browsers()
             .get_browser(&id)
-            .map_err(|e| AutomationError::DatabaseError(e.to_string()))?
-            .ok_or_else(|| AutomationError::NotFound(format!("Browser '{}' not found", id)))?;
+            .map_err(|e| ApiError::DatabaseError(e.to_string()))?
+            .ok_or_else(|| ApiError::NotFound(format!("Browser '{}' not found", id)))?;
         let settings = db.settings().get_settings().unwrap_or_default();
         (record, settings)
     };
@@ -1699,11 +1646,9 @@ pub async fn start_browser(
     State(state): State<crate::AppState>,
     Path(browser_id): Path<String>,
     body: Bytes,
-) -> Result<Json<StartBrowserSessionResponse>, AutomationError> {
+) -> Result<Json<StartBrowserSessionResponse>, ApiError> {
     if !is_valid_id(&browser_id) {
-        return Err(AutomationError::BadRequest(
-            "Invalid browser ID".to_string(),
-        ));
+        return Err(ApiError::BadRequest("Invalid browser ID".to_string()));
     }
 
     let req: StartBrowserSessionRequest = if body.is_empty() {
@@ -1755,7 +1700,6 @@ pub async fn start_browser(
             .remove(&browser_id);
     }
 
-    let ext_path = crate::core::browser::worker_coordinator::resolve_cli_runner_extension_path();
     let browsers_base_path = get_browsers_base_path(&state.config.data_dir).await;
     let target_dir = std::path::Path::new(&state.config.data_dir)
         .join(&browsers_base_path)
@@ -1764,7 +1708,7 @@ pub async fn start_browser(
 
     if let Err(e) = unzip_browser_folder(&browser_id, &state.config.data_dir).await {
         tracing::error!("Failed to unzip browser folder: {}", e);
-        return Err(AutomationError::Internal(format!(
+        return Err(ApiError::Internal(format!(
             "Failed to unzip browser: {}",
             e
         )));
@@ -1862,15 +1806,12 @@ pub async fn start_browser(
         app_settings.browser.default_type.clone()
     };
 
-    let profile_ext_ids = db_extensions.unwrap_or_else(|| vec!["automation".to_string()]);
-    let resolved_ext_paths = browser::resolve_profile_extension_paths(&profile_ext_ids, true).await;
-    let mut ext_path_strings: Vec<String> = resolved_ext_paths
+    let profile_ext_ids = db_extensions.unwrap_or_default();
+    let resolved_ext_paths = browser::resolve_profile_extension_paths(&profile_ext_ids).await;
+    let ext_path_strings: Vec<String> = resolved_ext_paths
         .into_iter()
         .map(|p| p.to_string_lossy().to_string())
         .collect();
-    if ext_path_strings.is_empty() {
-        ext_path_strings.push(ext_path);
-    }
 
     let mut manager = BrowserManager::new(BrowserManagerOptions {
         default_browser,
@@ -1884,7 +1825,7 @@ pub async fn start_browser(
     let ws_url = manager
         .launch()
         .await
-        .map_err(|e| AutomationError::Internal(format!("Failed to launch browser: {}", e)))?;
+        .map_err(|e| ApiError::Internal(format!("Failed to launch browser: {}", e)))?;
 
     let pid = manager.get_pid();
     let (debugging_port, actual_user_data_dir) = {
@@ -1947,11 +1888,9 @@ pub async fn stop_browser(
     State(state): State<crate::AppState>,
     Path(browser_id): Path<String>,
     Query(query): Query<StopBrowserQuery>,
-) -> Result<Json<StopBrowserResponse>, AutomationError> {
+) -> Result<Json<StopBrowserResponse>, ApiError> {
     if !is_valid_id(&browser_id) {
-        return Err(AutomationError::BadRequest(
-            "Invalid browser ID".to_string(),
-        ));
+        return Err(ApiError::BadRequest("Invalid browser ID".to_string()));
     }
 
     let is_force = query.force.unwrap_or(false);
@@ -2097,16 +2036,14 @@ pub async fn sideload_extension(
     State(state): State<crate::AppState>,
     Path(id): Path<String>,
     Json(payload): Json<SideloadExtensionPayload>,
-) -> Result<Json<SideloadExtensionResponse>, AutomationError> {
+) -> Result<Json<SideloadExtensionResponse>, ApiError> {
     if !is_valid_id(&id) {
-        return Err(AutomationError::BadRequest(
-            "Invalid browser ID".to_string(),
-        ));
+        return Err(ApiError::BadRequest("Invalid browser ID".to_string()));
     }
 
     let ext_path = std::path::Path::new(&payload.extension_path);
     if !ext_path.exists() {
-        return Err(AutomationError::BadRequest(format!(
+        return Err(ApiError::BadRequest(format!(
             "Extension directory does not exist: {}",
             payload.extension_path
         )));
@@ -2114,7 +2051,7 @@ pub async fn sideload_extension(
 
     let manifest_path = ext_path.join("manifest.json");
     if !manifest_path.exists() {
-        return Err(AutomationError::BadRequest(format!(
+        return Err(ApiError::BadRequest(format!(
             "manifest.json not found in extension directory: {}",
             payload.extension_path
         )));
@@ -2145,14 +2082,10 @@ pub async fn sideload_extension(
         let browser = db
             .browsers()
             .get_browser(&id)
-            .map_err(|e| AutomationError::DatabaseError(e.to_string()))?
-            .ok_or_else(|| {
-                AutomationError::NotFound(format!("Browser profile '{}' not found", id))
-            })?;
+            .map_err(|e| ApiError::DatabaseError(e.to_string()))?
+            .ok_or_else(|| ApiError::NotFound(format!("Browser profile '{}' not found", id)))?;
 
-        let mut extensions = browser
-            .extensions
-            .unwrap_or_else(|| vec!["automation".to_string()]);
+        let mut extensions = browser.extensions.unwrap_or_default();
         if !extensions.contains(&canonical_path) {
             extensions.push(canonical_path);
         }
@@ -2165,7 +2098,7 @@ pub async fn sideload_extension(
                     ..Default::default()
                 },
             )
-            .map_err(|e| AutomationError::DatabaseError(e.to_string()))?;
+            .map_err(|e| ApiError::DatabaseError(e.to_string()))?;
         browser.workspace_id
     };
 
@@ -2192,14 +2125,14 @@ pub async fn sideload_extension(
 )]
 pub async fn auto_detect_browsers(
     State(state): State<AppState>,
-) -> Result<Json<Vec<BrowserResponse>>, AutomationError> {
+) -> Result<Json<Vec<BrowserResponse>>, ApiError> {
     let detected = crate::core::browser::resolver::detect_host_browsers();
     let db = state.db.lock().await;
 
     let existing = db
         .browsers()
         .list_browsers(None, None, None, None)
-        .map_err(|e| AutomationError::DatabaseError(e.to_string()))?;
+        .map_err(|e| ApiError::DatabaseError(e.to_string()))?;
 
     for host_browser in detected {
         let already_exists = existing
@@ -2210,7 +2143,7 @@ pub async fn auto_detect_browsers(
             if db
                 .browsers()
                 .get_browser(&id)
-                .map_err(|e| AutomationError::DatabaseError(e.to_string()))?
+                .map_err(|e| ApiError::DatabaseError(e.to_string()))?
                 .is_none()
             {
                 let _ =
@@ -2243,7 +2176,7 @@ pub async fn auto_detect_browsers(
     let updated_browsers = db
         .browsers()
         .list_browsers(None, None, None, None)
-        .map_err(|e| AutomationError::DatabaseError(e.to_string()))?;
+        .map_err(|e| ApiError::DatabaseError(e.to_string()))?;
     let online_browsers = connected_browsers().read().await.clone();
     let running_registry = browser_registry().read().await.clone();
     let running_sessions: HashMap<String, browser::BrowserSession> =
@@ -2268,14 +2201,12 @@ pub async fn auto_detect_browsers(
 mod tests {
     use super::*;
     use crate::config::AppConfig;
-    use crate::infrastructure::db::AutomationDb;
+    use crate::infrastructure::db::OperonDb;
     use std::collections::HashMap;
     use std::sync::Arc;
 
     fn create_test_state() -> AppState {
-        let db = Arc::new(tokio::sync::Mutex::new(
-            AutomationDb::new_in_memory().unwrap(),
-        ));
+        let db = Arc::new(tokio::sync::Mutex::new(OperonDb::new_in_memory().unwrap()));
         let config = Arc::new(AppConfig::load());
         let (tx, _rx) = tokio::sync::broadcast::channel(100);
         let (worker_tx, _worker_rx) = tokio::sync::broadcast::channel(100);
@@ -2299,7 +2230,7 @@ mod tests {
             user_agent: Some("TestAgent/1.0".to_string()),
             timezone: Some("UTC".to_string()),
             proxy: Some("socks5://127.0.0.1:1080".to_string()),
-            extensions: Some(vec!["automation".to_string(), "ublock".to_string()]),
+            extensions: Some(vec!["ublock".to_string()]),
             ..Default::default()
         };
 
@@ -2320,7 +2251,7 @@ mod tests {
         )
         .await
         .unwrap_err();
-        assert!(matches!(dup_err, AutomationError::Conflict(_)));
+        assert!(matches!(dup_err, ApiError::Conflict(_)));
 
         // Workspace-scoped query
         let list_a = get_browsers(
@@ -2377,20 +2308,19 @@ mod tests {
         .unwrap();
         assert_eq!(moved.0.workspace_id, "workspace-b");
 
-        // Update extensions (automation kept by default)
+        // Update extensions
         let updated_exts = update_browser_extensions(
             State(state.clone()),
             Path("test_browser_profile_1".to_string()),
             Json(UpdateExtensionsRequest {
                 extensions: vec!["cookie-injector".to_string()],
-                allow_remove_automation: None,
             }),
         )
         .await
         .unwrap();
         assert_eq!(
             updated_exts.0.extensions,
-            vec!["automation".to_string(), "cookie-injector".to_string()]
+            vec!["cookie-injector".to_string()]
         );
 
         // Batch delete missing + existing
@@ -2424,7 +2354,7 @@ mod tests {
         )
         .await
         .unwrap_err();
-        assert!(matches!(err, AutomationError::BadRequest(_)));
+        assert!(matches!(err, ApiError::BadRequest(_)));
 
         // Invalid proxy -> 400
         let err = create_browser(
@@ -2437,7 +2367,7 @@ mod tests {
         )
         .await
         .unwrap_err();
-        assert!(matches!(err, AutomationError::BadRequest(_)));
+        assert!(matches!(err, ApiError::BadRequest(_)));
 
         // Missing ID on PUT/PATCH/DELETE -> 404
         let put_err = update_browser(
@@ -2450,7 +2380,7 @@ mod tests {
         )
         .await
         .unwrap_err();
-        assert!(matches!(put_err, AutomationError::NotFound(_)));
+        assert!(matches!(put_err, ApiError::NotFound(_)));
 
         let del_err = delete_browser(
             State(state.clone()),
@@ -2459,7 +2389,7 @@ mod tests {
         )
         .await
         .unwrap_err();
-        assert!(matches!(del_err, AutomationError::NotFound(_)));
+        assert!(matches!(del_err, ApiError::NotFound(_)));
     }
 
     #[tokio::test]

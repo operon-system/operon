@@ -1,6 +1,6 @@
 use crate::AppState;
 use crate::core::browser::profile_config::resolve_workspace_id;
-use crate::core::error::AutomationError;
+use crate::core::error::ApiError;
 use crate::infrastructure::db::{SeedSummary, reset_and_seed};
 use axum::extract::{Json, State};
 use serde::{Deserialize, Serialize};
@@ -37,7 +37,7 @@ pub struct ResetDbResponse {
 pub async fn reset_db(
     State(state): State<AppState>,
     body: Option<Json<ResetDbRequest>>,
-) -> Result<Json<ResetDbResponse>, AutomationError> {
+) -> Result<Json<ResetDbResponse>, ApiError> {
     let req = body.map(|Json(v)| v).unwrap_or_default();
     let workspace_id = resolve_workspace_id(req.workspace_id.as_deref())?;
     let clear_all = req.clear_all.unwrap_or(false);
@@ -45,7 +45,7 @@ pub async fn reset_db(
     let summary = {
         let db = state.db.lock().await;
         reset_and_seed(&db, &workspace_id, clear_all)
-            .map_err(|e| AutomationError::DatabaseError(e.to_string()))?
+            .map_err(|e| ApiError::DatabaseError(e.to_string()))?
     };
 
     let _ = state.tx.send(

@@ -123,7 +123,7 @@ impl BrowserProfile {
             user_agent: None,
             proxy: None,
             timezone: None,
-            extensions: Some(vec!["automation".to_string()]),
+            extensions: Some(Vec::new()),
             custom_headers: None,
             fingerprint_seed: None,
             os_platform: Some("windows".to_string()),
@@ -220,7 +220,7 @@ impl BrowserProfile {
             user_agent: None,
             proxy: proxy_opt,
             timezone: Some(timezone),
-            extensions: Some(vec!["automation".to_string()]),
+            extensions: Some(Vec::new()),
             custom_headers: None,
             fingerprint_seed: Some(seed),
             os_platform: Some(os_platform.clone()),
@@ -393,16 +393,9 @@ impl BrowserProfile {
         Ok(profile)
     }
 
-    /// Resolves effective extension IDs, guaranteeing core 'automation' engine is present for automation
+    /// Resolves effective extension IDs configured for this browser profile.
     pub fn get_effective_extensions(&self) -> Vec<String> {
-        let mut list = self
-            .extensions
-            .clone()
-            .unwrap_or_else(|| vec!["automation".to_string()]);
-        if !list.iter().any(|e| e.eq_ignore_ascii_case("automation")) {
-            list.insert(0, "automation".to_string());
-        }
-        list
+        self.extensions.clone().unwrap_or_default()
     }
 
     /// Harmonizes Sec-CH-UA and platform client hints with user_agent string

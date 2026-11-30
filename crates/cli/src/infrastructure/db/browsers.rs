@@ -80,10 +80,8 @@ pub struct PatchBrowserRecord<'a> {
 
 fn parse_extensions(raw: Option<String>) -> Vec<String> {
     match raw {
-        Some(s) if !s.trim().is_empty() => {
-            serde_json::from_str(&s).unwrap_or_else(|_| vec!["automation".to_string()])
-        }
-        _ => vec!["automation".to_string()],
+        Some(s) if !s.trim().is_empty() => serde_json::from_str(&s).unwrap_or_default(),
+        _ => Vec::new(),
     }
 }
 
@@ -150,8 +148,8 @@ impl<'a> SqliteBrowserRepository<'a> {
             .unwrap_or_else(|| "[]".to_string());
         let exts_json = input
             .extensions
-            .map(|e| serde_json::to_string(e).unwrap_or_else(|_| "[\"automation\"]".to_string()))
-            .unwrap_or_else(|| "[\"automation\"]".to_string());
+            .map(|e| serde_json::to_string(e).unwrap_or_else(|_| "[]".to_string()))
+            .unwrap_or_else(|| "[]".to_string());
         let fp_json = input
             .fingerprint_config
             .map(|fp| serde_json::to_string(fp).unwrap_or_else(|_| "{}".to_string()))
@@ -314,14 +312,12 @@ impl<'a> SqliteBrowserRepository<'a> {
             None => existing.proxy.as_deref(),
         };
         let next_exts_json = match patch.extensions {
-            Some(e) => serde_json::to_string(e).unwrap_or_else(|_| "[\"automation\"]".to_string()),
+            Some(e) => serde_json::to_string(e).unwrap_or_else(|_| "[]".to_string()),
             None => existing
                 .extensions
                 .as_ref()
-                .map(|e| {
-                    serde_json::to_string(e).unwrap_or_else(|_| "[\"automation\"]".to_string())
-                })
-                .unwrap_or_else(|| "[\"automation\"]".to_string()),
+                .map(|e| serde_json::to_string(e).unwrap_or_else(|_| "[]".to_string()))
+                .unwrap_or_else(|| "[]".to_string()),
         };
         let next_fp_json = match patch.fingerprint_config {
             Some(fp) => serde_json::to_string(fp).unwrap_or_else(|_| "{}".to_string()),
@@ -363,8 +359,7 @@ impl<'a> SqliteBrowserRepository<'a> {
         extensions: Option<&[String]>,
     ) -> Result<()> {
         if let Some(exts) = extensions {
-            let exts_json =
-                serde_json::to_string(exts).unwrap_or_else(|_| "[\"automation\"]".to_string());
+            let exts_json = serde_json::to_string(exts).unwrap_or_else(|_| "[]".to_string());
             self.conn.execute(
                 "UPDATE browsers SET name = ?1, user_agent = ?2, timezone = ?3, proxy = ?4, extensions = ?5, updated_at = CURRENT_TIMESTAMP WHERE id = ?6",
                 params![name, user_agent, timezone, proxy, exts_json, id],
@@ -400,15 +395,15 @@ impl<'a> SqliteBrowserRepository<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::infrastructure::db::AutomationDb;
+    use crate::infrastructure::db::OperonDb;
 
     #[test]
     fn test_sqlite_browser_repo_crud_and_workspace_scoping() {
-        let db = AutomationDb::new_in_memory().unwrap();
+        let db = OperonDb::new_in_memory().unwrap();
         let conn = db.raw_conn();
         let repo = SqliteBrowserRepository::new(conn);
 
-        let initial_exts = vec!["automation".to_string(), "ublock".to_string()];
+        let initial_exts = vec!["ublock".to_string()];
         let initial_tags = vec!["vip".to_string(), "sea".to_string()];
         let fp = FingerprintConfig {
             seed: Some(42),

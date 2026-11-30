@@ -352,14 +352,14 @@ pub fn create_router(state: crate::AppState) -> Router {
 mod tests {
     use super::*;
     use crate::AppState;
-    use crate::infrastructure::db::AutomationDb;
+    use crate::infrastructure::db::OperonDb;
     use std::sync::Arc;
     use tokio::sync::{Mutex, broadcast};
 
     fn create_test_state() -> AppState {
         let (tx, _) = broadcast::channel(10);
         let (worker_tx, _) = broadcast::channel(10);
-        let db = AutomationDb::new_in_memory().unwrap();
+        let db = OperonDb::new_in_memory().unwrap();
         let config = Arc::new(crate::config::AppConfig::load());
         AppState {
             db: Arc::new(Mutex::new(db)),

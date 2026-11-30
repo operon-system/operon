@@ -8,7 +8,7 @@ pub mod infrastructure;
 pub mod ui;
 
 use config::AppConfig;
-use infrastructure::db::AutomationDb;
+use infrastructure::db::OperonDb;
 use std::collections::HashMap;
 use std::sync::Arc;
 use tokio::sync::Mutex;
@@ -16,7 +16,7 @@ use tokio_util::sync::CancellationToken;
 
 #[derive(Clone)]
 pub struct AppState {
-    pub db: Arc<Mutex<AutomationDb>>,
+    pub db: Arc<Mutex<OperonDb>>,
     pub config: Arc<AppConfig>,
     pub tx: tokio::sync::broadcast::Sender<String>,
     pub worker_tx: tokio::sync::broadcast::Sender<String>,

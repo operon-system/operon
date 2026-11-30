@@ -1,6 +1,6 @@
 use crate::AppState;
 use crate::core::browser::manager::browser_registry;
-use crate::core::error::AutomationError;
+use crate::core::error::ApiError;
 use axum::extract::{Json, Path, State};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -110,12 +110,10 @@ pub async fn list_drivers() -> Json<ListDriversResponse> {
 pub async fn install_driver(
     State(state): State<AppState>,
     Path(version): Path<String>,
-) -> Result<Json<DriverActionResponse>, AutomationError> {
+) -> Result<Json<DriverActionResponse>, ApiError> {
     let clean = version.trim().to_string();
     if clean.is_empty() {
-        return Err(AutomationError::BadRequest(
-            "Version is required".to_string(),
-        ));
+        return Err(ApiError::BadRequest("Version is required".to_string()));
     }
 
     let _ = state.tx.send(
@@ -204,15 +202,15 @@ pub async fn install_driver(
 pub async fn use_driver(
     State(state): State<AppState>,
     Path(version): Path<String>,
-) -> Result<Json<DriverActionResponse>, AutomationError> {
+) -> Result<Json<DriverActionResponse>, ApiError> {
     let installed = browser::list_installed_runtimes();
     if !installed.iter().any(|i| i.version == version) {
-        return Err(AutomationError::NotFound(format!(
+        return Err(ApiError::NotFound(format!(
             "Driver version '{}' is not installed",
             version
         )));
     }
-    browser::set_active_version(&version).map_err(|e| AutomationError::Internal(e.to_string()))?;
+    browser::set_active_version(&version).map_err(|e| ApiError::Internal(e.to_string()))?;
 
     let _ = state.tx.send(
         json!({
@@ -246,9 +244,9 @@ pub async fn use_driver(
 pub async fn delete_driver(
     State(state): State<AppState>,
     Path(version): Path<String>,
-) -> Result<Json<DriverActionResponse>, AutomationError> {
+) -> Result<Json<DriverActionResponse>, ApiError> {
     if !browser_registry().read().await.is_empty() {
-        return Err(AutomationError::Conflict(
+        return Err(ApiError::Conflict(
             "Stop all running browser sessions before deleting a driver".to_string(),
         ));
     }
@@ -276,13 +274,13 @@ pub async fn delete_driver(
 fn resolve_runtime_dir(
     data_dir: &std::path::Path,
     runtime_id: &str,
-) -> Result<std::path::PathBuf, AutomationError> {
+) -> Result<std::path::PathBuf, ApiError> {
     let mut components = std::path::Path::new(runtime_id).components();
     match (components.next(), components.next()) {
         (Some(std::path::Component::Normal(_)), None) => {
             Ok(data_dir.join("runtimes").join(runtime_id))
         }
-        _ => Err(AutomationError::Internal(format!(
+        _ => Err(ApiError::Internal(format!(
             "Invalid installed runtime directory id '{}'",
             runtime_id
         ))),
@@ -294,9 +292,9 @@ async fn delete_installed_driver_in_dir(
     active_version: &str,
     installed: Vec<browser::InstalledRuntimeInfo>,
     data_dir: &std::path::Path,
-) -> Result<DriverActionResponse, AutomationError> {
+) -> Result<DriverActionResponse, ApiError> {
     if version == active_version {
-        return Err(AutomationError::Conflict(
+        return Err(ApiError::Conflict(
             "Cannot delete the currently selected browser driver".to_string(),
         ));
     }
@@ -305,11 +303,11 @@ async fn delete_installed_driver_in_dir(
         .into_iter()
         .find(|i| i.version == version)
         .ok_or_else(|| {
-            AutomationError::NotFound(format!("Driver version '{}' is not installed", version))
+            ApiError::NotFound(format!("Driver version '{}' is not installed", version))
         })?;
 
     if target.is_active {
-        return Err(AutomationError::Conflict(
+        return Err(ApiError::Conflict(
             "Cannot delete the currently selected browser driver".to_string(),
         ));
     }
@@ -320,11 +318,11 @@ async fn delete_installed_driver_in_dir(
     tokio::fs::remove_dir_all(&runtime_dir)
         .await
         .map_err(|e| match e.kind() {
-            std::io::ErrorKind::PermissionDenied => AutomationError::Conflict(
+            std::io::ErrorKind::PermissionDenied => ApiError::Conflict(
                 "Browser driver files are in use; close any open browser windows and try again"
                     .to_string(),
             ),
-            _ => AutomationError::Internal(e.to_string()),
+            _ => ApiError::Internal(e.to_string()),
         })?;
 
     Ok(DriverActionResponse {
@@ -421,7 +419,7 @@ mod tests {
         )
         .await
         .unwrap_err();
-        assert!(matches!(active_err, AutomationError::Conflict(_)));
+        assert!(matches!(active_err, ApiError::Conflict(_)));
 
         let missing_err = delete_installed_driver_in_dir(
             "144.0.0.1".to_string(),
@@ -431,7 +429,7 @@ mod tests {
         )
         .await
         .unwrap_err();
-        assert!(matches!(missing_err, AutomationError::NotFound(_)));
+        assert!(matches!(missing_err, ApiError::NotFound(_)));
 
         let traversal_err = delete_installed_driver_in_dir(
             "147.0.0.1".to_string(),
@@ -441,6 +439,6 @@ mod tests {
         )
         .await
         .unwrap_err();
-        assert!(matches!(traversal_err, AutomationError::Internal(_)));
+        assert!(matches!(traversal_err, ApiError::Internal(_)));
     }
 }

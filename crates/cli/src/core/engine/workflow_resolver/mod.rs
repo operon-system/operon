@@ -11,7 +11,7 @@ pub use self::validator::*;
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::infrastructure::db::AutomationDb;
+    use crate::infrastructure::db::OperonDb;
     use std::sync::Arc;
     use tokio::sync::Mutex;
 
@@ -68,7 +68,7 @@ mod tests {
 
     #[tokio::test]
     async fn debug_inline_validation() {
-        let db = Arc::new(Mutex::new(AutomationDb::new_in_memory().unwrap()));
+        let db = Arc::new(Mutex::new(OperonDb::new_in_memory().unwrap()));
         let inline_json = r#"{"name":"Inline Str Flow","nodes":[]}"#;
         let res = WorkflowResolver::resolve("j", "/tmp", None, Some(inline_json), None, &db).await;
         match res {
@@ -84,7 +84,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_resolve_missing_all_params_fails() {
-        let db = Arc::new(Mutex::new(AutomationDb::new_in_memory().unwrap()));
+        let db = Arc::new(Mutex::new(OperonDb::new_in_memory().unwrap()));
         let res = WorkflowResolver::resolve("job_empty", "/tmp", None, None, None, &db).await;
 
         assert!(res.is_err());
@@ -98,7 +98,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_resolve_inline_json_string_via_path() {
-        let db = Arc::new(Mutex::new(AutomationDb::new_in_memory().unwrap()));
+        let db = Arc::new(Mutex::new(OperonDb::new_in_memory().unwrap()));
         let temp_dir = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
         let _ = tokio::fs::create_dir_all(&temp_dir).await;
 
@@ -123,7 +123,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_resolve_path_traversal_in_id_fails() {
-        let db = Arc::new(Mutex::new(AutomationDb::new_in_memory().unwrap()));
+        let db = Arc::new(Mutex::new(OperonDb::new_in_memory().unwrap()));
         let res = WorkflowResolver::resolve(
             "job_traversal",
             "/tmp",

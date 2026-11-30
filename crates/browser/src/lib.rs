@@ -14,9 +14,7 @@ pub use geoip::{GeoIpMetadata, GeoIpResolver};
 pub use packer::{DEFAULT_PROFILE_IGNORE, PackReport, ProfilePacker, UnpackReport};
 pub use proxy::{ProxyProbe, ProxyProbeResult};
 
-pub use coordinator::{
-    connected_browsers, get_browser_launcher_lock, resolve_cli_runner_extension_path,
-};
+pub use coordinator::{connected_browsers, get_browser_launcher_lock};
 pub use extension::{
     Extension, ExtensionRegistry, RemoteExtensionManifest, fetch_available_extensions,
     install_remote_extension, resolve_profile_extension_paths, strip_windows_verbatim,

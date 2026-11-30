@@ -1,7 +1,5 @@
 use anyhow::Result;
 use std::collections::HashMap;
-use std::future::Future;
-use std::pin::Pin;
 use std::sync::{Arc, OnceLock};
 use sysinfo::System;
 use tokio::sync::RwLock;
@@ -79,7 +77,6 @@ pub struct BrowserManagerOptions {
 pub struct BrowserManager {
     options: BrowserManagerOptions,
     launcher: Option<BrowserLauncher>,
-    created_ext_dirs: Vec<String>,
     resolved_user_data_dir: Option<String>,
     pid: Option<u32>,
 }
@@ -89,7 +86,6 @@ impl BrowserManager {
         Self {
             options,
             launcher: None,
-            created_ext_dirs: Vec::new(),
             resolved_user_data_dir: None,
             pid: None,
         }
@@ -106,7 +102,7 @@ impl BrowserManager {
         let user_data_dir = self.options.user_data_dir.clone().unwrap_or_else(|| {
             get_temp_dir()
                 .join(format!(
-                    "automa_browser_{}_{}",
+                    "operon_browser_{}_{}",
                     self.options.browser_id,
                     std::time::SystemTime::now()
                         .duration_since(std::time::UNIX_EPOCH)
@@ -134,7 +130,7 @@ impl BrowserManager {
             }
         }
 
-        // --- DYNAMIC EXTENSION PROVISIONING ---
+        // --- USER EXTENSION RESOLUTION ---
         let mut final_ext_paths = vec![];
         for ext_path_str in &self.options.extension_paths {
             let mut cleaned = ext_path_str.clone();
@@ -143,69 +139,7 @@ impl BrowserManager {
             }
             let original_ext_path = std::path::Path::new(&cleaned);
             if original_ext_path.exists() && original_ext_path.is_dir() {
-                let is_automa = cleaned.to_lowercase().contains("automation")
-                    || (original_ext_path.join("manifest.json").exists() && {
-                        std::fs::read_to_string(original_ext_path.join("manifest.json"))
-                            .map(|c| c.to_lowercase().contains("automation"))
-                            .unwrap_or(false)
-                    });
-
-                if is_automa {
-                    // Copy the extension to a browser-specific unique temp directory
-                    let timestamp = std::time::SystemTime::now()
-                        .duration_since(std::time::UNIX_EPOCH)
-                        .unwrap_or_default()
-                        .as_millis();
-                    let browser_ext_dir = get_temp_dir().join(format!(
-                        "automa_ext_{}_{}",
-                        self.options.browser_id, timestamp
-                    ));
-                    self.created_ext_dirs
-                        .push(browser_ext_dir.to_string_lossy().to_string());
-
-                    // Copy directory recursively using pure Rust
-                    copy_dir_all(original_ext_path.to_path_buf(), browser_ext_dir.clone()).await?;
-
-                    // Inject daemon.json
-                    let daemon_config_path = browser_ext_dir.join("daemon.json");
-                    let host = std::env::var(crate::constants::ENV_BROWSER_HOST)
-                        .unwrap_or_else(|_| "127.0.0.1".to_string());
-                    let port = std::env::var(crate::constants::ENV_BROWSER_PORT)
-                        .ok()
-                        .and_then(|p| p.parse::<u16>().ok())
-                        .unwrap_or(8765);
-                    let base_url = format!("http://{}:{}", host, port);
-                    let config_content = format!(
-                        "{{\"browserId\": \"{}\", \"port\": {}, \"host\": \"{}\", \"baseUrl\": \"{}\"}}",
-                        self.options.browser_id, port, host, base_url
-                    );
-                    tokio::fs::write(daemon_config_path, config_content).await?;
-
-                    // Ensure manifest.json exists and has valid version for Chromium
-                    let manifest_path = browser_ext_dir.join("manifest.json");
-                    if manifest_path.exists()
-                        && let Ok(content) = tokio::fs::read_to_string(&manifest_path).await
-                        && let Ok(mut manifest) =
-                            serde_json::from_str::<serde_json::Value>(&content)
-                    {
-                        let has_valid_version = manifest
-                            .get("version")
-                            .and_then(|v| v.as_str())
-                            .map(|s| !s.is_empty())
-                            .unwrap_or(false);
-                        if !has_valid_version {
-                            manifest["version"] = serde_json::Value::String("1.28.27".to_string());
-                            if let Ok(new_content) = serde_json::to_string_pretty(&manifest) {
-                                let _ = tokio::fs::write(&manifest_path, new_content).await;
-                            }
-                        }
-                    }
-
-                    final_ext_paths.push(browser_ext_dir.to_string_lossy().to_string());
-                } else {
-                    // Non-automation extension (e.g. ublock, cookie-injector): load directly without copying
-                    final_ext_paths.push(cleaned);
-                }
+                final_ext_paths.push(cleaned);
             } else {
                 tracing::warn!(
                     "[BrowserManager] Extension path '{}' does not exist on disk. Omitted from launch flags.",
@@ -280,18 +214,9 @@ impl BrowserManager {
 
         self.pid = None;
 
-        // Clean up copied extension directories created for this session
-        for ext_dir in &self.created_ext_dirs {
-            let p = std::path::Path::new(ext_dir);
-            if p.exists() {
-                let _ = tokio::fs::remove_dir_all(p).await;
-            }
-        }
-        self.created_ext_dirs.clear();
-
-        // If user_data_dir was ephemeral (created in Temp with automa_browser_), clean it up
+        // If user_data_dir was ephemeral (created in Temp with operon_browser_), clean it up
         if let Some(ref dir) = self.resolved_user_data_dir
-            && dir.contains("automa_browser_")
+            && (dir.contains("operon_browser_") || dir.contains("automa_browser_"))
         {
             let p = std::path::Path::new(dir);
             if p.exists() {
@@ -338,8 +263,7 @@ impl BrowserManager {
                     .parent()
                     .map(|ppid| pids_to_kill.contains(&ppid.as_u32()))
                     .unwrap_or(false);
-                if cmd_line.contains("automation")
-                    || cmd_line.contains("--remote-debugging-port")
+                if cmd_line.contains("--remote-debugging-port")
                     || pids_to_kill.contains(&pid.as_u32())
                     || is_child_of_target
                 {
@@ -354,12 +278,13 @@ impl BrowserManager {
         #[cfg(target_os = "windows")]
         tokio::time::sleep(tokio::time::Duration::from_millis(250)).await;
 
-        // Clean up all ephemeral temp folders (automa_ext_* and automa_browser_*)
+        // Clean up ephemeral temp folders (operon_browser_* plus legacy automa_* leftovers)
         let temp_dir = get_temp_dir();
         if let Ok(mut entries) = tokio::fs::read_dir(&temp_dir).await {
             while let Ok(Some(entry)) = entries.next_entry().await {
                 let name = entry.file_name().to_string_lossy().to_string();
-                if name.starts_with("automa_ext_")
+                if name.starts_with("operon_browser_")
+                    || name.starts_with("automa_ext_")
                     || name.starts_with("automa_browser_")
                     || name.starts_with("automa_run_")
                 {
@@ -378,25 +303,6 @@ async fn remove_dir_all_with_retry(path: &std::path::Path) {
         }
         tokio::time::sleep(tokio::time::Duration::from_millis(150)).await;
     }
-}
-
-fn copy_dir_all(
-    src: std::path::PathBuf,
-    dst: std::path::PathBuf,
-) -> Pin<Box<dyn Future<Output = std::io::Result<()>> + Send>> {
-    Box::pin(async move {
-        tokio::fs::create_dir_all(&dst).await?;
-        let mut entries = tokio::fs::read_dir(src).await?;
-        while let Some(entry) = entries.next_entry().await? {
-            let ty = entry.file_type().await?;
-            if ty.is_dir() {
-                copy_dir_all(entry.path(), dst.join(entry.file_name())).await?;
-            } else {
-                tokio::fs::copy(entry.path(), dst.join(entry.file_name())).await?;
-            }
-        }
-        Ok(())
-    })
 }
 
 fn get_temp_dir() -> std::path::PathBuf {

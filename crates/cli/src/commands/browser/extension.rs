@@ -350,15 +350,14 @@ pub async fn setup_extension(
     browser: &str,
     extension_path: Option<PathBuf>,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let ext_dir = extension_path.unwrap_or_else(|| {
-        PathBuf::from(crate::core::browser::worker_coordinator::resolve_cli_runner_extension_path())
-    });
+    let ext_dir = extension_path
+        .unwrap_or_else(|| ExtensionRegistry::resolve_extensions_dir().join("ublock"));
 
     let exists = ext_dir.exists();
     let badge = if exists {
         badge_online("READY")
     } else {
-        badge_warn("NOT BUILT")
+        badge_warn("MISSING")
     };
 
     let mut card = Card::new("BROWSER EXTENSION");
@@ -368,14 +367,14 @@ pub async fn setup_extension(
     card.add_kv("Extension Path", ext_dir.display().to_string());
 
     if !exists {
-        card.add_line("Status: Extension unpacked directory does not exist yet.");
-        card.with_footer("Build extension with: pnpm --filter @automation/runner build");
+        card.add_line("Status: Extension unpacked directory does not exist.");
+        card.with_footer("Install extensions with: opn browser ext catalog");
     } else {
         card.add_line(format!(
             "Launch command: chrome.exe --load-extension=\"{}\"",
             ext_dir.display()
         ));
-        card.with_footer("Ready to launch and attach to daemon daemon");
+        card.with_footer("Ready to load into browser profile");
     }
     println!();
     card.print();

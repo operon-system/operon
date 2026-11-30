@@ -80,12 +80,12 @@ impl BrowserId {
                 .all(|c| c.is_alphanumeric() || c == '_' || c == '-')
     }
 
-    /// Validates the browser identifier or returns an AutomationError::BadRequest
-    pub fn validate(&self) -> Result<(), crate::core::error::AutomationError> {
+    /// Validates the browser identifier or returns an ApiError::BadRequest
+    pub fn validate(&self) -> Result<(), crate::core::error::ApiError> {
         if self.is_valid() {
             Ok(())
         } else {
-            Err(crate::core::error::AutomationError::BadRequest(
+            Err(crate::core::error::ApiError::BadRequest(
                 "Invalid browser ID".to_string(),
             ))
         }

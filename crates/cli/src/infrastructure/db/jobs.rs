@@ -382,11 +382,11 @@ impl<'a> SqliteJobRepository<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::infrastructure::db::AutomationDb;
+    use crate::infrastructure::db::OperonDb;
 
     #[test]
     fn test_sqlite_jobs_lifecycle_and_logs() {
-        let db = AutomationDb::new_in_memory().unwrap();
+        let db = OperonDb::new_in_memory().unwrap();
         let conn = db.raw_conn();
         let repo = SqliteJobRepository::new(conn);
 

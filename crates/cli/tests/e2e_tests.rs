@@ -1,7 +1,7 @@
 use automation_core::AppState;
 use automation_core::api;
 use automation_core::config::AppConfig;
-use automation_core::infrastructure::db::AutomationDb;
+use automation_core::infrastructure::db::OperonDb;
 use reqwest::Client;
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -13,7 +13,7 @@ use tokio_stream::StreamExt;
 async fn test_worker_sse_json_validity_e2e() {
     let config = AppConfig::load();
     let db_path = std::env::temp_dir().join("test_automation_worker.sqlite");
-    let db = Arc::new(Mutex::new(AutomationDb::new(db_path).unwrap()));
+    let db = Arc::new(Mutex::new(OperonDb::new(db_path).unwrap()));
 
     let (tx, mut _rx) = tokio::sync::broadcast::channel(100);
     let (worker_tx, _) = tokio::sync::broadcast::channel(100);
@@ -152,7 +152,7 @@ async fn test_worker_sse_json_validity_e2e() {
 async fn test_submit_job_passes_options() {
     let config = AppConfig::load();
     let db_path = std::env::temp_dir().join("test_log_options.sqlite");
-    let db = Arc::new(Mutex::new(AutomationDb::new(db_path).unwrap()));
+    let db = Arc::new(Mutex::new(OperonDb::new(db_path).unwrap()));
 
     let (tx, _rx) = tokio::sync::broadcast::channel(10);
     let (worker_tx, mut worker_rx) = tokio::sync::broadcast::channel(100);

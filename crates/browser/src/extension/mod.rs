@@ -44,18 +44,8 @@ mod tests {
         let _ = reg.set_enabled("test-ext", false);
         assert!(!reg.get("test-ext").unwrap().enabled);
 
-        // Built-in protection
-        assert!(reg.unregister("automation").is_err());
-    }
-
-    #[tokio::test]
-    async fn test_profile_extension_automa_ordering() {
-        let requested = vec!["ublock".to_string(), "cookie-injector".to_string()];
-        // In automation mode, automation must be auto-injected and placed first
-        let mut ids = requested.clone();
-        if !ids.iter().any(|id| id.eq_ignore_ascii_case("automation")) {
-            ids.insert(0, "automation".to_string());
-        }
-        assert_eq!(ids[0], "automation");
+        // Unregister removes the entry without touching files
+        reg.extensions.remove("test-ext");
+        assert!(reg.get("test-ext").is_none());
     }
 }

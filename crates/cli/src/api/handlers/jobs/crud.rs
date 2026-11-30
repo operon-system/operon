@@ -7,7 +7,7 @@ use axum::{
 use crate::AppState;
 use crate::core::engine::job_coordinator::{JobCoordinator, JobCoordinatorError};
 use crate::core::engine::workflow_resolver::WorkflowResolveError;
-use crate::core::error::AutomationError;
+use crate::core::error::ApiError;
 use crate::core::models::id::JobId;
 
 use super::types::{
@@ -129,10 +129,10 @@ pub async fn job_log(
     State(state): State<AppState>,
     Path(job_id): Path<JobId>,
     Json(payload): Json<JobLogPayload>,
-) -> Result<StatusCode, AutomationError> {
+) -> Result<StatusCode, ApiError> {
     JobCoordinator::record_log(&state, &job_id, &payload)
         .await
-        .map_err(|e| AutomationError::Internal(e.to_string()))?;
+        .map_err(|e| ApiError::Internal(e.to_string()))?;
     Ok(StatusCode::OK)
 }
 
@@ -154,14 +154,14 @@ pub async fn job_log(
 pub async fn job_finish(
     State(state): State<AppState>,
     Path(job_id): Path<JobId>,
-) -> Result<StatusCode, AutomationError> {
+) -> Result<StatusCode, ApiError> {
     JobCoordinator::finish(&state, &job_id)
         .await
         .map_err(|e| match e {
             JobCoordinatorError::NotFound(_) => {
-                AutomationError::NotFound(format!("Job '{job_id}' not found or already finished"))
+                ApiError::NotFound(format!("Job '{job_id}' not found or already finished"))
             }
-            other => AutomationError::Internal(other.to_string()),
+            other => ApiError::Internal(other.to_string()),
         })?;
     Ok(StatusCode::OK)
 }
@@ -184,7 +184,7 @@ pub async fn job_finish(
 pub async fn get_job_status(
     State(state): State<AppState>,
     Path(job_id): Path<JobId>,
-) -> Result<Json<JobStatusResponse>, AutomationError> {
+) -> Result<Json<JobStatusResponse>, ApiError> {
     let status = JobCoordinator::get_status(&state, &job_id).await;
     Ok(Json(JobStatusResponse { status }))
 }
@@ -204,7 +204,7 @@ pub async fn get_job_status(
 pub async fn get_active_jobs(
     State(state): State<AppState>,
     Query(query): Query<GetActiveJobsQuery>,
-) -> Result<Json<Vec<ActiveJobResponse>>, AutomationError> {
+) -> Result<Json<Vec<ActiveJobResponse>>, ApiError> {
     let active = state.active_jobs.read().await;
     let mut jobs: Vec<ActiveJobResponse> = active
         .keys()
@@ -245,14 +245,14 @@ pub async fn get_active_jobs(
 pub async fn kill_job(
     State(state): State<AppState>,
     Path(job_id): Path<JobId>,
-) -> Result<Json<JobControlResponse>, AutomationError> {
+) -> Result<Json<JobControlResponse>, ApiError> {
     JobCoordinator::kill(&state, &job_id)
         .await
         .map_err(|e| match e {
             JobCoordinatorError::NotFound(_) => {
-                AutomationError::NotFound(format!("Job '{job_id}' not found or not active"))
+                ApiError::NotFound(format!("Job '{job_id}' not found or not active"))
             }
-            other => AutomationError::Internal(other.to_string()),
+            other => ApiError::Internal(other.to_string()),
         })?;
     Ok(Json(JobControlResponse {
         success: true,
@@ -280,10 +280,10 @@ pub async fn kill_job(
 pub async fn pause_job(
     State(state): State<AppState>,
     Path(job_id): Path<JobId>,
-) -> Result<Json<JobControlResponse>, AutomationError> {
+) -> Result<Json<JobControlResponse>, ApiError> {
     let is_active = state.active_jobs.read().await.contains_key(job_id.as_str());
     if !is_active {
-        return Err(AutomationError::NotFound(format!(
+        return Err(ApiError::NotFound(format!(
             "Job '{job_id}' not found or not active"
         )));
     }
@@ -339,10 +339,10 @@ pub async fn pause_job(
 pub async fn resume_job(
     State(state): State<AppState>,
     Path(job_id): Path<JobId>,
-) -> Result<Json<JobControlResponse>, AutomationError> {
+) -> Result<Json<JobControlResponse>, ApiError> {
     let is_active = state.active_jobs.read().await.contains_key(job_id.as_str());
     if !is_active {
-        return Err(AutomationError::NotFound(format!(
+        return Err(ApiError::NotFound(format!(
             "Job '{job_id}' not found or not active"
         )));
     }

@@ -1,4 +1,4 @@
-use crate::infrastructure::db::AutomationDb;
+use crate::infrastructure::db::OperonDb;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use tokio::sync::Mutex;
@@ -18,7 +18,7 @@ impl WorkflowResolver {
         workflow_id: Option<&str>,
         workflow_path: Option<&str>,
         workflow_data: Option<&serde_json::Value>,
-        db: &Arc<Mutex<AutomationDb>>,
+        db: &Arc<Mutex<OperonDb>>,
     ) -> Result<ResolvedWorkflow, WorkflowResolveError> {
         let resolved = Self::resolve_unvalidated(
             job_id,
@@ -39,7 +39,7 @@ impl WorkflowResolver {
         workflow_id: Option<&str>,
         workflow_path: Option<&str>,
         workflow_data: Option<&serde_json::Value>,
-        db: &Arc<Mutex<AutomationDb>>,
+        db: &Arc<Mutex<OperonDb>>,
     ) -> Result<ResolvedWorkflow, WorkflowResolveError> {
         if let Some(data) = workflow_data {
             Self::resolve_inline_data(job_id, data_dir, data).await
@@ -84,7 +84,7 @@ impl WorkflowResolver {
         data_dir: &str,
         wf_id: &str,
         fallback_path: Option<&str>,
-        _db: &Arc<Mutex<AutomationDb>>,
+        _db: &Arc<Mutex<OperonDb>>,
     ) -> Result<ResolvedWorkflow, WorkflowResolveError> {
         if wf_id.contains("..") {
             return Err(WorkflowResolveError::BadRequest(

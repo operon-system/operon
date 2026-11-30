@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
 pub struct Extension {
-    /// Unique identifier slug (e.g. "automation", "ublock-origin")
+    /// Unique identifier slug (e.g. "ublock-origin", "cookie-injector")
     pub id: String,
     /// Human-readable display label
     pub name: String,
@@ -17,7 +17,7 @@ pub struct Extension {
     /// Absolute filesystem path to the unpacked extension directory
     #[cfg_attr(feature = "utoipa", schema(value_type = String))]
     pub path: PathBuf,
-    /// Whether this extension should be loaded into automated browser sessions
+    /// Whether this extension should be loaded into browser profile sessions
     pub enabled: bool,
     /// Whether this is a bundled system extension
     pub is_builtin: bool,
