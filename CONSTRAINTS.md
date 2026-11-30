@@ -60,7 +60,7 @@ This document codifies the non-negotiable architectural boundaries, system invar
 ## 4. Cloud Control Plane & Storage Governance (Supabase / Postgres)
 
 ### Invariant D1: Public RPC Encapsulation (Private Schema Perimeter)
-- **Principle:** External clients, edge workers, and client-facing frontends must never directly query or mutate internal domain schemas (`automation`, `secrets`, `workers`, `billing`, `media`).
+- **Principle:** External clients, edge workers, and client-facing frontends must never directly query or mutate internal domain schemas (`operon`, `secrets`).
 - **Enforcement:**
   - All public mutations and workflow dispatches must route through dedicated `public.<domain>_*` RPC wrappers.
   - RPC wrappers must execute under `SECURITY INVOKER` semantics to enforce Row-Level Security (RLS) rules against the caller's JWT identity.
@@ -74,7 +74,7 @@ This document codifies the non-negotiable architectural boundaries, system invar
 ### Invariant D3: Immutable Migration Discipline
 - **Principle:** Database schemas are immutable code artifacts. Manual schema alterations via visual dashboards are prohibited.
 - **Enforcement:**
-  - 100% of schema definitions, RLS policies, and triggers must be committed as reproducible SQL migrations under `supabase/migrations/` or `supabase/plugins/`.
+  - 100% of schema definitions, RLS policies, and triggers must be committed as reproducible SQL migrations under `supabase/migrations/`.
   - All database changes must pass automated database test suites prior to Staging/Production promotion.
 
 ---

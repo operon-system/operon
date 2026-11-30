@@ -29,7 +29,6 @@ node scripts/db-reset.mjs --offline          # Run crates/cli/examples/db_reset.
 
 - Single source of truth for fixtures lives in `crates/cli/src/infrastructure/db/seed.rs`.
 - VS Code task: **Run Task → `db: reset`**.
-- Drizzle (`@operon/local-db`) schema migrations: `pnpm --dir console --filter @operon/local-db db:generate`.
 
 ## Local CI & Verification
 

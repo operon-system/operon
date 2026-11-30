@@ -1,30 +1,20 @@
 ---
 id: ADR-0004
-title: Dual Local Schema Boundary (Core SQLite vs Drizzle)
-status: accepted
-date: 2026-11-26
+title: Single Local SQLite Ownership
+status: superseded
+date: 2026-11-30
 apps: [core, console]
 ---
 
-# ADR-0004: Dual Local Schema Boundary (`core` SQLite vs `@operon/local-db`)
+# ADR-0004: Single Local SQLite Ownership (`crates/cli` SSOT)
 
 ## Context
-Two local persistence definitions exist in the monorepo:
-- `crates/cli` opens `~/.operon/data/operon.sqlite` (`browsers`, `tasks.browser_id`, `jobs`, `logs`, `system_settings`) and drops legacy `workflows`.
-- `console/packages/local-db` (Drizzle) defines Cloud-aligned offline mirror tables (`browser_profiles`, `tasks.profile_id`, `jobs`, `execution_logs`, `workflows`, `proxies`, `devices`, `assets`).
-
-Forcing an immediate rename across both layers risks breaking running daemon migrations or diverging from Supabase Postgres table names.
-
-## Options
-1. **Merge immediately into identical SQL table/column names:** Requires invasive Rust SQLite migrations and breaking changes across existing CLI handlers.
-2. **Keep explicit boundary mapped at the API/Sync layer:** Let `core` SQLite own fast local execution tables (`browsers` / `browser_id`) while `@operon/local-db` mirrors Cloud Postgres naming (`browser_profiles` / `profile_id`), bound by common invariants.
+Previously, two local SQLite layers existed against `~/.operon/data/operon.sqlite`:
+- `crates/cli` (`rusqlite`: `browsers`, `tasks.browser_id`, `jobs`, `logs`, `system_settings`, dropping legacy `workflows`).
+- `console/packages/local-db` (Drizzle offline mirror with separate `workflows` and `browser_profiles` tables), which had zero active consumers in `console/apps/*`.
 
 ## Decision
-Adopt **Option 2** with strict boundary contracts:
-1. **Runtime Owner (`core` SQLite):** Always enables `PRAGMA foreign_keys = ON`, `ON DELETE SET NULL` (`tasks.browser_id` → `browsers.id`, `jobs.browser_id` → `browsers.id`, `jobs.task_id` → `tasks.id`), and `ON DELETE CASCADE` (`logs.job_id` → `jobs.id`).
+Remove `@operon/local-db` and establish **`crates/cli` (`rusqlite`) as the sole owner** of `~/.operon/data/operon.sqlite`:
+1. **Runtime Owner (`crates/cli` SQLite):** Always enables `PRAGMA foreign_keys = ON`, `ON DELETE SET NULL` (`tasks.browser_id` → `browsers.id`, `jobs.browser_id` → `browsers.id`, `jobs.task_id` → `tasks.id`), and `ON DELETE CASCADE` (`logs.job_id` → `jobs.id`).
 2. **Same-Workspace Isolation:** Linking `tasks.browser_id` requires matching `workspace_id` (`409 Conflict` on mismatch); moving a browser unlinks tasks in other workspaces (`browser_id = NULL`).
-3. **Sync Mapping (`DATA-SYNC-001`):** Cloud/Drizzle `browser_profiles` and `profile_id` map 1:1 to Core `browsers` and `browser_id`; local acceptance testing resets Core SQLite via `seed.rs` (`POST /api/v1/system/db/reset`).
-
-## Result
-- UI and external automation consume canonical camelCase daemon JSON (`/api/v1/browsers`, `/api/v1/tasks` with `browserId` + joined `browserName`) without exposing schema differences.
-- Future unification in SQLite becomes an internal Rust migration without changing REST or Cloud contracts.
+3. **Single Access Path:** `console` reads/mutates local state exclusively via Daemon HTTP/SSE API (`127.0.0.1:8765`, e.g. `/api/v1/browsers`, `/api/v1/tasks`) and syncs cloud entities via Supabase (`public.*` RPCs per [DATA-SYNC-001](../specs/004-data-sync/001-erd-sync.md)).

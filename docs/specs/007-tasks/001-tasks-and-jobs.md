@@ -13,7 +13,7 @@ related_adrs: [ADR-0001, ADR-0004]
 
 ## 1. Goal & Scope
 
-Define the canonical SQLite/Drizzle relational model, cross-entity invariants, daemon REST API (`:8765`), and Console UI (`/tasks/index`) linking **Tasks** (`tasks`), **Browser Profiles** (`browsers` / `browser_profiles`), and **Jobs** (`jobs` + `logs`).
+Define the canonical SQLite relational model, cross-entity invariants, daemon REST API (`:8765`), and Console UI (`/tasks/index`) linking **Tasks** (`tasks`), **Browser Profiles** (`browsers` / `browser_profiles`), and **Jobs** (`jobs` + `logs`).
 
 ## 2. Entity-Relationship Model
 
@@ -68,7 +68,7 @@ erDiagram
    - **Per-Browser Serialization:** At most one active `Job` may execute against a given `browser_id` at a time to prevent Chromium `user-data-dir` / `SingletonLock` collisions (`CONSTRAINTS.md` M2).
    - **Fail-Fast Unassigned Browser:** Triggering execution for a `Task` with `browser_id IS NULL` must fail fast with an explicit error requiring browser assignment rather than silently falling back to a default profile (`CONSTRAINTS.md` S2).
 4. **Sync Ownership (`DATA-SYNC-001`):**
-   - `tasks` synchronize bidirectionally (LWW via `updated_at`, scoped by `workspace_id`, soft-deleted via `deleted_at`) after `browser_profiles` (`profile_id` in `@operon/local-db` / Cloud, mapped to `browsers.id` / `browser_id` in Core SQLite).
+   - `tasks` scope to `workspace_id` in Core SQLite and map `browser_id` 1:1 to Cloud `operon.browser_profiles.id` (`profile_id`).
    - `jobs` and `logs` remain device-local execution state, reporting only completion status/audit summaries to Cloud.
 
 ## 4. Daemon REST Endpoints (`/api/v1/tasks`)
@@ -83,4 +83,4 @@ erDiagram
 ## 5. Checks
 
 - `cargo test --workspace --lib` (`tasks::tests`, `routes::tests::test_tasks_and_browsers_sqlite_fk_roundtrip`)
-- `node scripts/local-ci.mjs console` (`@operon/local-db`, `@operon/tasks`)
+- `node scripts/local-ci.mjs console` (`@operon/tasks`)

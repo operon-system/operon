@@ -12,7 +12,7 @@ related_adrs: [ADR-0001, ADR-0003]
 
 ## 1. Goal & Scope
 
-Unify multi-workspace state across `console` (`@operon/kernel`, `apps/shell`, `apps/workspaces`, `packages/local-db`) and `operon` (`crates/cli`) using `workspace` ([ADR-0003](../../adr/0003-workspace-term.md)).
+Unify multi-workspace state across `console` (`@operon/kernel`, `apps/shell`, `apps/workspaces`) and `operon` (`crates/cli`) using `workspace` ([ADR-0003](../../adr/0003-workspace-term.md)).
 
 - **In scope:** Reactive `kernel.workspace` context, Shell workspace store (Local + Cloud CRUD), `WorkspaceSelector` header widget, `/workspaces` micro-app, and daemon `local-*` workspace switching.
 - **Out of scope:** Cloud billing/member invite UI changes.
