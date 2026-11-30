@@ -1,0 +1,17 @@
+ad4665387d49dec1c5fe11c100390b877db0d0a2:.env.example:jwt:17
+884451dc4dcd6ae2c13391aec8345f68e4aafecd:apps/workstation/.env.example:jwt:24
+91d559258d4101726faabc654e8e2a49e7dfb4aa:.env.example:jwt:17
+a8cc2a5b392b0dd8d9ed322dfabdcde05e8efd21:apps/workstation/src/api/core/__tests__/commerce.test.ts:generic-api-key:403
+a8cc2a5b392b0dd8d9ed322dfabdcde05e8efd21:apps/workstation/src-tauri/Cargo.lock:generic-api-key:1116
+bf814f7ddf50714cbf43683ef965400c1cb66649:cloud/scripts/testing/tuquet-test-cli.mjs:jwt:22
+bf814f7ddf50714cbf43683ef965400c1cb66649:console/apps/workstation/src/api/core/__tests__/commerce.test.ts:generic-api-key:403
+bf814f7ddf50714cbf43683ef965400c1cb66649:skills/sources/pinia/packages/docs/.vitepress/config/shared.ts:generic-api-key:139
+bf814f7ddf50714cbf43683ef965400c1cb66649:skills/sources/pinia/packages/docs/.vitepress/theme/components/VueMasteryHomeLink.vue:generic-api-key:9
+bf814f7ddf50714cbf43683ef965400c1cb66649:skills/sources/pinia/packages/docs/.vitepress/theme/components/VueMasteryLogoLink.vue:generic-api-key:17
+bf814f7ddf50714cbf43683ef965400c1cb66649:skills/sources/pinia/packages/docs/.vitepress/theme/styles/home-links.css:generic-api-key:18
+bf814f7ddf50714cbf43683ef965400c1cb66649:skills/sources/pinia/packages/docs/.vitepress/theme/components/VueMasteryBanner.vue:generic-api-key:16
+bf814f7ddf50714cbf43683ef965400c1cb66649:skills/sources/pnpm/docs/npmrc.md:private-key:239
+bf814f7ddf50714cbf43683ef965400c1cb66649:skills/sources/pnpm/versioned_docs/version-10.x/npmrc.md:private-key:294
+bf814f7ddf50714cbf43683ef965400c1cb66649:skills/sources/vitepress/docs/.vitepress/config.ts:generic-api-key:122
+bf814f7ddf50714cbf43683ef965400c1cb66649:skills/sources/vitest/netlify.toml:generic-api-key:11
+bf814f7ddf50714cbf43683ef965400c1cb66649:skills/sources/vitest/netlify.toml:generic-api-key:11
