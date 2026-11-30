@@ -1,1 +1,4 @@
-{}
+{
+  "playwright.env": {},
+  "playwright.reuseBrowser": true
+}
