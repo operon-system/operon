@@ -100,6 +100,7 @@ function suiteFingerprint(name, steps) {
         'docs/specs',
         'docs/adr',
         'docs/README.md',
+        'docs/GLOSSARY.md',
         'README.md',
         'CONSTRAINTS.md',
         'CONTRIBUTING.md',

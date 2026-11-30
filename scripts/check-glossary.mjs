@@ -100,6 +100,14 @@ scanRepoAliases('docs', rootDir, [
   '.vscode/',
 ]);
 
+// 4. Verify docs/GLOSSARY.md documents every canonical term from GLOSSARY.json
+const glossaryDoc = readFileSync(resolve(rootDir, 'docs/GLOSSARY.md'), 'utf8');
+for (const entry of glossary.terms) {
+  if (!glossaryDoc.includes(`\`${entry.term}\``)) {
+    errors.push(`[glossary:docs] Missing canonical term "${entry.term}" in docs/GLOSSARY.md`);
+  }
+}
+
 if (errors.length > 0) {
   console.error('Glossary & naming convention check failed:\n');
   for (const err of errors) {

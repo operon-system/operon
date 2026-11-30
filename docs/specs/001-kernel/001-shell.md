@@ -20,28 +20,11 @@ Provide one host runtime (`useKernel()`) and `host shell` layout so each `micro-
 - **`kernel.theme`**: reactive `'light' | 'dark' | 'system'` state matching shared design tokens.
 - **Widget slots**: `host shell` renders shared controls (e.g. `WorkspaceSelector`) via declared contribution slots (`sidebar-header`).
 
-## Registered Routes (`console/apps/shell/src/router/routes/`)
-
-### Core Routes (`core.ts`)
-| Route | Name | Access / Notes | Target |
-| :--- | :--- | :--- | :--- |
-| `/` | `Root` | Redirects to `DEFAULT_HOME_PATH` | `BasicLayout` |
-| `/profile` | `Profile` | Hidden from menu | `views/_core/profile/index.vue` |
-| `/welcome` | `Welcome` | `ignoreAccess: true`, hidden | `views/_core/welcome/index.vue` |
-| `/:path(.*)*` | `FallbackNotFound` | Hidden 404 fallback | `views/_core/fallback/not-found.vue` |
-
-### Sidebar Modules (`modules/*.ts`) & Hidden Mounts
-| Path | Name | Access / Plugin | Target |
-| :--- | :--- | :--- | :--- |
-| `/dashboard/overview` | `Dashboard` | `platform: 'all'`, affix tab | `views/dashboard/overview/index.vue` |
-| `/dashboard/analytics` | `Analytics` | `platform: 'all'`, affix tab | `views/dashboard/analytics/index.vue` |
-| `/browsers/index` | `BrowserCenter` | `superadmin`, `local_operator` (`operon`) | `@operon/automation` |
-| `/tasks/index` | `Tasks` | `superadmin`, `local_operator` (`operon`) | `@operon/tasks` |
-| `/logs` | `Logs` | `superadmin`, `local_operator` (`operon`) | `@operon/logs` |
-| `/workspaces` | `WorkspacesRoot` | `superadmin`, `workspaces:read` (`requiresCloud`) | `@operon/workspaces` |
-| `/system` | `System` | `requiresCloud: true` | `@operon/system` |
-| `/browser-profiles/*`, `/browser-drivers/*`, `/automation/*`, `/tasks/*` | Hidden mounts / redirects | `operon` redirects (`/browsers/index`) & internal prefixes | `@operon/automation`, `@operon/tasks` |
+## Route Ownership (Code SSOT)
+Route paths and access guards live directly in code rather than duplicating tables here:
+- **Core & Auth routes (`/`, `/profile`, `/welcome`, `/auth/*`, fallback):** [`console/apps/shell/src/router/routes/core.ts`](../../../console/apps/shell/src/router/routes/core.ts)
+- **Top-level shell modules (`/dashboard/*`, `/browsers/index`, `/tasks/index`, `/logs`, `/workspaces`, `/system`, `/automation`, redirects):** [`console/apps/shell/src/router/routes/modules/`](../../../console/apps/shell/src/router/routes/modules/)
+- **Micro-app child manifests:** `console/apps/{automation,logs,system,tasks,workspaces}/src/manifest.ts` via `defineMicroAppRouteModule`.
 
 ## Checks
-- `pnpm --dir console --filter @operon/shell typecheck`
 - `node scripts/local-ci.mjs console`

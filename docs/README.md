@@ -20,8 +20,8 @@ Contracts, glossary, ADRs, and delivery specs for `operon-system/operon`.
 | :--- | :--- | :--- | :--- |
 | **CI/CD** | [`000-cicd/001-github-cloudflare.md`](specs/000-cicd/001-github-cloudflare.md) | `implemented` | GitHub Actions, Gitleaks, Cloudflare Pages, and Secrets policy |
 | **CI/CD** | [`000-cicd/002-ci-log-viewer.md`](specs/000-cicd/002-ci-log-viewer.md) | `implemented` | CI log viewer (`@operon/logs`) & MCP `logs_read` |
-| **Kernel** | [`001-kernel/001-shell.md`](specs/001-kernel/001-shell.md) | `implemented` | `@operon/kernel`, `host shell`, widget slots & route inventory |
-| **Auth** | [`002-auth/001-session.md`](specs/002-auth/001-session.md) | `draft` | Next: finalize JWT handoff (`console` → `daemon :8765`) and offline cache |
+| **Kernel** | [`001-kernel/001-shell.md`](specs/001-kernel/001-shell.md) | `implemented` | `@operon/kernel`, `host shell` boundaries & code route SSOT pointers |
+| **Auth** | [`002-auth/001-session.md`](specs/002-auth/001-session.md) | `draft` | Desktop loopback pairing implemented; offline session cache & revocation planned |
 | **Workspace** | [`003-workspace/001-management.md`](specs/003-workspace/001-management.md) | `implemented` | Multi-workspace CRUD, `WorkspaceSelector` & daemon switching |
 | **Sync & Cloud** | [`004-data-sync/001-erd-sync.md`](specs/004-data-sync/001-erd-sync.md) | `implemented` | Local SQLite, 3 Supabase migrations, `public.*` RPCs & Secret Store (next: `supabase db reset` runtime check) |
 | **CLI** | [`005-cli/001-overview.md`](specs/005-cli/001-overview.md) | `implemented` | `operon` / `opn` CLI, `daemon :8765`, install scripts, `desk` & `update` |
