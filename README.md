@@ -52,7 +52,7 @@ docker compose up -d
 ```bash
 # Core (Rust)
 cargo check --workspace
-cargo run -p operon --bin operon -- doctor
+cargo run -p operon --bin operon -- version
 
 # Console (Frontend / Tauri)
 pnpm --dir console install
@@ -68,10 +68,10 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for local CI checks, `db-reset` options, 
 ## CLI
 
 ```bash
-opn doctor
+opn daemon status
 opn daemon start --cloud --claim
 opn browser launch "Campaign-US" --proxy socks5://127.0.0.1:1080
-opn gateway start --http
+opn secret list
 ```
 
 ## License

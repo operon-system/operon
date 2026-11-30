@@ -1,7 +1,7 @@
 ---
 id: ADR-0004
 title: Single Local SQLite Ownership
-status: superseded
+status: accepted
 date: 2026-11-30
 apps: [core, console]
 ---

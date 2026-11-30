@@ -20,7 +20,7 @@ Requires **Git**, **Rust** (edition 2024), **Node 20+**, **pnpm 9+**, and option
   ```bash
   node scripts/switch.mjs dev --build
   opn daemon start -H 127.0.0.1 -p 8765 -d
-  pnpm --dir console dev          # Web (:5666) or pnpm --dir console dev:desktop
+  pnpm --dir console dev          # Web (:5320) or pnpm --dir console dev:desktop
   ```
   Use a temporary `DATA_DIR` / `OPERON_HOME` when testing install flows. Restore release binaries with `node scripts/switch.mjs release`.
 - **Reset local SQLite (`~/.operon/data/operon.sqlite`):**

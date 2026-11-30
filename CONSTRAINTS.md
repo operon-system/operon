@@ -9,7 +9,7 @@ This document codifies the non-negotiable architectural boundaries, system invar
 ### Invariant P1: Single-Instance Engine Arbitration
 - **Principle:** Exactly one automation runtime engine may bind to the local loopback management interface (`127.0.0.1:8765`) and manipulate browser hardware drivers at any given moment.
 - **Enforcement:**
-  - Any auxiliary surface (Desktop Desktop GUI / CLI client) must perform pre-flight health discovery prior to binding.
+  - Any auxiliary surface (Desktop GUI / CLI client) must perform pre-flight health discovery prior to binding.
   - If an active daemon responds, the secondary surface must forfeit spawning an internal engine and seamlessly attach in **Client View Mode**.
   - Embedded engine instances must be explicitly flagged to prevent background state collisions.
 
@@ -31,7 +31,7 @@ This document codifies the non-negotiable architectural boundaries, system invar
 ### Invariant S1: Strict SSOT Storage Hierarchy
 - **Principle:** All system identities, daemon runtimes, browser profiles, databases, and logs must resolve exclusively to `~/.operon/<pillar>/` (or `$DATA_DIR/<pillar>/`).
 - **Enforcement:**
-  - Storing state in flat root paths (`~/.operon/workflows`), legacy directories (`~/.tq`, `~/.operon`, `~/.automa`), or scattered temp files is strictly prohibited.
+  - Storing state in flat root paths (`~/.operon/workflows`), legacy directories (`~/.tq`, `~/.automa`), or scattered temp files is strictly prohibited.
 
 ### Invariant S2: Zero-Shim & No-Fallback Invariant
 - **Principle:** No backward-compatibility shims, union types, or fallback chains may be used to mask schema drift or missing configurations.

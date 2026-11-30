@@ -51,7 +51,7 @@ erDiagram
 ```
 
 ### Design Distinction: `Task` vs `Job`
-- **`Task` (Durable Definition):** Long-lived executable automation unit scoped to a `workspace` and optionally assigned to one `browser profile` (`N:1`). Survives job history pruning (`cleanup_old_jobs`) and syncs across devices (`DATA-SYNC-001`).
+- **`Task` (Durable Definition):** Long-lived executable automation unit scoped to a `workspace` and optionally assigned to one `browser profile` (`N:1`). Survives job history pruning (`cleanup_old_jobs`).
 - **`Job` (Execution Run):** Point-in-time run triggered from a `Task` (or ad-hoc workflow/CLI), carrying runtime `status`, `results`, `logs`, and lease state (`CONSTRAINTS.md` Invariant M1). Multiple `jobs` can reference the same `task_id` and `browser_id`.
 
 ## 3. Relational & Lifecycle Invariants
@@ -68,8 +68,8 @@ erDiagram
    - **Per-Browser Serialization:** At most one active `Job` may execute against a given `browser_id` at a time to prevent Chromium `user-data-dir` / `SingletonLock` collisions (`CONSTRAINTS.md` M2).
    - **Fail-Fast Unassigned Browser:** Triggering execution for a `Task` with `browser_id IS NULL` must fail fast with an explicit error requiring browser assignment rather than silently falling back to a default profile (`CONSTRAINTS.md` S2).
 4. **Sync Ownership (`DATA-SYNC-001`):**
-   - `tasks` scope to `workspace_id` in Core SQLite and map `browser_id` 1:1 to Cloud `operon.browser_profiles.id` (`profile_id`).
-   - `jobs` and `logs` remain device-local execution state, reporting only completion status/audit summaries to Cloud.
+   - `tasks`, `jobs`, and `logs` currently live in device-local SQLite (`~/.operon/data/operon.sqlite`).
+   - Cloud reporting updates `operon.jobs` / `operon.execution_logs` for claimed cloud jobs (`DATA-SYNC-001`); Cloud `task` sync is planned.
 
 ## 4. Daemon REST Endpoints (`/api/v1/tasks`)
 
