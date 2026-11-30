@@ -35,12 +35,12 @@ Provide one host runtime (`useKernel()`) and `host shell` layout so each `micro-
 | :--- | :--- | :--- | :--- |
 | `/dashboard/overview` | `Dashboard` | `platform: 'all'`, affix tab | `views/dashboard/overview/index.vue` |
 | `/dashboard/analytics` | `Analytics` | `platform: 'all'`, affix tab | `views/dashboard/analytics/index.vue` |
-| `/browser-profiles/index` | `BrowserProfiles` | `superadmin`, `local_operator` (`operon`) | `@operon/automation` |
+| `/browsers/index` | `BrowserCenter` | `superadmin`, `local_operator` (`operon`) | `@operon/automation` |
 | `/tasks/index` | `Tasks` | `superadmin`, `local_operator` (`operon`) | `@operon/tasks` |
-| `/logs` | `Logs` | Local CI log viewer | `@operon/logs` |
+| `/logs` | `Logs` | `superadmin`, `local_operator` (`operon`) | `@operon/logs` |
 | `/workspaces` | `WorkspacesRoot` | `superadmin`, `workspaces:read` (`requiresCloud`) | `@operon/workspaces` |
 | `/system` | `System` | `requiresCloud: true` | `@operon/system` |
-| `/automation/*`, `/tasks/*` | Hidden mounts | `operon` internal micro-app prefixes | `@operon/automation`, `@operon/tasks` |
+| `/browser-profiles/*`, `/browser-drivers/*`, `/automation/*`, `/tasks/*` | Hidden mounts / redirects | `operon` redirects (`/browsers/index`) & internal prefixes | `@operon/automation`, `@operon/tasks` |
 
 ## Checks
 - `pnpm --dir console --filter @operon/shell typecheck`

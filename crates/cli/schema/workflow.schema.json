@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://operon.dev/schema/workflow.schema.json",
+  "$id": "https://operon.tuquet.com/schema/workflow.schema.json",
   "title": "Operon Automation Workflow",
   "description": "Compatibility schema for Operonworkflows and Automa-compatible workflow exports.",
   "type": "object",

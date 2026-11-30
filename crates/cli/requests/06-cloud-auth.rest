@@ -56,7 +56,7 @@ apikey: {{anonKey}}
 # ====================================================================
 
 ### 6.2.1 Dang nhap / Ghep noi May tram (Desktop Runner) voi Cloud qua Local Daemon API
-# Local Daemon tu sinh Hardware Fingerprint va goi RPC 'runners.enroll_device'
+# Local Daemon generates hardware fingerprint and calls RPC 'enroll_device'
 # @name runnerCloudLogin
 POST {{baseUrl}}/api/v1/system/cloud/login
 Content-Type: {{contentType}}

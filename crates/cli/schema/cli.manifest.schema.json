@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://operon.com/schema/cli.manifest.schema.json",
+  "$id": "https://operon.tuquet.com/schema/cli.manifest.schema.json",
   "title": "OperonCliManifest",
   "description": "Declarative JSON Schema definition for CLI commands, pillars, and capabilities (VS Code Contributes pattern).",
   "type": "object",

@@ -1,10 +1,10 @@
 {
-  "$schema": "https://operon.com/schema/cli.manifest.schema.json",
+  "$schema": "https://operon.tuquet.com/schema/cli.manifest.schema.json",
   "name": "operon",
   "version": "1.0.0",
-  "description": "- Autonomous Browser Automation & Distributed Mesh Runtime",
-  "homepage": "https://operon.com",
-  "repository": "https://github.com/operon/cli",
+  "description": "Local-first browser automation and sandbox runtime",
+  "homepage": "https://operon.tuquet.com",
+  "repository": "https://github.com/operon-system/operon",
   "brand": {
     "productName": "Operon",
     "cliAlias": "operon",
@@ -1381,7 +1381,7 @@
           "name": "url",
           "short": "u",
           "type": "string",
-          "description": "Cloud endpoint URL (e.g. https://cloud.operon.dev)."
+          "description": "Cloud endpoint URL (e.g. https://id.tuquet.com)."
         },
         {
           "name": "email",

@@ -5,7 +5,7 @@
     "description": "Lightweight native process launcher, WebSocket event hub, and SQLite storage gateway for the Ecosystem.",
     "contact": {
       "name": "Ecosystem",
-      "url": "https://github.com/operon/cli"
+      "url": "https://github.com/operon-system/operon"
     },
     "license": {
       "name": "MIT"

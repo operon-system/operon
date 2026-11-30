@@ -14,13 +14,13 @@
     },
     "cloud_url": {
       "type": "string",
-      "default": "https://cloud.operon.dev",
+      "default": "https://id.tuquet.com",
       "description": "Target Cloud API URL endpoint"
     },
     "auto_check_update": {
       "type": "boolean",
       "default": true,
-      "description": "Perform automationtic non-blocking daily update checks"
+      "description": "Perform automatic non-blocking daily update checks"
     },
     "update_channel": {
       "type": "string",
