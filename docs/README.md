@@ -1,33 +1,31 @@
-# Operon Documentation Index
+# Operon Documentation
 
-Architectural contracts, domain glossary, ADRs, and delivery specs for `operon-system/operon`.
+Contracts, glossary, ADRs, and delivery specs for `operon-system/operon`.
 
-## Core Contracts & Planning
+## Core Contracts
 
-- [`CONSTRAINTS.md`](../CONSTRAINTS.md) — Core rules (process isolation, local storage, RLS/Vault, CI checks).
-- [`GLOSSARY.md`](GLOSSARY.md) & [`GLOSSARY.json`](../GLOSSARY.json) — Canonical domain terms and file naming conventions (`node scripts/check-glossary.mjs`).
-- [`ROADMAP.md`](ROADMAP.md) — Delivery status tracker across specs.
+- [`CONSTRAINTS.md`](../CONSTRAINTS.md) — Core rules (process isolation, local storage, RLS/Vault, CI gates).
+- [`GLOSSARY.md`](GLOSSARY.md) & [`GLOSSARY.json`](../GLOSSARY.json) — Canonical domain terms (`node scripts/check-glossary.mjs`).
+- [`CONTRIBUTING.md`](../CONTRIBUTING.md) — Setup, local dev, `db-reset`, updater simulation, local CI, and releases.
 
-## Architecture Decision Records (`adr/`)
+## Architecture Decisions (`adr/`)
 
-- [ADR-0001: Host Shell & Kernel Architecture](adr/0001-kernel-architecture.md)
+- [ADR-0001: Kernel Architecture & Micro-App Isolation](adr/0001-kernel-architecture.md)
 - [ADR-0003: Canonical Workspace Terminology](adr/0003-workspace-term.md)
 - [ADR-0004: Single Local SQLite Ownership](adr/0004-dual-local-db-boundary.md)
 
-## Specifications (`specs/`)
+## Specifications & Status (`specs/`)
 
-| Area | Spec | Summary |
-| :--- | :--- | :--- |
-| **CI/CD** | [`000-cicd/001-github-cloudflare.md`](specs/000-cicd/001-github-cloudflare.md) | GitHub Actions, OSS Gitleaks, Cloudflare Pages & Secrets policy |
-| **CI/CD** | [`000-cicd/002-ci-log-viewer.md`](specs/000-cicd/002-ci-log-viewer.md) | Local CI log viewer (`@operon/logs`) & MCP reader |
-| **Kernel** | [`001-kernel/001-shell.md`](specs/001-kernel/001-shell.md) | `@operon/kernel` & `host shell` contract |
-| **Kernel** | [`001-kernel/002-frontend-routes.md`](specs/001-kernel/002-frontend-routes.md) | Route manifests & micro-app navigation |
-| **Auth** | [`002-auth/001-session.md`](specs/002-auth/001-session.md) | Session handoff & RLS boundary |
-| **Workspace** | [`003-workspace/001-management.md`](specs/003-workspace/001-management.md) | Multi-workspace CRUD & switching |
-| **Sync & Cloud** | [`004-data-sync/001-erd-sync.md`](specs/004-data-sync/001-erd-sync.md) | Local SQLite, Cloud RPC layer & Secret Store |
-| **CLI** | [`005-cli/001-overview.md`](specs/005-cli/001-overview.md) | `operon` / `opn` CLI & daemon API (`:8765`) |
-| **CLI** | [`005-cli/002-install-and-desk.md`](specs/005-cli/002-install-and-desk.md) | Install scripts, `opn desk` & self-update |
-| **Browsers** | [`006-browsers/001-crud.md`](specs/006-browsers/001-crud.md) | `browser profile` CRUD API & SQLite contract |
-| **Browsers** | [`006-browsers/002-antidetect-runtime.md`](specs/006-browsers/002-antidetect-runtime.md) | Chromium launcher, fingerprint PRNG & drivers |
-| **Browsers** | [`006-browsers/003-console-ui.md`](specs/006-browsers/003-console-ui.md) | `/browsers` Console UI & SSE live panel |
-| **Tasks** | [`007-tasks/001-tasks-and-jobs.md`](specs/007-tasks/001-tasks-and-jobs.md) | Task ↔ Browser assignment & Job execution |
+| Area | Spec | Status | Summary |
+| :--- | :--- | :--- | :--- |
+| **CI/CD** | [`000-cicd/001-github-cloudflare.md`](specs/000-cicd/001-github-cloudflare.md) | `implemented` | GitHub Actions, Gitleaks, Cloudflare Pages, and Secrets policy |
+| **CI/CD** | [`000-cicd/002-ci-log-viewer.md`](specs/000-cicd/002-ci-log-viewer.md) | `implemented` | CI log viewer (`@operon/logs`) & MCP `logs_read` |
+| **Kernel** | [`001-kernel/001-shell.md`](specs/001-kernel/001-shell.md) | `implemented` | `@operon/kernel`, `host shell`, widget slots & route inventory |
+| **Auth** | [`002-auth/001-session.md`](specs/002-auth/001-session.md) | `draft` | Next: finalize JWT handoff (`console` → `daemon :8765`) and offline cache |
+| **Workspace** | [`003-workspace/001-management.md`](specs/003-workspace/001-management.md) | `implemented` | Multi-workspace CRUD, `WorkspaceSelector` & daemon switching |
+| **Sync & Cloud** | [`004-data-sync/001-erd-sync.md`](specs/004-data-sync/001-erd-sync.md) | `implemented` | Local SQLite, 3 Supabase migrations, `public.*` RPCs & Secret Store (next: `supabase db reset` runtime check) |
+| **CLI** | [`005-cli/001-overview.md`](specs/005-cli/001-overview.md) | `implemented` | `operon` / `opn` CLI, `daemon :8765`, install scripts, `desk` & `update` |
+| **Browsers** | [`006-browsers/001-crud.md`](specs/006-browsers/001-crud.md) | `implemented` | `browser profile` CRUD API, SQLite & orphan directory recovery |
+| **Browsers** | [`006-browsers/002-antidetect-runtime.md`](specs/006-browsers/002-antidetect-runtime.md) | `implemented` | `browser driver` download, store & resolution |
+| **Browsers** | [`006-browsers/003-console-ui.md`](specs/006-browsers/003-console-ui.md) | `implemented` | `/browsers/index` UI & SSE updates |
+| **Tasks** | [`007-tasks/001-tasks-and-jobs.md`](specs/007-tasks/001-tasks-and-jobs.md) | `implemented` | `task` ↔ `browser profile` ↔ `job` rules (next: run `job` from `/tasks/index`, 1 active `job` per profile) |

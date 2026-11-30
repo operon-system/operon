@@ -1,29 +1,20 @@
-# OperonBrowser
+# Operon Browser (`browser`)
 
-> Dedicated antidetect browser runtime, multi-profile sandbox, and hardware-level fingerprint spoofing engine.
+Antidetect `browser driver` manager, fingerprint sandbox, `proxy` probe, and `browser profile` archive library.
 
-Official Documentation & Guides: **[https://docs.operon.com/en/browser/](https://docs.operon.com/en/browser/)**
+## Usage
 
----
+Manage drivers and profiles through the `operon` / `opn` CLI:
 
-## Installation
-
-Install the Golden LTS browser runtime using the OperonCLI:
-
-```powershell
+```bash
 opn browser install 148
 ```
 
----
-
 ## Documentation
 
-Full runtime specifications, fingerprint parameters, and profile management guides are maintained at the official Documentation SSOT:
-
-👉 **[https://docs.operon.com/en/browser/](https://docs.operon.com/en/browser/)**
-
----
+- [Project Overview](../../README.md)
+- [Browser Specs](../../docs/specs/006-browsers/001-crud.md)
 
 ## License
 
-[MIT](LICENSE) © Operon
+[MIT](../../LICENSE) © Operon

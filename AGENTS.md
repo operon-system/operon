@@ -20,7 +20,7 @@ Two decoupled planes:
 | **Browser** | `./crates/browser` | Rust (CDP, PRNG) | Stealth Chromium launcher & `browser profile` isolation. |
 | **Cloud** | `./supabase` | Supabase (Postgres, RLS, Vault) | Control plane migrations, `public.*` RPCs, seeds & SQL checks. |
 | **Console** | `./console` | Vue 3, Shadcn, Tauri v2 | `host shell`, `kernel`, `micro-app` modules (`operon-system/console`). |
-| **Docs** | `./docs` | Markdown, Kanban | Glossary, ADRs, specs, roadmaps, phase boards. |
+| **Docs** | `./docs` | Markdown, Kanban | Glossary, ADRs, specs, index (`docs/README.md`). |
 | **CI/CD** | `./.github` | GitHub Actions | Centralized workflows for Rust, `console`, Docker. |
 
 ## 3. Local CI/CD & Verification

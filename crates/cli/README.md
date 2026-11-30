@@ -1,36 +1,25 @@
-# OperonCLI (`opn`)
+# Operon CLI (`operon` / `opn`)
 
-> Unified command-line interface for the Operonautonomous agent ecosystem and distributed mesh runtime.
+Command-line tool (`operon`, alias `opn`) and local `daemon` API (`:8765`).
 
-Official Documentation & Guides: **[https://docs.operon.com/en/cli/](https://docs.operon.com/en/cli/)**
-
----
-
-## Installation
-
-### Windows (Scoop)
-
-```powershell
-scoop bucket add operon https://github.com/operon/scoop-bucket
-scoop install operon
-```
-
-### macOS & Linux (curl)
+## Install
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/operon/cli/main/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/operon-system/operon/main/crates/cli/install.sh | sh
 ```
 
----
+Windows PowerShell:
+
+```powershell
+irm https://raw.githubusercontent.com/operon-system/operon/main/crates/cli/install.ps1 | iex
+```
 
 ## Documentation
 
-All commands, options, workflows, and combat playbooks are maintained at the official Documentation SSOT:
-
-👉 **[https://docs.operon.com/en/cli/](https://docs.operon.com/en/cli/)**
-
----
+- [Project Overview](../../README.md)
+- [Documentation Index & Specs](../../docs/README.md)
+- [CLI Spec](../../docs/specs/005-cli/001-overview.md)
 
 ## License
 
-[MIT](LICENSE) © Operon
+[MIT](../../LICENSE) © Operon

@@ -100,11 +100,12 @@ function suiteFingerprint(name, steps) {
         'docs/specs',
         'docs/adr',
         'docs/README.md',
-        'docs/ROADMAP.md',
         'README.md',
         'CONSTRAINTS.md',
         'CONTRIBUTING.md',
         'AGENTS.md',
+        'SECURITY.md',
+        'CODE_OF_CONDUCT.md',
       ]);
     }
     return hash.digest('hex');

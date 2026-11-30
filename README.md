@@ -30,7 +30,7 @@ operon/
 ├── crates/              # Rust workspace (cli, daemon, browser)
 ├── supabase/            # Cloud control plane (migrations, config, seeds)
 ├── console/             # Submodule (operon-system/console) — Vue 3 host shell, micro-apps, Tauri v2
-├── docs/                # Specs, ADRs, ROADMAP.md
+├── docs/                # Glossary, ADRs, specs, index (docs/README.md)
 └── docker-compose.yml   # Local stack
 ```
 

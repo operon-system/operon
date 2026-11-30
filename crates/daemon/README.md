@@ -1,29 +1,20 @@
-# OperonWorker
+# Operon Daemon (`daemon`)
 
-> Ultra-high-performance distributed execution engine, background runner daemon, and process supervisor.
+Core automation engine, CDP `workflow` executor, `secret` store, and process supervisor library for `operon`.
 
-Official Documentation & Guides: **[https://docs.operon.com/en/daemon/](https://docs.operon.com/en/daemon/)**
+## Usage
 
----
+Run through the `operon` / `opn` CLI:
 
-## Installation & Setup
-
-Start the background runner daemon:
-
-```powershell
+```bash
 opn daemon start
 ```
 
----
-
 ## Documentation
 
-Full architectural specifications, telemetry streaming, and distributed job execution guides are maintained at the official Documentation SSOT:
-
-👉 **[https://docs.operon.com/en/daemon/](https://docs.operon.com/en/daemon/)**
-
----
+- [Project Overview](../../README.md)
+- [Documentation Index & Specs](../../docs/README.md)
 
 ## License
 
-[MIT](LICENSE) © Operon
+[MIT](../../LICENSE) © Operon
