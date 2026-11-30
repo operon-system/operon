@@ -172,7 +172,7 @@
     {
       "label": "console: test:e2e:ui",
       "type": "shell",
-      "command": "pnpm --filter @operon/shell exec playwright test --ui",
+      "command": "pnpm test:e2e:ui",
       "options": { "cwd": "${workspaceFolder}/console" },
       "problemMatcher": []
     }

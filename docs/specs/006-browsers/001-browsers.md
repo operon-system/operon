@@ -21,7 +21,7 @@ Manage workspace-scoped `browser profile` lifecycle, C++ antidetect `browser dri
 
 ## Interfaces & SSOT
 - **Daemon API & SSE:** `/api/v1/browsers*`, `/api/v1/browsers/drivers*`, and `/api/v1/events` (`browser_changed`, `browser_online`, `browser_offline`, `settings_updated`, `workspace_switched`, `driver_download_progress`) defined in [`routes.rs`](../../../crates/cli/src/api/routes.rs), [`browsers.rs`](../../../crates/cli/src/api/handlers/browsers.rs), and [`drivers.rs`](../../../crates/cli/src/api/handlers/drivers.rs).
-- **Console UI (`/browsers/index`):** Scoped strictly to active `kernel.workspace`, gates mutations behind daemon heartbeat, and auto-refreshes via SSE ([`console/apps/automation/`](../../../console/apps/automation/)).
+- **Console UI (`/browsers/index`):** Scoped strictly to active `kernel.workspace`, gates mutations behind daemon heartbeat, and auto-refreshes via SSE ([`console/apps/browsers/`](../../../console/apps/browsers/)).
 
 ## Verification
 - `node scripts/local-ci.mjs core` & `node scripts/local-ci.mjs console`
