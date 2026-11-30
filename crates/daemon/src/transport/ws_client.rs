@@ -4,7 +4,7 @@ use crate::protocol::schema::{JobResult, LogChunk};
 use futures_util::{SinkExt, StreamExt};
 use std::sync::Arc;
 use std::time::Duration;
-use tokio::sync::{mpsc, Mutex, RwLock};
+use tokio::sync::{Mutex, RwLock, mpsc};
 use tokio_tungstenite::connect_async;
 use tokio_tungstenite::tungstenite::Message;
 use tracing::{debug, error, info, warn};
@@ -225,7 +225,10 @@ impl WsRunnerClient {
                                 };
 
                                 if !sent {
-                                    warn!("WebSocket disconnected when Job '{}' finished. Storing completion report for reconnection flush.", result.job_id);
+                                    warn!(
+                                        "WebSocket disconnected when Job '{}' finished. Storing completion report for reconnection flush.",
+                                        result.job_id
+                                    );
                                     pending_jobs.lock().await.push(result);
                                 }
                             });

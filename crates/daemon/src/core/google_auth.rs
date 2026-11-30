@@ -254,20 +254,24 @@ mod tests {
 
     #[test]
     fn error_mapping_points_at_the_real_cause() {
-        assert!(describe_google_error(
-            403,
-            r#"{"error":{"message":"The caller does not have permission"}}"#
-        )
-        .contains("share the spreadsheet"));
+        assert!(
+            describe_google_error(
+                403,
+                r#"{"error":{"message":"The caller does not have permission"}}"#
+            )
+            .contains("share the spreadsheet")
+        );
         assert!(
             describe_google_error(403, r#"{"error":{"message":"SERVICE_DISABLED blah"}}"#)
                 .contains("enable the Google Sheets API")
         );
-        assert!(describe_google_error(
-            404,
-            r#"{"error":{"message":"Requested entity was not found."}}"#
-        )
-        .contains("wrong spreadsheetId"));
+        assert!(
+            describe_google_error(
+                404,
+                r#"{"error":{"message":"Requested entity was not found."}}"#
+            )
+            .contains("wrong spreadsheetId")
+        );
         assert!(
             describe_google_error(400, r#"{"error":{"message":"Unable to parse range: X"}}"#)
                 .contains("A1 notation")

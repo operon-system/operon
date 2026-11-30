@@ -15,8 +15,8 @@ use std::path::PathBuf;
 
 use aes_gcm::aead::{Aead, KeyInit};
 use aes_gcm::{Aes256Gcm, Key, Nonce};
-use base64::engine::general_purpose::STANDARD as B64;
 use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD as B64;
 use rand::RngCore;
 
 pub const FILE_SECRETS_JSON: &str = "secrets.json";
@@ -296,12 +296,12 @@ mod tests {
 // ===========================================================================
 
 use blake2::{
-    digest::{Update, VariableOutput},
     Blake2bVar,
+    digest::{Update, VariableOutput},
 };
 use chacha20poly1305::{XChaCha20Poly1305, XNonce};
-use crypto_box::aead::generic_array::GenericArray;
 use crypto_box::aead::AeadCore as CbAeadCore;
+use crypto_box::aead::generic_array::GenericArray;
 use crypto_box::{PublicKey as CbPublicKey, SalsaBox, SecretKey as CbSecretKey};
 
 pub const FILE_DEVICE_KEY: &str = ".device_key";

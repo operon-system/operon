@@ -25,7 +25,7 @@ pub async fn open_studio(State(state): State<crate::AppState>) -> impl IntoRespo
                 u
             }
         })
-        .unwrap_or_else(|_| format!("https://automation-studio.vercel.app?port={}", port));
+        .unwrap_or_else(|_| format!("https://operon.tuquet.com?port={}", port));
 
     let _ = tokio::task::spawn_blocking(move || {
         #[cfg(target_os = "windows")]

@@ -32,7 +32,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let temp_profile = std::env::temp_dir().join(format!("stealth_test_{}", uuid::Uuid::new_v4()));
     tokio::fs::create_dir_all(&temp_profile).await?;
 
-    println!("[1/5] Launching Antidetect Chromium v148 with Dynamic Ephemeral Port (--remote-debugging-port=0)...");
+    println!(
+        "[1/5] Launching Antidetect Chromium v148 with Dynamic Ephemeral Port (--remote-debugging-port=0)..."
+    );
     println!("      Profile Sandbox: {}", temp_profile.display());
 
     let mut cmd = Command::new(&chrome_bin);
@@ -76,7 +78,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("      ✅ CDP Session successfully attached via Isolated World transport!");
 
     // --- Benchmark 1: Core Automation Leaks (Sannysoft Test) ---
-    println!("\n[3/5] Running Benchmark 1: Sannysoft Automation Artifacts Test (https://bot.sannysoft.com/)...");
+    println!(
+        "\n[3/5] Running Benchmark 1: Sannysoft Automation Artifacts Test (https://bot.sannysoft.com/)..."
+    );
     session.navigate("https://bot.sannysoft.com/").await?;
     tokio::time::sleep(Duration::from_secs(4)).await;
 
@@ -136,7 +140,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     );
 
     // --- Benchmark 2: Brotector CDP-Patches Inspection ---
-    println!("\n[4/5] Running Benchmark 2: Brotector CDP Inspection (https://kaliiiiiiiiii.github.io/brotector/)...");
+    println!(
+        "\n[4/5] Running Benchmark 2: Brotector CDP Inspection (https://kaliiiiiiiiii.github.io/brotector/)..."
+    );
     session
         .navigate("https://kaliiiiiiiiii.github.io/brotector/")
         .await?;

@@ -3,7 +3,7 @@ name = "browser"
 version = "0.1.0"
 edition = "2024"
 description = "Dedicated Browser Runtime, Multi-Profile Sandbox & Automation Subsystem"
-repository = "https://github.com/operon/browser"
+repository = "https://github.com/operon-system/operon"
 readme = "README.md"
 license = "MIT"
 

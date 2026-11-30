@@ -1,11 +1,11 @@
 //! Cloud workflow repository — reads/writes `operon.workflows` through the
 //! `public.workflow_*` RPCs.
 //!
-//! PostgREST in this project only exposes the `public` schema (probed: `PGRST106`),
+//! PostgREST in this project only exposes the `public` schema (`PGRST106`),
 //! so the supported contract is the RPC layer defined in
-//! `cloud/supabase/plugins/automation/install.sql` (§7.5). Those functions are
+//! `supabase/migrations/20261101000002_operon.sql`. Those functions are
 //! `SECURITY INVOKER`, so RLS still applies (`is_workspace_member` for reads,
-//! `automation:workflows:manage` / workspace admin for writes).
+//! `operon:workflows:manage` / workspace admin for writes).
 //!
 //! Replaces the removed local SQLite workflow store (rip-and-replace): the Cloud
 //! table is the single source of truth, shared with the desktop console.

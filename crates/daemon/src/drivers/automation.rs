@@ -162,14 +162,14 @@ impl AutomaDriver {
                         return Some(Err(format!(
                             "Failed to parse workflow JSON '{}': {}",
                             wf_cfg.path, e
-                        )))
+                        )));
                     }
                 },
                 Err(e) => {
                     return Some(Err(format!(
                         "Failed to read workflow file '{}': {}",
                         wf_cfg.path, e
-                    )))
+                    )));
                 }
             }
         } else {

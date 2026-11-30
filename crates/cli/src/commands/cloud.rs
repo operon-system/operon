@@ -127,7 +127,7 @@ pub async fn login(
 
         match choice {
             0 => {
-                let Some(e) = clack_text("Operator Email", Some("operator@operon.com"), None)
+                let Some(e) = clack_text("Operator Email", Some("admin@operon.tuquet.com"), None)
                     .map_err(|e| format!("Failed to read email: {}", e))?
                 else {
                     clack_cancel("Authentication cancelled.");
@@ -143,7 +143,7 @@ pub async fn login(
                 auth_password = Some(p);
             }
             1 => {
-                let Some(e) = clack_text("Operator Email", Some("operator@operon.com"), None)
+                let Some(e) = clack_text("Operator Email", Some("admin@operon.tuquet.com"), None)
                     .map_err(|e| format!("Failed to read email: {}", e))?
                 else {
                     clack_cancel("Authentication cancelled.");
@@ -215,9 +215,12 @@ pub async fn login(
             Some(e) if !e.trim().is_empty() => e.trim().to_string(),
             _ => {
                 if is_tty {
-                    let Some(e) =
-                        clack_text("Operator Email for OTP", Some("operator@operon.com"), None)
-                            .map_err(|e| format!("Email is required for OTP login: {}", e))?
+                    let Some(e) = clack_text(
+                        "Operator Email for OTP",
+                        Some("admin@operon.tuquet.com"),
+                        None,
+                    )
+                    .map_err(|e| format!("Email is required for OTP login: {}", e))?
                     else {
                         clack_cancel("Authentication cancelled.");
                         return Ok(());

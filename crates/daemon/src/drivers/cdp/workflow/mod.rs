@@ -6,7 +6,7 @@ pub use backend::BrowserBackend;
 
 use crate::protocol::schema::AutomaStepLog;
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Map, Value};
+use serde_json::{Map, Value, json};
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
@@ -1825,11 +1825,7 @@ pub mod tests {
             Ok(selector != "#missing")
         }
         async fn count_elements(&self, selector: &str) -> Result<usize, String> {
-            if selector == ".item" {
-                Ok(3)
-            } else {
-                Ok(1)
-            }
+            if selector == ".item" { Ok(3) } else { Ok(1) }
         }
         async fn manipulate_form_element(
             &self,
@@ -2182,7 +2178,9 @@ mod automa_block_tests {
     fn export_dir(tag: &str) -> String {
         let dir = std::env::temp_dir().join(format!("opn-export-{}-{}", std::process::id(), tag));
         let _ = std::fs::remove_dir_all(&dir);
-        std::env::set_var("EXPORT_DIR", &dir);
+        unsafe {
+            std::env::set_var("EXPORT_DIR", &dir);
+        }
         dir.to_string_lossy().to_string()
     }
 

@@ -74,7 +74,12 @@ function scanRepoAliases(label, repoDir, pathFilters) {
 }
 
 scanRepoAliases('console', resolve(rootDir, 'console'), ['apps/', 'packages/']);
-scanRepoAliases('core', rootDir, ['crates/']);
+scanRepoAliases('core', rootDir, [
+  'crates/',
+  'supabase/migrations/',
+  'supabase/seed.sql',
+  'supabase/snippets/',
+]);
 
 if (errors.length > 0) {
   console.error('Glossary & naming convention check failed:\n');

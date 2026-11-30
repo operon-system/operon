@@ -36,8 +36,8 @@ ENV SWAGGER_UI_DOWNLOAD_URL="file:///usr/src/operon/crates/cli/deploy/v5.17.14.z
 
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/usr/src/operon/target \
-    cargo build --release --bin opn \
-    && cp /usr/src/operon/target/release/opn /usr/local/bin/opn
+    cargo build --release --bin operon \
+    && cp /usr/src/operon/target/release/operon /usr/local/bin/operon
 
 # Production Minimal Runtime Stage
 FROM alpine:3.20 AS runtime
@@ -53,7 +53,7 @@ RUN adduser -D -u 1000 operon \
     && mkdir -p /home/operon/.operon \
     && chown -R operon:operon /home/operon
 
-COPY --from=builder /usr/local/bin/opn /usr/local/bin/opn
+COPY --from=builder /usr/local/bin/operon /usr/local/bin/operon
 
 USER operon
 WORKDIR /home/operon
@@ -68,5 +68,5 @@ EXPOSE 8765
 HEALTHCHECK --interval=10s --timeout=3s --start-period=5s --retries=3 \
   CMD curl -f http://127.0.0.1:8765/api/v1/health || exit 1
 
-ENTRYPOINT ["opn"]
+ENTRYPOINT ["operon"]
 CMD ["daemon", "start", "-H", "0.0.0.0", "-p", "8765"]

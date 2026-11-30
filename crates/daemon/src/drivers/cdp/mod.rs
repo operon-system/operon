@@ -9,11 +9,11 @@ pub use element::{ElementBoundingBox, ElementEngine};
 pub use interaction::HumanInteractionEngine;
 pub use stealth::StealthEngine;
 pub use workflow::{
-    supported_block_labels, BrowserBackend, ExecutionState, WorkflowDagExecutor, WorkflowGraph,
-    CANVAS_ONLY_BLOCKS,
+    BrowserBackend, CANVAS_ONLY_BLOCKS, ExecutionState, WorkflowDagExecutor, WorkflowGraph,
+    supported_block_labels,
 };
 
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use std::sync::Arc;
 use std::time::Duration;
 use tracing::{debug, info};
@@ -314,7 +314,10 @@ impl CdpSession {
                 };
 
                 if should_click {
-                    info!("Turnstile challenge located at ({:.1}, {:.1}). Executing humanized checkbox click...", bbox.x, bbox.y);
+                    info!(
+                        "Turnstile challenge located at ({:.1}, {:.1}). Executing humanized checkbox click...",
+                        bbox.x, bbox.y
+                    );
                     self.interaction.click_at(bbox.x, bbox.y).await?;
                     last_click_at = Some(std::time::Instant::now());
                 }

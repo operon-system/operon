@@ -14,14 +14,14 @@ pub const PROTOCOL_PREFIX_AGENT: &str = "operon.agent.";
 
 /// Default network ports
 pub const DEFAULT_DAEMON_PORT: u16 = 8765;
-pub const DEFAULT_LOCAL_DOCKER_SUPABASE_PORT: u16 = 54321;
+pub const DEFAULT_LOCAL_DOCKER_SUPABASE_PORT: u16 = 55321;
 
 /// Default central WebSocket control plane hub
 pub const DEFAULT_WEBSOCKET_HUB: &str = "ws://127.0.0.1:8765/api/v1/runner/ws";
 
 /// Default cloud endpoints
-pub const DEFAULT_LOCAL_SUPABASE_URL: &str = "http://127.0.0.1:54321";
-pub const DEFAULT_DEV_SUPABASE_URL: &str = "https://dswhacsoaxgpfnkaxnhz.supabase.co";
+pub const DEFAULT_LOCAL_SUPABASE_URL: &str = "http://127.0.0.1:55321";
+pub const DEFAULT_DEV_SUPABASE_URL: &str = "https://id.tuquet.com";
 
 /// Default API keys for environments
 pub const DEFAULT_LOCAL_ANON_KEY: &str = "placeholder-supabase-local-anon-key";

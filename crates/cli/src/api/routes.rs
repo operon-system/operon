@@ -115,7 +115,7 @@ use utoipa_swagger_ui::SwaggerUi;
         description = "Embedded Backend for Frontend (BFF) Gateway, WebSocket/SSE event hub, and SQLite storage gateway for the Ecosystem.",
         contact(
             name = "Ecosystem",
-            url = "https://github.com/operon/cli"
+            url = "https://github.com/operon-system/operon"
         ),
         license(
             name = "MIT"
@@ -327,13 +327,9 @@ pub fn create_router(state: crate::AppState) -> Router {
                         || host == "127.0.0.1"
                         || host == "tauri.localhost"
                         || host == "asset.localhost"
-                        || host == "operon.operon.dev"
-                        || host == "operon.com"
-                        || host.ends_with(".operon.dev")
                         || host == "tuquet.com"
                         || host.ends_with(".tuquet.com")
-                        || s_trimmed == "https://automation-studio.vercel.app"
-                        || s_trimmed == "https://operon.github.io"
+                        || host == "operon.github.io"
                 } else {
                     false
                 }
@@ -408,12 +404,8 @@ mod tests {
             "http://tauri.localhost",
             "https://tauri.localhost",
             "http://asset.localhost",
-            "https://operon.operon.dev",
-            "http://operon.operon.dev",
-            "https://app.operon.dev",
-            "https://console.operon.dev",
-            "http://console.operon.dev",
             "https://operon.tuquet.com",
+            "https://id.tuquet.com",
             "https://tuquet.com",
             "http://localhost:5173",
             "http://127.0.0.1:8765",

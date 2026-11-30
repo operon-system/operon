@@ -11,7 +11,7 @@
 use crate::core::engine::RunnerEngine;
 use crate::core::identity::DeviceIdentity;
 use crate::protocol::schema::{DriverType, Job, JobId, JobStatus, LogChannel, LogChunk};
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::mpsc;
@@ -359,7 +359,9 @@ mod tests {
             "CLAIM_BATCH",
             "JOB_LEASE_MINUTES",
         ] {
-            std::env::remove_var(key);
+            unsafe {
+                std::env::remove_var(key);
+            }
         }
 
         let config = ClaimConfig::from_env();
@@ -372,10 +374,12 @@ mod tests {
     #[test]
     fn claim_config_reads_and_clamps_env() {
         let _guard = CLAIM_ENV_LOCK.lock().unwrap();
-        std::env::set_var("CLAIM_ENABLED", "1");
-        std::env::set_var("CLAIM_INTERVAL_SECS", "5");
-        std::env::set_var("CLAIM_BATCH", "999");
-        std::env::set_var("JOB_LEASE_MINUTES", "0");
+        unsafe {
+            std::env::set_var("CLAIM_ENABLED", "1");
+            std::env::set_var("CLAIM_INTERVAL_SECS", "5");
+            std::env::set_var("CLAIM_BATCH", "999");
+            std::env::set_var("JOB_LEASE_MINUTES", "0");
+        }
 
         let config = ClaimConfig::from_env();
         assert!(config.enabled);
@@ -392,7 +396,9 @@ mod tests {
             "CLAIM_BATCH",
             "JOB_LEASE_MINUTES",
         ] {
-            std::env::remove_var(key);
+            unsafe {
+                std::env::remove_var(key);
+            }
         }
     }
 

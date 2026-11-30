@@ -1,20 +1,16 @@
 [package]
 name = "daemon"
 version = "0.1.0"
-edition = "2021"
+edition = "2024"
 authors = ["operon"]
 description = "Ultra-high performance universal distributed execution engine in Rust"
 license = "MIT"
-repository = "https://github.com/operon/daemon"
+repository = "https://github.com/operon-system/operon"
 readme = "README.md"
 
 [lib]
 name = "daemon"
 path = "src/lib.rs"
-
-[[bin]]
-name = "daemon"
-path = "src/main.rs"
 
 [dependencies]
 # Async Runtime & Concurrency
@@ -59,5 +55,10 @@ windows-sys = { version = "0.59", features = [
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
+
+[lints.clippy]
+collapsible_if = "allow"
+too_many_arguments = "allow"
+redundant_pattern_matching = "allow"
 
 

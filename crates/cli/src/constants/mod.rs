@@ -13,7 +13,7 @@ pub mod ports {
     /// Default local SSH tunnel port
     pub const DEFAULT_SSH_TUNNEL_PORT: u16 = 2222;
     /// Default port for local Docker Supabase stack
-    pub const DEFAULT_LOCAL_DOCKER_SUPABASE_PORT: u16 = 54321;
+    pub const DEFAULT_LOCAL_DOCKER_SUPABASE_PORT: u16 = 55321;
 }
 
 pub mod protocols {
@@ -66,11 +66,11 @@ pub mod envs {
 
 pub mod endpoints {
     pub const DEFAULT_HOST: &str = "127.0.0.1";
-    pub const DEFAULT_CLOUD_URL: &str = "https://cloud.operon.dev";
-    pub const DEFAULT_AUTOMATION_STUDIO_URL: &str = "https://automation-studio.vercel.app";
-    pub const DEFAULT_DOCS_URL: &str = "https://docs.operon.com/en/cli";
+    pub const DEFAULT_CLOUD_URL: &str = "https://id.tuquet.com";
+    pub const DEFAULT_AUTOMATION_STUDIO_URL: &str = "https://operon.tuquet.com";
+    pub const DEFAULT_DOCS_URL: &str = "https://tuquet.com";
     pub const DEFAULT_UPDATE_CHANNEL: &str = "stable";
-    pub const GITHUB_REPO: &str = "operon/cli";
+    pub const GITHUB_REPO: &str = "operon-system/operon";
 }
 
 pub mod paths {

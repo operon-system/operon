@@ -77,7 +77,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("      ✅ Connected! All interactions will stream live to the browser window.");
 
     // --- Demo 1: Sannysoft Bot Detection Visual Inspection ---
-    println!("\n[3/5] Live Demo 1: Navigating to Sannysoft Bot Detection (https://bot.sannysoft.com/)...");
+    println!(
+        "\n[3/5] Live Demo 1: Navigating to Sannysoft Bot Detection (https://bot.sannysoft.com/)..."
+    );
     session.navigate("https://bot.sannysoft.com/").await?;
     tokio::time::sleep(Duration::from_secs(2)).await;
     inject_visual_cursor(&session).await;
@@ -97,17 +99,23 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         tokio::time::sleep(Duration::from_millis(400)).await;
     }
 
-    println!("      👉 Demonstrating smooth human-like mouse wheel scrolling with deceleration momentum...");
+    println!(
+        "      👉 Demonstrating smooth human-like mouse wheel scrolling with deceleration momentum..."
+    );
     session.scroll_down(450.0).await?;
     tokio::time::sleep(Duration::from_millis(600)).await;
     session.scroll_down(350.0).await?;
     tokio::time::sleep(Duration::from_millis(600)).await;
     session.scroll_up(500.0).await?;
     tokio::time::sleep(Duration::from_millis(500)).await;
-    println!("      ✅ Sannysoft inspection complete (All green, zero bot flags, smooth scroll verified).");
+    println!(
+        "      ✅ Sannysoft inspection complete (All green, zero bot flags, smooth scroll verified)."
+    );
 
     // --- Demo 2: Cloudflare Turnstile Live Challenge Bypass ---
-    println!("\n[4/5] Live Demo 2: Navigating to Cloudflare Turnstile Challenge (https://peet.ws/turnstile-test/managed.html)...");
+    println!(
+        "\n[4/5] Live Demo 2: Navigating to Cloudflare Turnstile Challenge (https://peet.ws/turnstile-test/managed.html)..."
+    );
     session
         .navigate("https://peet.ws/turnstile-test/managed.html")
         .await?;

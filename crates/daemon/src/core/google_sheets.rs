@@ -7,9 +7,9 @@
 
 use std::sync::OnceLock;
 
-use serde_json::{json, Map, Value};
+use serde_json::{Map, Value, json};
 
-use crate::core::google_auth::{self, ServiceAccount, SHEETS_SCOPE};
+use crate::core::google_auth::{self, SHEETS_SCOPE, ServiceAccount};
 
 const API: &str = "https://sheets.googleapis.com/v4";
 /// Automa writes rows as if typed by a user (numbers stay numbers, formulas evaluate).
@@ -270,10 +270,12 @@ mod tests {
 
     #[test]
     fn table_to_values_appends_unknown_columns_and_fills_gaps() {
-        let rows = vec![serde_json::json!({ "extra": "e" })
-            .as_object()
-            .unwrap()
-            .clone()];
+        let rows = vec![
+            serde_json::json!({ "extra": "e" })
+                .as_object()
+                .unwrap()
+                .clone(),
+        ];
         let values = table_to_values(&rows, &["a".to_string()]);
         assert_eq!(values, vec![vec![json!(""), json!("e")]]);
     }
