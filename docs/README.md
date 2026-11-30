@@ -5,7 +5,7 @@ Contracts, glossary, ADRs, and delivery specs for `operon-system/operon`.
 ## Core Contracts
 
 - [`CONSTRAINTS.md`](../CONSTRAINTS.md) — Core rules (process isolation, local storage, RLS/Vault, CI gates).
-- [`GLOSSARY.md`](GLOSSARY.md) & [`GLOSSARY.json`](../GLOSSARY.json) — Canonical domain terms (`node scripts/check-glossary.mjs`).
+- [`GLOSSARY.json`](../GLOSSARY.json) — Canonical domain terms & naming rules (`node scripts/check-glossary.mjs`).
 - [`CONTRIBUTING.md`](../CONTRIBUTING.md) — Setup, local dev, `db-reset`, updater simulation, local CI, and releases.
 
 ## Architecture Decisions (`adr/`)
