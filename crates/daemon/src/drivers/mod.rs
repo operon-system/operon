@@ -1,5 +1,4 @@
 pub mod agent;
-pub mod automation;
 pub mod browser;
 pub mod cdp;
 pub mod http;

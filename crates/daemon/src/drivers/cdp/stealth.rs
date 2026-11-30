@@ -18,7 +18,7 @@ impl StealthEngine {
 
     /// Obtains or creates an Isolated World execution context.
     /// In accordance with the Patchright specification, evaluating within an isolated world
-    /// prevents websites from detecting injected automation variables, property getters,
+    /// prevents websites from detecting injected runtime variables, property getters,
     /// or Error stack modifications on the Window object.
     pub async fn get_isolated_context(&self) -> Result<u64, String> {
         {

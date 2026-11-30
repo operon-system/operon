@@ -19,7 +19,7 @@ pub async fn handle_runtime(command: BrowserCommands) -> Result<(), Box<dyn std:
                     card.add_kv("Active Version", format!("v{}", active_ver));
                     card.add_kv("Executable", path);
                     card.with_footer(
-                        "Antidetect runtime is ready for deterministic stealth automation",
+                        "Antidetect runtime is ready for deterministic stealth sessions",
                     );
                     println!();
                     card.print();
@@ -223,7 +223,7 @@ pub async fn handle_runtime(command: BrowserCommands) -> Result<(), Box<dyn std:
                             .to_string(),
                     );
                     card.with_footer(
-                        "All future automation tasks will bind to this browser version",
+                        "All future browser launches will bind to this runtime version",
                     );
                     println!();
                     card.print();

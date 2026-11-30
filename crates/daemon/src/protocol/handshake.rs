@@ -35,34 +35,6 @@ impl AgentManifest {
 
 use std::collections::HashMap;
 
-/// Capability manifest returned by CLI browser automation plugin
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct AutomaManifest {
-    pub protocol: String,
-    pub name: String,
-    pub version: String,
-    #[serde(default)]
-    pub engine: String,
-    #[serde(default)]
-    pub status: String,
-    #[serde(default)]
-    pub capabilities: Vec<String>,
-    #[serde(default)]
-    pub plugin_type: String,
-    #[serde(default, alias = "requiresBrowser")]
-    pub requires_browser: Option<bool>,
-    #[serde(default, alias = "supportedBrowsers")]
-    pub supported_browsers: Option<Vec<String>>,
-}
-
-impl AutomaManifest {
-    /// Validates whether the plugin matches operon.automation.v1 protocol specifications
-    pub fn is_compatible(&self) -> bool {
-        self.protocol
-            .starts_with(crate::constants::PROTOCOL_PREFIX_AUTOMA)
-    }
-}
-
 /// Capability manifest returned by CLI browser antidetect engine
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct BrowserManifest {

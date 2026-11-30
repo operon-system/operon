@@ -1,14 +1,11 @@
 //! Enterprise Constants for Distributed Execution Engine & Runner Daemon
 
 /// Protocol identifiers
-pub const PROTOCOL_AUTOMA_V1: &str = "operon.automation.v1";
 pub const PROTOCOL_BROWSER_V1: &str = "operon.browser.v1";
 pub const PROTOCOL_AGENT_V1: &str = "operon.agent.v1";
-pub const PROTOCOL_AUTOMA_LEGACY: &str = "operon.automation.legacy";
 pub const PROTOCOL_AGENT_LEGACY: &str = "operon.agent.legacy";
 
 /// Protocol prefixes for handshake negotiation
-pub const PROTOCOL_PREFIX_AUTOMA: &str = "operon.automation.";
 pub const PROTOCOL_PREFIX_BROWSER: &str = "operon.browser.";
 pub const PROTOCOL_PREFIX_AGENT: &str = "operon.agent.";
 

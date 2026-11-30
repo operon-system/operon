@@ -1,6 +1,5 @@
 use crate::core::masker::SecretMasker;
 use crate::drivers::agent::AgentDriver;
-use crate::drivers::automation::AutomaDriver;
 use crate::drivers::browser::BrowserDriver;
 use crate::drivers::http::HttpDriver;
 use crate::drivers::shell::ShellDriver;
@@ -37,7 +36,6 @@ impl RunnerEngine {
         let mut registry = DriverRegistry::new();
         registry.register(Box::new(ShellDriver::new()));
         registry.register(Box::new(AgentDriver::new()));
-        registry.register(Box::new(AutomaDriver::new()));
         registry.register(Box::new(BrowserDriver::new()));
         registry.register(Box::new(HttpDriver::new()));
 

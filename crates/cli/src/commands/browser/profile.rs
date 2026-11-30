@@ -489,7 +489,7 @@ pub async fn handle_profile(
                     card.add_kv("Edge Datacenter", format!("{} (Cloudflare)", c));
                 }
                 card.add_kv("WebRTC Shield", "Protected (--disable-non-proxied-udp)");
-                card.with_footer("Profile proxy is healthy and ready for antidetect automation");
+                card.with_footer("Profile proxy is healthy and ready for antidetect browsing");
             } else {
                 card.add_kv("Latency (RTT)", format!("{} ms (Failed)", res.rtt_ms));
                 if let Some(ref err) = res.error {

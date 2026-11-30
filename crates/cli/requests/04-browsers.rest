@@ -1,4 +1,4 @@
-### Automation Runner - Browser Profiles & Lifecycle Isolation
+### Operon Core - Browser Profiles & Lifecycle Isolation
 @baseUrl = http://127.0.0.1:8765
 @contentType = application/json
 
@@ -12,7 +12,7 @@ Content-Type: {{contentType}}
 
 {
   "workspaceId": "local-default",
-  "name": "Dev Automation Profile",
+  "name": "Dev Browser Profile",
   "groupName": "marketing",
   "tags": ["sea", "qa"],
   "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
@@ -35,7 +35,7 @@ PATCH {{baseUrl}}/api/v1/browsers/{{targetProfileId}}
 Content-Type: {{contentType}}
 
 {
-  "name": "Updated Dev Automation Profile",
+  "name": "Updated Dev Browser Profile",
   "timezone": "UTC"
 }
 

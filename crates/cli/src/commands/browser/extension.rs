@@ -118,7 +118,7 @@ pub async fn handle_ext(
                     card.add_kv("Name", ext.name);
                     card.add_kv("Version", ext.version);
                     card.add_kv("Filesystem Path", ext.path.display().to_string());
-                    card.with_footer("Ready to load into browser automation sessions");
+                    card.with_footer("Ready to load into browser profile sessions");
                     println!();
                     card.print();
                     println!();
@@ -235,7 +235,7 @@ pub async fn handle_ext(
                 card.with_badge(badge_warn("DISABLED"));
                 card.with_min_width(64);
                 card.add_kv("ID", id);
-                card.add_line("Extension disabled and will NOT be loaded automationtically.");
+                card.add_line("Extension disabled and will NOT be loaded automatically.");
                 println!();
                 card.print();
                 println!();

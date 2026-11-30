@@ -6,12 +6,6 @@ use crate::api::handlers::browsers::{
 };
 use crate::api::handlers::drivers::{delete_driver, install_driver, list_drivers, use_driver};
 use crate::api::handlers::health::health;
-use crate::api::handlers::history::{clear_history, delete_history_item, get_history, get_logs};
-use crate::api::handlers::jobs::{
-    get_active_jobs, get_job_status, job_finish, job_log, kill_job, pause_job, resume_job,
-    submit_job, worker_sse,
-};
-use crate::api::handlers::lint::lint_workflow;
 use crate::api::handlers::secrets::{
     delete_secret, get_secrets, list_credentials, pull_secrets, push_secrets, rotate_secrets,
     set_secret,
@@ -20,13 +14,12 @@ use crate::api::handlers::settings::{get_settings, patch_settings, update_settin
 use crate::api::handlers::sse::sse;
 use crate::api::handlers::system::{
     cloud_login, cloud_logout, desktop_auth_callback, desktop_auth_callback_post, get_ci_logs,
-    get_cloud_status, get_metrics, get_system_info, get_workspaces, kill_browsers, open_studio,
-    post_ci_run, reset_db, start_desktop_auth, switch_workspace, trigger_cloud_sync,
+    get_cloud_status, get_metrics, get_system_info, get_workspaces, kill_browsers, post_ci_run,
+    reset_db, start_desktop_auth, switch_workspace, trigger_cloud_sync,
 };
 use crate::api::handlers::tasks::{
     batch_delete_tasks, bulk_update_tasks, create_task, delete_task, list_tasks, patch_task,
 };
-use crate::api::handlers::ws::ws_handler;
 use axum::{
     Router, response::IntoResponse, routing::delete, routing::get, routing::patch, routing::post,
 };
@@ -37,23 +30,9 @@ use utoipa_swagger_ui::SwaggerUi;
 #[derive(OpenApi)]
 #[openapi(
     paths(
-        crate::api::handlers::jobs::submit_job,
-        crate::api::handlers::jobs::get_job_status,
-        crate::api::handlers::jobs::get_active_jobs,
-        crate::api::handlers::jobs::kill_job,
-        crate::api::handlers::jobs::pause_job,
-        crate::api::handlers::jobs::resume_job,
-        crate::api::handlers::jobs::worker_sse,
-        crate::api::handlers::jobs::job_log,
-        crate::api::handlers::jobs::job_finish,
-        crate::api::handlers::history::get_history,
-        crate::api::handlers::history::get_logs,
-        crate::api::handlers::history::delete_history_item,
-        crate::api::handlers::history::clear_history,
         crate::api::handlers::health::health,
         crate::api::handlers::sse::sse,
         crate::api::handlers::system::kill_browsers,
-        crate::api::handlers::system::open_studio,
         crate::api::handlers::system::get_metrics,
         crate::api::handlers::system::get_ci_logs,
         crate::api::handlers::system::post_ci_run,
@@ -68,7 +47,6 @@ use utoipa_swagger_ui::SwaggerUi;
         crate::api::handlers::system::start_desktop_auth,
         crate::api::handlers::system::desktop_auth_callback,
         crate::api::handlers::system::desktop_auth_callback_post,
-        crate::api::handlers::lint::lint_workflow,
         crate::api::handlers::secrets::get_secrets,
         crate::api::handlers::secrets::list_credentials,
         crate::api::handlers::secrets::set_secret,
@@ -106,8 +84,7 @@ use utoipa_swagger_ui::SwaggerUi;
         crate::api::handlers::tasks::patch_task,
         crate::api::handlers::tasks::bulk_update_tasks,
         crate::api::handlers::tasks::batch_delete_tasks,
-        crate::api::handlers::tasks::delete_task,
-        crate::api::handlers::ws::ws_handler
+        crate::api::handlers::tasks::delete_task
     ),
     info(
         title = "CLI & Core Gateway API",
@@ -175,16 +152,6 @@ use utoipa_swagger_ui::SwaggerUi;
             crate::api::handlers::browsers::ImportCsvResponse,
             crate::api::handlers::browsers::SideloadExtensionPayload,
             crate::api::handlers::browsers::SideloadExtensionResponse,
-            crate::api::handlers::jobs::SubmitJobPayload,
-            crate::api::handlers::jobs::SubmitJobResponse,
-            crate::api::handlers::jobs::ActiveJobResponse,
-            crate::api::handlers::jobs::JobStatusResponse,
-            crate::api::handlers::jobs::JobControlResponse,
-            crate::api::handlers::jobs::JobLogPayload,
-            crate::api::handlers::history::HistoryActionResponse,
-            crate::api::handlers::lint::LintWorkflowRequest,
-            crate::api::handlers::lint::LintWorkflowResponse,
-            crate::api::handlers::lint::LintIssue,
             crate::api::handlers::secrets::SecretRow,
         crate::api::handlers::secrets::SecretStoreStatus,
         crate::api::handlers::secrets::CredentialList,
@@ -202,14 +169,11 @@ use utoipa_swagger_ui::SwaggerUi;
     ),
     tags(
         (name = "Browsers", description = "Chromium instance lifecycle and profile isolation endpoints"),
-        (name = "Events", description = "Real-time SSE and WebSocket telemetry endpoints"),
-        (name = "History", description = "Execution audit history and log queries"),
-        (name = "Jobs", description = "Workflow job dispatching and execution telemetry endpoints"),
-        (name = "Lint", description = "Workflow static analysis endpoints"),
+        (name = "Events", description = "Real-time SSE telemetry endpoints"),
         (name = "Secrets", description = "Workspace secret store and key rotation endpoints"),
         (name = "Settings", description = "Core runtime configuration endpoints"),
-        (name = "System", description = "System metrics, cloud pairing, and developer studio endpoints"),
-        (name = "Tasks", description = "SQLite automation tasks linked to browser profiles")
+        (name = "System", description = "System metrics and cloud pairing endpoints"),
+        (name = "Tasks", description = "SQLite tasks linked to browser profiles")
     )
 )]
 pub struct ApiDoc;
@@ -229,7 +193,6 @@ pub fn create_router(state: crate::AppState) -> Router {
     let v1_router = Router::new()
         .route("/health", get(health))
         .route("/events", get(sse))
-        .route("/system/studio/session", post(open_studio))
         .route("/system/metrics", get(get_metrics))
         .route("/system/ci-logs", get(get_ci_logs))
         .route("/system/ci-run", post(post_ci_run))
@@ -260,20 +223,6 @@ pub fn create_router(state: crate::AppState) -> Router {
         .route("/secrets/credentials/push", post(push_secrets))
         .route("/secrets/credentials/pull", post(pull_secrets))
         .route("/secrets/workspace-keys/rotate", post(rotate_secrets))
-        .route("/lint", post(lint_workflow))
-        .route("/jobs", post(submit_job).get(get_active_jobs))
-        .route("/jobs/{job_id}", delete(kill_job))
-        .route(
-            "/jobs/{job_id}/status",
-            get(get_job_status).patch(job_finish),
-        )
-        .route("/jobs/{job_id}/pause", post(pause_job))
-        .route("/jobs/{job_id}/resume", post(resume_job))
-        .route("/jobs/{job_id}/logs", post(job_log))
-        .route("/internal/daemon/events", get(worker_sse))
-        .route("/history", get(get_history).delete(clear_history))
-        .route("/history/{job_id}/logs", get(get_logs))
-        .route("/history/{job_id}", delete(delete_history_item))
         .route("/browsers", get(get_browsers).post(create_browser))
         .route("/browsers/auto-detect", post(auto_detect_browsers))
         .route("/browsers/proxy/probe", post(probe_browser_proxy))
@@ -306,8 +255,7 @@ pub fn create_router(state: crate::AppState) -> Router {
         .route("/tasks", get(list_tasks).post(create_task))
         .route("/tasks/bulk", post(bulk_update_tasks))
         .route("/tasks/batch/delete", post(batch_delete_tasks))
-        .route("/tasks/{id}", patch(patch_task).delete(delete_task))
-        .route("/ws", get(ws_handler));
+        .route("/tasks/{id}", patch(patch_task).delete(delete_task));
 
     let cors = CorsLayer::new()
         .allow_origin(tower_http::cors::AllowOrigin::predicate(

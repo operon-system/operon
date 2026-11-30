@@ -20,39 +20,20 @@ pub use tasks::{
 };
 
 /// Resolve canonical persistent SQLite path (`~/.operon/data/operon.sqlite` for default
-/// automation dir, or `<data_dir>/operon.sqlite` when isolated via `--data-dir` / `DATA_DIR`).
+/// SSOT runs, or `<data_dir>/operon.sqlite` when isolated via `--data-dir` / `DATA_DIR`).
 pub fn resolve_db_path(config_data_dir: &str) -> PathBuf {
     let ssot_root = crate::config::canonical_ssot_dir();
-    let default_automation_dir = ssot_root.join(crate::constants::PILLAR_AUTOMATION);
-    if Path::new(config_data_dir) == default_automation_dir {
-        ssot_root
-            .join(crate::constants::DIR_DATA)
-            .join(crate::constants::FILE_OPERON_SQLITE)
+    let default_data_dir = ssot_root.join(crate::constants::DIR_DATA);
+    if Path::new(config_data_dir) == default_data_dir {
+        default_data_dir.join(crate::constants::FILE_OPERON_SQLITE)
     } else {
         PathBuf::from(config_data_dir).join(crate::constants::FILE_OPERON_SQLITE)
     }
 }
 
-/// Open persistent SQLite DB, migrating legacy `automation/automation.sqlite` on default SSOT runs.
+/// Open persistent SQLite DB at the canonical data directory.
 pub fn open_persistent_db(config_data_dir: &str) -> Result<OperonDb> {
     let db_path = resolve_db_path(config_data_dir);
-    let ssot_root = crate::config::canonical_ssot_dir();
-    let default_db_path = ssot_root
-        .join(crate::constants::DIR_DATA)
-        .join(crate::constants::FILE_OPERON_SQLITE);
-
-    if db_path == default_db_path && !db_path.exists() {
-        let legacy_db_path = ssot_root
-            .join(crate::constants::PILLAR_AUTOMATION)
-            .join(crate::constants::FILE_LEGACY_AUTOMATION_SQLITE);
-        if legacy_db_path.exists() {
-            if let Some(parent) = db_path.parent() {
-                let _ = std::fs::create_dir_all(parent);
-            }
-            let _ = std::fs::copy(&legacy_db_path, &db_path);
-        }
-    }
-
     OperonDb::new(&db_path)
 }
 

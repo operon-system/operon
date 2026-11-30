@@ -1,6 +1,6 @@
-use automation_core::cli::{Cli, Commands};
-use automation_core::commands;
 use clap::{CommandFactory, Parser};
+use operon_core::cli::{Cli, Commands};
+use operon_core::commands;
 use std::io::IsTerminal;
 
 #[tokio::main]
@@ -8,8 +8,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let cli = Cli::parse();
 
     // Trigger non-blocking 24h background update check & clean up stale update backups
-    automation_core::infrastructure::updater::cleanup_stale_update_files();
-    automation_core::infrastructure::updater::spawn_background_update_check();
+    operon_core::infrastructure::updater::cleanup_stale_update_files();
+    operon_core::infrastructure::updater::spawn_background_update_check();
 
     let result = match cli.command {
         Some(Commands::Auth { command }) => match command {
@@ -34,16 +34,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 Ok(())
             }
         },
-        Some(Commands::Automation { command }) => match command {
-            Some(cmd) => commands::automation::handle(cmd).await,
-            None => {
-                let mut cmd = Cli::command();
-                if let Some(sub) = cmd.find_subcommand_mut("automation") {
-                    let _ = sub.print_help();
-                }
-                Ok(())
-            }
-        },
         Some(Commands::Env {
             project,
             check,
@@ -53,9 +43,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             format,
         }) => {
             let fmt = match format.to_lowercase().as_str() {
-                "json" => automation_core::ui::OutputFormat::Json,
-                "card" => automation_core::ui::OutputFormat::Card,
-                _ => automation_core::ui::OutputFormat::Table,
+                "json" => operon_core::ui::OutputFormat::Json,
+                "card" => operon_core::ui::OutputFormat::Card,
+                _ => operon_core::ui::OutputFormat::Table,
             };
             commands::env_cmd::handle(project, check, switch, list, path, fmt).await
         }
@@ -79,7 +69,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             commands::desk::handle(args).await
         }
         Some(Commands::Update(args)) => {
-            automation_core::infrastructure::updater::run_update(
+            operon_core::infrastructure::updater::run_update(
                 args.desk,
                 args.all,
                 &args.channel,
@@ -94,9 +84,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         Some(Commands::Schema { command }) => commands::schema::handle(command, false).await,
         Some(Commands::Mcp) => commands::mcp::run().await,
         None => {
-            let readiness = automation_core::core::readiness::quick_probe();
+            let readiness = operon_core::core::readiness::quick_probe();
             if !readiness.is_pristine() {
-                automation_core::ui::gate::handle_readiness_gate(&readiness).await
+                operon_core::ui::gate::handle_readiness_gate(&readiness).await
             } else if std::io::stdin().is_terminal() && std::io::stdout().is_terminal() {
                 let mut cmd = Cli::command();
                 let _ = cmd.print_help();
@@ -115,7 +105,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         {
             std::process::exit(130);
         }
-        automation_core::ui::Notify::error(e);
+        operon_core::ui::Notify::error(e);
         std::process::exit(1);
     }
 

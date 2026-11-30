@@ -16,8 +16,8 @@ Define ownership, FK invariants, and execution isolation across `task`s, `browse
 - **`Task` vs `Job`:** `Task` is a durable workspace definition optionally linked to one `browser profile` (`N:1`); `Job` is a point-in-time run referencing `task_id` and `browser_id`.
 - **SQLite FKs (`PRAGMA foreign_keys = ON`):** `tasks.browser_id`, `jobs.browser_id`, and `jobs.task_id` use `ON DELETE SET NULL`; `logs.job_id` uses `ON DELETE CASCADE` (`crates/cli/src/infrastructure/db/`).
 - **Same-workspace isolation:** Linking `tasks.browser_id` (create/patch/bulk) enforces `task.workspace_id == browser.workspace_id` (`409 Conflict` otherwise). Moving a browser profile (`POST /api/v1/browsers/{id}/move`) unlinks tasks in other workspaces (`browser_id = NULL`).
-- **Execution safety (`CONSTRAINTS.md` M2, S2):** At most one active `Job` may execute against a `browser_id` at a time (`SingletonLock` isolation), and triggering a `Task` with `browser_id IS NULL` must fail fast instead of falling back to a default profile.
-- **Sync ownership:** `tasks`, `jobs`, and `logs` live in local SQLite today; Cloud reporting updates `operon.jobs` / `operon.execution_logs` for claimed cloud jobs (`DATA-SYNC-001`), while Cloud `task` sync is planned.
+- **Execution safety (`CONSTRAINTS.md` M2, S2):** Automated workflow execution (`AutomaDriver`, `cdp/workflow`, `jobs` API) is deferred until a dedicated execution spec is finalized; `jobs` / `logs` SQLite FK constraints remain verified at the storage layer, while active `Task` management runs cleanly over `/api/v1/tasks*`.
+- **Sync ownership:** `tasks`, `jobs`, and `logs` schema lives in local SQLite today (`DATA-SYNC-001`), while Cloud `task` sync and workflow execution are planned in a future phase.
 
 ## SSOT & Verification
 - **REST & UI:** `/api/v1/tasks*` + SSE `task_changed` in [`tasks.rs`](../../../crates/cli/src/api/handlers/tasks.rs); UI in [`console/apps/tasks/`](../../../console/apps/tasks/).

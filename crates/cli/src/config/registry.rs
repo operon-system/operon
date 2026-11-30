@@ -1,4 +1,3 @@
-use crate::config::automation::AutomationConfig;
 use crate::config::browser::BrowserConfig;
 use crate::config::runner::RunnerConfig;
 use crate::config::system::SystemConfig;
@@ -19,7 +18,6 @@ impl ConfigRegistry {
 
     pub fn list_all() -> Vec<PillarConfigEntry> {
         let browser_path = BrowserConfig::config_path();
-        let automation_path = AutomationConfig::config_path();
         let runner_path = RunnerConfig::config_path();
         let system_path = SystemConfig::config_path();
 
@@ -29,12 +27,6 @@ impl ConfigRegistry {
                 title: "Dedicated Isolated Chromium Runtime",
                 exists: browser_path.exists(),
                 path: browser_path,
-            },
-            PillarConfigEntry {
-                pillar: crate::constants::PILLAR_AUTOMATION,
-                title: "Browser Automation Workflow Engine",
-                exists: automation_path.exists(),
-                path: automation_path,
             },
             PillarConfigEntry {
                 pillar: crate::constants::PILLAR_DAEMON,
@@ -54,7 +46,6 @@ impl ConfigRegistry {
     pub fn canonical_service(service: &str) -> Option<&'static str> {
         match service.to_ascii_lowercase().as_str() {
             "browser" => Some(crate::constants::PILLAR_BROWSER),
-            "automation" => Some(crate::constants::PILLAR_AUTOMATION),
             "daemon" => Some(crate::constants::PILLAR_DAEMON),
             "system" => Some(crate::constants::PILLAR_SYSTEM),
             _ => None,
@@ -64,7 +55,6 @@ impl ConfigRegistry {
     pub fn resolve_service_path(service: &str) -> Option<PathBuf> {
         match Self::canonical_service(service) {
             Some(crate::constants::PILLAR_BROWSER) => Some(BrowserConfig::config_path()),
-            Some(crate::constants::PILLAR_AUTOMATION) => Some(AutomationConfig::config_path()),
             Some(crate::constants::PILLAR_DAEMON) => Some(RunnerConfig::config_path()),
             Some(crate::constants::PILLAR_SYSTEM) => Some(SystemConfig::config_path()),
             _ => None,
@@ -102,10 +92,6 @@ impl ConfigRegistry {
                 let schema = schemars::schema_for!(crate::config::BrowserConfig);
                 serde_json::to_value(&schema).ok()
             }
-            Some(crate::constants::PILLAR_AUTOMATION) => {
-                let schema = schemars::schema_for!(crate::config::AutomationConfig);
-                serde_json::to_value(&schema).ok()
-            }
             Some(crate::constants::PILLAR_DAEMON) => {
                 let schema = schemars::schema_for!(crate::config::RunnerConfig);
                 serde_json::to_value(&schema).ok()
@@ -122,9 +108,6 @@ impl ConfigRegistry {
         match Self::canonical_service(service) {
             Some(crate::constants::PILLAR_BROWSER) => {
                 serde_json::to_value(crate::config::BrowserConfig::default()).unwrap_or_default()
-            }
-            Some(crate::constants::PILLAR_AUTOMATION) => {
-                serde_json::to_value(crate::config::AutomationConfig::default()).unwrap_or_default()
             }
             Some(crate::constants::PILLAR_DAEMON) => {
                 serde_json::to_value(crate::config::RunnerConfig::default()).unwrap_or_default()
@@ -237,7 +220,7 @@ mod tests {
 
     #[test]
     fn test_schemars_dynamic_schema_generation() {
-        let pillars = ["browser", "automation", "daemon", "system"];
+        let pillars = ["browser", "daemon", "system"];
         for p in pillars {
             let schema = ConfigRegistry::get_schema_json(p);
             assert!(schema.is_some(), "Schema must be generated for {}", p);
@@ -250,12 +233,11 @@ mod tests {
     }
 
     #[test]
-    fn test_list_all_contains_four_pillars() {
+    fn test_list_all_contains_three_pillars() {
         let list = ConfigRegistry::list_all();
-        assert_eq!(list.len(), 4);
+        assert_eq!(list.len(), 3);
         let pillars: Vec<&str> = list.iter().map(|e| e.pillar).collect();
         assert!(pillars.contains(&"browser"));
-        assert!(pillars.contains(&"automation"));
         assert!(pillars.contains(&"daemon"));
         assert!(pillars.contains(&"system"));
 
@@ -274,7 +256,6 @@ mod tests {
     #[test]
     fn test_resolve_canonical_service_paths() {
         assert!(ConfigRegistry::resolve_service_path("browser").is_some());
-        assert!(ConfigRegistry::resolve_service_path("automation").is_some());
         assert!(ConfigRegistry::resolve_service_path("daemon").is_some());
         assert!(ConfigRegistry::resolve_service_path("system").is_some());
         assert!(ConfigRegistry::resolve_service_path("non_existent").is_none());
@@ -290,7 +271,7 @@ mod tests {
 
     #[test]
     fn test_get_default_json_all_services() {
-        for service in ["browser", "automation", "daemon", "system"] {
+        for service in ["browser", "daemon", "system"] {
             let def = ConfigRegistry::get_default_json(service);
             assert!(
                 def.is_object(),

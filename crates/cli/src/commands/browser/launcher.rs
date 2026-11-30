@@ -318,8 +318,8 @@ pub async fn launch_browser(
         card.add_line("");
         card.add_line("Ultra-Stealth Mode Active:");
         card.add_line("  • No listening CDP socket on localhost (anti-port scanning)");
-        card.add_line("  • Automation MV3 background service daemon / isolated world active");
-        card.add_line("  • Native chrome.tabs and chrome.cookies execution");
+        card.add_line("  • Pure Chromium profile sandbox active");
+        card.add_line("  • Native antidetect fingerprint & extension environment loaded");
     } else {
         card.add_kv(
             "CDP Endpoint",

@@ -249,11 +249,6 @@ pub fn check_storage_pillars() -> Table {
             "Identity (.identity.json), CLI history, machine ID",
         ),
         (
-            crate::constants::PILLAR_AUTOMATION,
-            "operon/automation",
-            "Workflow definitions, SQLite DB (automation.sqlite)",
-        ),
-        (
             crate::constants::PILLAR_BROWSER,
             "operon/browser (Sandbox)",
             "Antidetect Chromium runtimes, sandbox profiles",
@@ -351,7 +346,7 @@ pub fn check_verdict(
         verdict_card.with_badge(badge_online("ALL SYSTEMS OPERATIONAL"));
         verdict_card
             .add_line("All required ecosystem dependencies and runtimes are properly provisioned.");
-        verdict_card.add_line("Your desktop is 100% ready for autonomous browser workflows, antidetect spoofing, and gateway meshes.");
+        verdict_card.add_line("Your desktop is ready for isolated antidetect browser sessions, tasks, and gateway meshes.");
         verdict_card.with_footer(
             "Tip: Run 'operon' to launch interactive shell, or 'opn status' for dashboard.",
         );

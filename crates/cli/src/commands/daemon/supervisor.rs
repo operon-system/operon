@@ -51,7 +51,7 @@ pub async fn check_status(
                     crate::ui::TabularRow::new(
                         "Worker Daemon",
                         url,
-                        "CDP Extension Worker",
+                        "CDP Browser Gateway",
                         crate::ui::badge_online("ONLINE"),
                     ),
                     crate::ui::TabularRow::new(
@@ -61,9 +61,9 @@ pub async fn check_status(
                         crate::ui::badge_online("HEALTHY"),
                     ),
                     crate::ui::TabularRow::new(
-                        "Worker Driver",
-                        "mv3_extension",
-                        "Blink Automation Engine",
+                        "Browser Runtime",
+                        "chromium_cdp",
+                        "Operon Core Browser Engine",
                         crate::ui::badge_online("READY"),
                     ),
                 ];
@@ -301,7 +301,7 @@ pub async fn restart_daemon(detach: bool) -> Result<(), Box<dyn std::error::Erro
     let _ = stop_daemon(false).await;
     tokio::time::sleep(std::time::Duration::from_millis(1200)).await;
     crate::ui::Notify::info(crate::constants::MSG_SERVER_STARTING);
-    run_server(None, None, detach, None, None, false, false).await
+    run_server(None, None, detach, None, None, false).await
 }
 
 pub async fn run_server(
@@ -311,7 +311,6 @@ pub async fn run_server(
     data_dir_override: Option<PathBuf>,
     log_level_override: Option<String>,
     cloud: bool,
-    claim: bool,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let mut config = AppConfig::load();
     if let Some(host) = host_override.clone() {
@@ -336,9 +335,6 @@ pub async fn run_server(
         let mut args = vec!["daemon".to_string(), "start".to_string()];
         if cloud {
             args.push("-c".to_string());
-        }
-        if claim {
-            args.push("--claim".to_string());
         }
         if let Some(ref h) = host_override {
             args.push("-H".to_string());
@@ -415,7 +411,7 @@ pub async fn run_server(
     let subscriber = FmtSubscriber::builder().with_max_level(log_level).finish();
     let _ = tracing::subscriber::set_global_default(subscriber);
 
-    info!("Automation Core Gateway starting in Native Launcher mode...");
+    info!("Operon Core Gateway starting in Native Launcher mode...");
     info!("Environment: {}", config.environment);
     info!("Data Directory: {}", config.data_dir);
 
@@ -466,9 +462,7 @@ pub async fn run_server(
             ticker.tick().await;
             let exited = crate::core::browser::manager::reap_exited_browsers().await;
             if !exited.is_empty() {
-                let mut connected = crate::api::handlers::jobs::connected_browsers()
-                    .write()
-                    .await;
+                let mut connected = browser::connected_browsers().write().await;
                 for id in exited {
                     connected.remove(&id);
                     let _ = exit_monitor_state.tx.send(
@@ -482,48 +476,6 @@ pub async fn run_server(
             }
         }
     });
-
-    // Start in-process Supabase Claim Loop if --claim is set or CLAIM_ENABLED=1
-    let claim_requested = claim
-        || std::env::var("CLAIM_ENABLED")
-            .map(|v| v == "1" || v.to_lowercase() == "true")
-            .unwrap_or(false);
-    if claim_requested {
-        if let Some(creds) =
-            crate::infrastructure::cloud_reporter::CloudReporter::load_credentials(&config.data_dir)
-                .await
-        {
-            let resolved_cloud_url = config
-                .cloud_url
-                .clone()
-                .or_else(|| creds.cloud_url.clone())
-                .unwrap_or_else(|| "https://dswhacsoaxgpfnkaxnhz.supabase.co".to_string());
-            let ident = ::daemon::core::identity::DeviceIdentity {
-                device_id: creds.device_id.clone(),
-                workspace_id: creds.workspace_id.clone().unwrap_or_default(),
-                device_token: creds.device_token.clone(),
-                name: creds.name.clone(),
-                cloud_url: resolved_cloud_url,
-                api_key: creds.api_key.clone(),
-                env: "dev".to_string(),
-                enrolled_at: creds
-                    .registered_at
-                    .clone()
-                    .unwrap_or_else(|| chrono::Utc::now().to_rfc3339()),
-            };
-            let engine = std::sync::Arc::new(::daemon::core::engine::RunnerEngine::new());
-            let mut claim_cfg = ::daemon::core::claim_loop::ClaimConfig::from_env();
-            claim_cfg.enabled = true;
-            let _ = ::daemon::core::claim_loop::spawn(engine, ident, claim_cfg);
-            tracing::info!(
-                "In-process Supabase Cloud Claim Loop spawned successfully with Unified CredentialStore (SSOT)."
-            );
-        } else {
-            tracing::warn!(
-                "Claim loop requested but no enrolled DeviceCredentials found in ~/.operon/system/.identity.json"
-            );
-        }
-    }
 
     if cloud {
         let creds = crate::infrastructure::cloud_reporter::CloudReporter::load_credentials(
@@ -591,7 +543,7 @@ pub async fn run_server(
     let shutdown_signal = async move {
         #[cfg(windows)]
         {
-            if std::env::var("AUTOMATION_NO_CTRLC_SHUTDOWN").is_ok() {
+            if std::env::var("OPERON_NO_CTRLC_SHUTDOWN").is_ok() {
                 std::future::pending::<()>().await;
             } else {
                 let _ = tokio::signal::ctrl_c().await;

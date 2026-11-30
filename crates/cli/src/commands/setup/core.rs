@@ -16,7 +16,6 @@ pub fn run(verbose: bool) -> Result<CoreResult, Box<dyn std::error::Error>> {
         root.join("bin"),
         root.join(crate::constants::DIR_DATA),
         root.join(crate::constants::PILLAR_SYSTEM),
-        root.join(crate::constants::PILLAR_AUTOMATION),
         root.join(crate::constants::PILLAR_BROWSER)
             .join(crate::constants::DIR_PROFILES),
         root.join(crate::constants::PILLAR_BROWSER)
@@ -32,10 +31,10 @@ pub fn run(verbose: bool) -> Result<CoreResult, Box<dyn std::error::Error>> {
         std::fs::create_dir_all(d)?;
     }
 
-    let default_automation_dir = root.join(crate::constants::PILLAR_AUTOMATION);
-    let default_auto_str = default_automation_dir.to_string_lossy();
-    let db_path = crate::infrastructure::db::resolve_db_path(&default_auto_str);
-    let _ = crate::infrastructure::db::open_persistent_db(&default_auto_str)?;
+    let default_data_dir = root.join(crate::constants::DIR_DATA);
+    let default_data_str = default_data_dir.to_string_lossy();
+    let db_path = crate::infrastructure::db::resolve_db_path(&default_data_str);
+    let _ = crate::infrastructure::db::open_persistent_db(&default_data_str)?;
 
     if verbose {
         clack_step_ok(format!(

@@ -1,6 +1,6 @@
 //! Enterprise Constants for Dedicated Browser & Sandboxing Subsystem
 
-/// Default Chrome DevTools Protocol (CDP) port for automation debugging
+/// Default Chrome DevTools Protocol (CDP) port for browser debugging
 pub const DEFAULT_CDP_PORT: u16 = 9222;
 
 /// Canonical SSOT directory name under user home

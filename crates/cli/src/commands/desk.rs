@@ -12,25 +12,25 @@ use crate::ui::prompt::{
 
 #[derive(Args, Debug, Clone)]
 pub struct DeskArgs {
-    /// Specific page/route to open (e.g. 'jobs', 'devices', 'browsers', 'workflows', 'overview')
+    /// Specific page/route to open (e.g. 'tasks', 'browsers', 'logs', 'workspaces', 'overview')
     #[arg(short = 'p', long, value_name = "PAGE")]
     pub page: Option<String>,
 
-    /// Direct shortcut to the Jobs monitor (/automation/jobs)
-    #[arg(short = 'j', long)]
-    pub jobs: bool,
+    /// Direct shortcut to the System Logs page (/logs)
+    #[arg(short = 'l', long)]
+    pub logs: bool,
 
-    /// Direct shortcut to the Devices page (/automation/devices)
-    #[arg(short = 'd', long)]
-    pub devices: bool,
+    /// Direct shortcut to the Workspaces page (/workspaces)
+    #[arg(short = 'w', long)]
+    pub workspaces: bool,
 
-    /// Direct shortcut to the Browsers page (/automation/browsers)
+    /// Direct shortcut to the Browsers page (/browsers)
     #[arg(short = 'b', long)]
     pub browsers: bool,
 
-    /// Direct shortcut to the Workflows builder (/automation/workflows)
-    #[arg(short = 'w', long)]
-    pub workflows: bool,
+    /// Direct shortcut to the Tasks page (/tasks)
+    #[arg(short = 't', long)]
+    pub tasks: bool,
 
     /// Target local Web host shell port (defaults to VITE_PORT or 5666 if running)
     #[arg(long, value_name = "PORT")]
@@ -121,16 +121,16 @@ pub async fn ensure_daemon_online(port: u16) -> Result<(), Box<dyn std::error::E
 }
 
 pub fn resolve_route(args: &DeskArgs) -> &str {
-    if args.jobs {
-        return "/automation/jobs";
+    if args.logs {
+        return "/logs";
     }
-    if args.devices {
-        return "/automation/devices";
+    if args.workspaces {
+        return "/workspaces";
     }
     if args.browsers {
         return "/browsers";
     }
-    if args.workflows {
+    if args.tasks {
         return "/tasks";
     }
     let Some(page) = args.page.as_deref() else {
@@ -300,10 +300,10 @@ mod tests {
     fn default_args() -> DeskArgs {
         DeskArgs {
             page: None,
-            jobs: false,
-            devices: false,
+            logs: false,
+            workspaces: false,
             browsers: false,
-            workflows: false,
+            tasks: false,
             port: None,
             no_daemon: false,
             web: false,

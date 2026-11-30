@@ -1,4 +1,3 @@
-pub mod automation;
 pub mod browser;
 pub mod expander;
 pub mod inspector;
@@ -6,7 +5,6 @@ pub mod registry;
 pub mod runner;
 pub mod system;
 
-pub use automation::AutomationConfig;
 pub use browser::BrowserConfig;
 pub use expander::{EnvExpander, canonical_dir, canonical_ssot_dir};
 pub use inspector::{ConfigController, ConfigOptionDef};
@@ -61,7 +59,7 @@ impl AppConfig {
 
         let data_dir = env::var(crate::constants::ENV_DATA_DIR).unwrap_or_else(|_| {
             canonical_ssot_dir()
-                .join(crate::constants::PILLAR_AUTOMATION)
+                .join(crate::constants::DIR_DATA)
                 .to_string_lossy()
                 .to_string()
         });

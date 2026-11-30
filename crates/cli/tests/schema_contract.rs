@@ -1,8 +1,6 @@
-use automation_core::cli::Cli;
-use automation_core::infrastructure::manifest::{
-    find_by_route, list_by_pillar, manifest, raw_json,
-};
 use clap::CommandFactory;
+use operon_core::cli::Cli;
+use operon_core::infrastructure::manifest::{find_by_route, list_by_pillar, manifest, raw_json};
 
 #[test]
 fn test_manifest_schema_and_json_validity() {
@@ -16,8 +14,8 @@ fn test_manifest_schema_and_json_validity() {
         "Manifest description must not be empty"
     );
 
-    // 2. Canonical pillars check (5 microservice storage pillars + execution runtimes)
-    let required_pillars = ["system", "automation", "browser", "runner", "cloud"];
+    // 2. Canonical pillars check
+    let required_pillars = ["system", "browser", "runner", "cloud"];
     for p in &required_pillars {
         assert!(
             m.pillars.iter().any(|item| item.eq_ignore_ascii_case(p)),
@@ -180,8 +178,8 @@ fn test_mcp_exported_tools_contract() {
     }
 
     assert!(
-        seen_tool_names.len() >= 5,
-        "Expected at least 5 exported MCP tools, found {}",
+        seen_tool_names.len() >= 3,
+        "Expected at least 3 exported MCP tools, found {}",
         seen_tool_names.len()
     );
 }
@@ -204,7 +202,7 @@ fn test_runtime_manifest_queries() {
 
 #[test]
 fn test_config_schemas_contract() {
-    let services = ["browser", "automation", "daemon", "system"];
+    let services = ["browser", "daemon", "system"];
     for s in services {
         let path = std::path::Path::new("schema/config").join(format!("{}.schema.json", s));
         assert!(path.exists(), "Schema file {:?} must exist", path);

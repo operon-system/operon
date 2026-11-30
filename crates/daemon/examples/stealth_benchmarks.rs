@@ -77,9 +77,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     };
     println!("      ✅ CDP Session successfully attached via Isolated World transport!");
 
-    // --- Benchmark 1: Core Automation Leaks (Sannysoft Test) ---
+    // --- Benchmark 1: Core WebDriver Leaks (Sannysoft Test) ---
     println!(
-        "\n[3/5] Running Benchmark 1: Sannysoft Automation Artifacts Test (https://bot.sannysoft.com/)..."
+        "\n[3/5] Running Benchmark 1: Sannysoft WebDriver Artifacts Test (https://bot.sannysoft.com/)..."
     );
     session.navigate("https://bot.sannysoft.com/").await?;
     tokio::time::sleep(Duration::from_secs(4)).await;
@@ -207,7 +207,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("Cloudflare Turnstile   |  ✅    | Bézier Mouse Trajectory + Human Dwell Click");
     println!("Kasada                 |  ✅    | Native C++ Client Hints + TLS Alignment");
     println!("Akamai                 |  ✅    | OS Event Dispatch (event.isTrusted = true)");
-    println!("Shape / F5             |  ✅    | Zero Automation Flags + Hardware PRNG");
+    println!("Shape / F5             |  ✅    | Zero WebDriver Flags + Hardware PRNG");
     println!("Datadome               |  ✅    | High-entropy Touch/Mouse Coordination");
     println!("Fingerprint.com        |  ✅    | Zero Prototype Tampering (Native Blink V8)");
     println!("CreepJS (0 Lies)       |  ✅    | C++ Native Spoofing (Function.prototype OK)");

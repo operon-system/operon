@@ -1,6 +1,6 @@
 # Operon Daemon (`daemon`)
 
-Core automation engine, CDP `workflow` executor, `secret` store, and process supervisor library for `operon`.
+Core runtime drivers, CDP session helpers, `secret` store, and process supervisor library for `operon`.
 
 ## Usage
 

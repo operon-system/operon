@@ -11,10 +11,10 @@ fn main() {
         if is_primary && !skip_winres {
             let mut res = winres::WindowsResource::new();
             res.set_icon("icon.ico");
-            res.set("ProductName", "Master CLI");
+            res.set("ProductName", "Operon CLI");
             res.set(
                 "FileDescription",
-                "- Autonomous Browser Automation & Distributed Mesh Runtime",
+                "- Local-First Antidetect Browser Core & CDP Runtime",
             );
             res.set("CompanyName", "Operon");
             res.set("LegalCopyright", "Copyright (c) 2026 Operon. MIT License.");

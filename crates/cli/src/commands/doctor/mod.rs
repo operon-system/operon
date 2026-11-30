@@ -21,7 +21,7 @@ pub async fn run(fix: bool, format: OutputFormat) -> Result<(), Box<dyn std::err
         if !format.is_json() {
             clack_intro(
                 "opn doctor --fix",
-                "Automationtic Remediation & Environment Bootstrap",
+                "Automatic Remediation & Environment Bootstrap",
             );
         }
         let _ = bootstrap(false).await;

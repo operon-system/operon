@@ -51,7 +51,7 @@ pub async fn handle(
                     println!("{}", schema.trim());
                 } else {
                     return Err(format!(
-                        "Unknown service '{}'. Available services: browser, automation, daemon, system",
+                        "Unknown service '{}'. Available services: browser, daemon, system",
                         srv
                     )
                     .into());
@@ -69,11 +69,7 @@ pub async fn handle(
                             "browser",
                             "Antidetect Chromium Runtime (browser.schema.json)",
                         ),
-                        (
-                            "automation",
-                            "Workflow Automation Engine (automation.schema.json)",
-                        ),
-                        ("daemon", "Distributed Worker Daemon (daemon.schema.json)"),
+                        ("daemon", "Local Daemon (daemon.schema.json)"),
                         (
                             "system",
                             "Machine Identity & Cloud Device Sync (system.schema.json)",
@@ -149,12 +145,12 @@ fn run_interactive_schema() -> Result<(), Box<dyn std::error::Error>> {
         ),
         ClackOption::new(
             "Filter Commands by Microservice Pillar",
-            "Filter commands by system, automation, browser, daemon, cloud",
+            "Filter commands by system, browser, daemon, cloud",
             "Filter Commands by Microservice Pillar",
         ),
         ClackOption::new(
             "Inspect Microservice Config JSON Schema",
-            "View Draft 2020-12 JSON Schema for browser, automation, daemon, system",
+            "View Draft 2020-12 JSON Schema for browser, daemon, system",
             "Inspect Microservice Config JSON Schema",
         ),
         ClackOption::new(
@@ -354,7 +350,7 @@ fn show_config_overview() {
     card.with_min_width(70);
 
     card.add_kv("Standard", "JSON Schema Specification (Draft 2020-12)");
-    card.add_kv("Supported Services", "browser, automation, daemon, system");
+    card.add_kv("Supported Services", "browser, daemon, system");
     card.add_line("");
     card.add_line(format!(
         "  {BOLD_WHITE}Usage Example:{RESET}",
@@ -372,7 +368,7 @@ fn show_config_overview() {
         RESET = colors::RESET,
     ));
     card.add_line(format!(
-        "    {CYAN}opn schema config automation{RESET}   Output automation.json schema",
+        "    {CYAN}opn schema config daemon{RESET}   Output daemon.json schema",
         CYAN = colors::CYAN,
         RESET = colors::RESET,
     ));
@@ -383,7 +379,6 @@ fn show_config_overview() {
 
 const GATEWAY_SCHEMA: &str = include_str!("../../schema/config/gateway.schema.json");
 const BROWSER_SCHEMA: &str = include_str!("../../schema/config/browser.schema.json");
-const AUTOMATION_SCHEMA: &str = include_str!("../../schema/config/automation.schema.json");
 const WORKER_SCHEMA: &str = include_str!("../../schema/config/daemon.schema.json");
 const SYSTEM_SCHEMA: &str = include_str!("../../schema/config/system.schema.json");
 
@@ -396,7 +391,6 @@ pub fn get_config_schema(service: &str) -> Option<&'static str> {
     match crate::config::ConfigRegistry::canonical_service(service)? {
         "gateway" => Some(GATEWAY_SCHEMA),
         "browser" => Some(BROWSER_SCHEMA),
-        "automation" => Some(AUTOMATION_SCHEMA),
         "daemon" => Some(WORKER_SCHEMA),
         "system" => Some(SYSTEM_SCHEMA),
         _ => None,

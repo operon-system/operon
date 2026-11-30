@@ -49,7 +49,7 @@ impl TuiView {
         // 2. Navigation Tabs (Flat SSOT matching --help)
         crossterm::queue!(stdout, terminal::Clear(terminal::ClearType::UntilNewLine))?;
         let tabs = [
-            ActiveTab::Workflow,
+            ActiveTab::Daemon,
             ActiveTab::Browser,
             ActiveTab::Gateway,
             ActiveTab::Auth,
@@ -80,7 +80,7 @@ impl TuiView {
 
         // 3. Main Content Views according to ActiveTab
         let rendered_rows = match state.active_tab {
-            ActiveTab::Workflow => Self::render_workflow_details(state, width, &mut stdout)?,
+            ActiveTab::Daemon => Self::render_daemon_details(state, width, &mut stdout)?,
             ActiveTab::Browser => Self::render_browser_details(state, width, &mut stdout)?,
             ActiveTab::Gateway => Self::render_gateway_details(state, width, &mut stdout)?,
             ActiveTab::Auth => Self::render_auth_details(state, width, &mut stdout)?,
@@ -130,13 +130,13 @@ impl TuiView {
         Ok(())
     }
 
-    fn render_workflow_details(
+    fn render_daemon_details(
         state: &TuiState,
         width: usize,
         stdout: &mut io::Stdout,
     ) -> io::Result<usize> {
         let mut count = 0;
-        Self::print_box_line(stdout, width, "● WORKFLOW AUTOMATION & EXECUTION ENGINE")?;
+        Self::print_box_line(stdout, width, "● LOCAL DAEMON & SQLITE STATE")?;
         count += 1;
         Self::print_box_line(stdout, width, "")?;
         count += 1;
@@ -157,7 +157,7 @@ impl TuiView {
             stdout,
             width,
             &format!(
-                "  Runner RPC Endpoint : http://127.0.0.1:{}",
+                "  Daemon HTTP API     : http://127.0.0.1:{}",
                 state.runner.port
             ),
         )?;
@@ -166,21 +166,6 @@ impl TuiView {
             stdout,
             width,
             &format!("  SQLite State Store  : {}", state.runner.db_size_str),
-        )?;
-        count += 1;
-        Self::print_box_line(
-            stdout,
-            width,
-            &format!(
-                "  Database Workflows  : {} workflow definitions",
-                state.runner.workflow_count
-            ),
-        )?;
-        count += 1;
-        Self::print_box_line(
-            stdout,
-            width,
-            "  Execution Mode      : Zero-port Extension Stealth / CDP DevTools",
         )?;
         count += 1;
         Self::print_box_line(stdout, width, "")?;
@@ -194,25 +179,19 @@ impl TuiView {
         Self::print_box_line(
             stdout,
             width,
-            "  • 'r' / 'R'         : Refresh live runner & workflow state",
+            "  • 'r' / 'R'         : Refresh live daemon & browser state",
         )?;
         count += 1;
         Self::print_box_line(
             stdout,
             width,
-            "  • opn automation run : Execute automation workflow directly",
+            "  • opn daemon start  : Start local daemon gateway (:8765)",
         )?;
         count += 1;
         Self::print_box_line(
             stdout,
             width,
-            "  • opn automation list: List all workflows stored in local database",
-        )?;
-        count += 1;
-        Self::print_box_line(
-            stdout,
-            width,
-            "  • opn daemon start   : Start background daemon daemon",
+            "  • opn browser list  : List isolated browser profiles",
         )?;
         count += 1;
         Ok(count)

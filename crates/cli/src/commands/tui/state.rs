@@ -3,7 +3,7 @@ use std::time::Instant;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ActiveTab {
-    Workflow,
+    Daemon,
     Browser,
     Gateway,
     Auth,
@@ -12,17 +12,17 @@ pub enum ActiveTab {
 impl ActiveTab {
     pub fn next(self) -> Self {
         match self {
-            Self::Workflow => Self::Browser,
+            Self::Daemon => Self::Browser,
             Self::Browser => Self::Gateway,
             Self::Gateway => Self::Auth,
-            Self::Auth => Self::Workflow,
+            Self::Auth => Self::Daemon,
         }
     }
 
     pub fn prev(self) -> Self {
         match self {
-            Self::Workflow => Self::Auth,
-            Self::Browser => Self::Workflow,
+            Self::Daemon => Self::Auth,
+            Self::Browser => Self::Daemon,
             Self::Gateway => Self::Browser,
             Self::Auth => Self::Gateway,
         }
@@ -30,7 +30,7 @@ impl ActiveTab {
 
     pub fn label(self) -> &'static str {
         match self {
-            Self::Workflow => "[1] WORKFLOW",
+            Self::Daemon => "[1] DAEMON",
             Self::Browser => "[2] BROWSER",
             Self::Gateway => "[3] GATEWAY",
             Self::Auth => "[4] AUTH",
@@ -92,9 +92,7 @@ impl Default for BrowserState {
 pub struct RunnerState {
     pub daemon_online: bool,
     pub port: u16,
-    pub workflow_count: usize,
     pub db_size_str: String,
-    pub active_jobs: usize,
 }
 
 impl Default for RunnerState {
@@ -102,9 +100,7 @@ impl Default for RunnerState {
         Self {
             daemon_online: false,
             port: 8765,
-            workflow_count: 0,
             db_size_str: "N/A".to_string(),
-            active_jobs: 0,
         }
     }
 }
@@ -143,7 +139,7 @@ pub struct TuiState {
 impl Default for TuiState {
     fn default() -> Self {
         Self {
-            active_tab: ActiveTab::Workflow,
+            active_tab: ActiveTab::Daemon,
             gateway: GatewayState::default(),
             browser: BrowserState::default(),
             runner: RunnerState::default(),
@@ -203,7 +199,7 @@ impl TuiState {
             profile_count,
         };
 
-        // 3. Probe Runner & Automation
+        // 3. Probe Local Daemon
         let config = crate::config::AppConfig::load();
         let host = std::env::var(crate::constants::ENV_DAEMON_HOST)
             .unwrap_or_else(|_| crate::constants::DEFAULT_HOST.to_string());
@@ -223,19 +219,9 @@ impl TuiState {
             _ => false,
         };
 
-        let db_path = {
-            let canonical = std::path::PathBuf::from(&config.data_dir)
-                .join(crate::constants::DIR_DATA)
-                .join(crate::constants::FILE_OPERON_SQLITE);
-            if canonical.exists() {
-                canonical
-            } else {
-                let legacy = std::path::PathBuf::from(&config.data_dir)
-                    .join(crate::constants::PILLAR_AUTOMATION)
-                    .join(crate::constants::FILE_LEGACY_AUTOMATION_SQLITE);
-                if legacy.exists() { legacy } else { canonical }
-            }
-        };
+        let db_path = std::path::PathBuf::from(&config.data_dir)
+            .join(crate::constants::DIR_DATA)
+            .join(crate::constants::FILE_OPERON_SQLITE);
         let db_size_str = if db_path.exists() {
             std::fs::metadata(&db_path)
                 .map(|meta| format!("{:.2} KB", meta.len() as f64 / 1024.0))
@@ -243,18 +229,11 @@ impl TuiState {
         } else {
             "Not initialized".to_string()
         };
-        let workflow_count =
-            match crate::infrastructure::cloud::CloudWorkflowRepository::connect().await {
-                Ok(repo) => repo.count().await.unwrap_or(0),
-                Err(_) => 0,
-            };
 
         self.runner = RunnerState {
             daemon_online: daemon_running,
             port: port_u16,
-            workflow_count,
             db_size_str,
-            active_jobs: 0,
         };
 
         // 4. Probe Cloud Identity

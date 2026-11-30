@@ -667,7 +667,7 @@ pub async fn download_chromium_runtime(
     Ok(abs_path.to_string_lossy().to_string())
 }
 
-/// Resolves the executable path of the automation browser.
+/// Resolves the executable path of the antidetect Chromium runtime.
 ///
 /// Priority (Zero Host Scanning Standard):
 /// 1. CHROME_PATH environment variable override.

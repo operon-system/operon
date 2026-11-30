@@ -1,5 +1,5 @@
 -- ============================================================================
--- MIGRATION 002: OPERON AUTOMATION & BROWSER SANDBOX ENGINE
+-- MIGRATION 002: OPERON CORE & BROWSER SANDBOX ENGINE
 -- Version: 20261101000002
 -- Architecture: Dedicated schema `operon` + `public.*` RPC perimeter
 -- ============================================================================
@@ -703,148 +703,7 @@ END;
 $$;
 
 -- ----------------------------------------------------------------------------
--- 9. Public Distributed Job Queue RPCs (SKIP LOCKED + Lease Arbitration)
--- ----------------------------------------------------------------------------
-CREATE OR REPLACE FUNCTION public.automation_claim_jobs(
-    p_device_id UUID,
-    p_device_token TEXT,
-    p_batch_size INT DEFAULT 1,
-    p_lease TEXT DEFAULT '15 minutes'
-)
-RETURNS JSONB
-LANGUAGE plpgsql SECURITY DEFINER SET search_path = operon, pg_temp AS $$
-DECLARE
-    v_workspace_id UUID;
-    v_lease        INTERVAL := COALESCE(NULLIF(btrim(p_lease), ''), '15 minutes')::interval;
-    v_limit        INT := GREATEST(1, LEAST(COALESCE(p_batch_size, 1), 20));
-    v_result       JSONB;
-BEGIN
-    v_workspace_id := operon._verify_device(p_device_id, p_device_token);
-
-    WITH candidate AS (
-        SELECT j.id
-        FROM operon.jobs j
-        WHERE j.workspace_id = v_workspace_id
-          AND (
-              j.status = 'pending'::operon.job_status
-              OR (j.status = 'running'::operon.job_status AND j.lease_expires_at IS NOT NULL AND j.lease_expires_at < timezone('utc'::text, now()))
-          )
-        ORDER BY j.created_at ASC
-        LIMIT v_limit
-        FOR UPDATE OF j SKIP LOCKED
-    ),
-    claimed AS (
-        UPDATE operon.jobs j
-        SET status           = 'running'::operon.job_status,
-            device_id        = p_device_id,
-            started_at       = COALESCE(j.started_at, timezone('utc'::text, now())),
-            lease_expires_at = timezone('utc'::text, now()) + v_lease
-        FROM candidate c
-        WHERE j.id = c.id
-        RETURNING j.id, j.workflow_id, j.parameters
-    )
-    SELECT COALESCE(
-        jsonb_agg(
-            jsonb_build_object(
-                'job_id', cl.id,
-                'workflow_id', cl.workflow_id,
-                'workflow_name', COALESCE(w.name, ''),
-                'document', COALESCE(w.graph_data, '{}'::jsonb),
-                'parameters', COALESCE(cl.parameters, '{}'::jsonb)
-            )
-        ),
-        '[]'::jsonb
-    )
-    INTO v_result
-    FROM claimed cl
-    LEFT JOIN operon.workflows w ON w.id = cl.workflow_id;
-
-    RETURN v_result;
-END;
-$$;
-
-CREATE OR REPLACE FUNCTION public.automation_finish_job(
-    p_device_id UUID,
-    p_device_token TEXT,
-    p_job_id UUID,
-    p_status TEXT,
-    p_result_summary JSONB DEFAULT '{}'::jsonb,
-    p_error_message TEXT DEFAULT NULL
-)
-RETURNS VOID
-LANGUAGE plpgsql SECURITY DEFINER SET search_path = operon, pg_temp AS $$
-DECLARE
-    v_workspace_id UUID;
-BEGIN
-    v_workspace_id := operon._verify_device(p_device_id, p_device_token);
-
-    UPDATE operon.jobs
-    SET status           = p_status::operon.job_status,
-        result           = COALESCE(p_result_summary, '{}'::jsonb),
-        error_message    = p_error_message,
-        finished_at      = timezone('utc'::text, now()),
-        lease_expires_at = NULL
-    WHERE id = p_job_id
-      AND workspace_id = v_workspace_id
-      AND device_id = p_device_id;
-END;
-$$;
-
-CREATE OR REPLACE FUNCTION public.automation_log_job_events(
-    p_device_id UUID,
-    p_device_token TEXT,
-    p_job_id UUID,
-    p_events JSONB
-)
-RETURNS VOID
-LANGUAGE plpgsql SECURITY DEFINER SET search_path = operon, pg_temp AS $$
-DECLARE
-    v_workspace_id UUID;
-BEGIN
-    v_workspace_id := operon._verify_device(p_device_id, p_device_token);
-
-    IF NOT EXISTS (SELECT 1 FROM operon.jobs WHERE id = p_job_id AND workspace_id = v_workspace_id) THEN
-        RAISE EXCEPTION 'Job not found in device workspace';
-    END IF;
-
-    INSERT INTO operon.execution_logs (job_id, level, message, metadata)
-    SELECT p_job_id,
-           LEFT(COALESCE(elem ->> 'level', 'info'), 16),
-           COALESCE(elem ->> 'message', ''),
-           COALESCE(elem -> 'payload', '{}'::jsonb)
-    FROM jsonb_array_elements(COALESCE(p_events, '[]'::jsonb)) AS elem;
-END;
-$$;
-
-CREATE OR REPLACE FUNCTION public.automation_renew_job_lease(
-    p_device_id UUID,
-    p_device_token TEXT,
-    p_job_id UUID,
-    p_lease TEXT DEFAULT '15 minutes'
-)
-RETURNS BOOLEAN
-LANGUAGE plpgsql SECURITY DEFINER SET search_path = operon, pg_temp AS $$
-DECLARE
-    v_workspace_id UUID;
-    v_lease        INTERVAL := COALESCE(NULLIF(btrim(p_lease), ''), '15 minutes')::interval;
-    v_updated      UUID;
-BEGIN
-    v_workspace_id := operon._verify_device(p_device_id, p_device_token);
-
-    UPDATE operon.jobs
-    SET lease_expires_at = timezone('utc'::text, now()) + v_lease
-    WHERE id = p_job_id
-      AND workspace_id = v_workspace_id
-      AND device_id = p_device_id
-      AND status = 'running'::operon.job_status
-    RETURNING id INTO v_updated;
-
-    RETURN v_updated IS NOT NULL;
-END;
-$$;
-
--- ----------------------------------------------------------------------------
--- 10. Grants, Permissions & Plugin Registration
+-- 9. Grants, Permissions & Plugin Registration
 -- ----------------------------------------------------------------------------
 GRANT EXECUTE ON FUNCTION public.enroll_device(TEXT, TEXT, TEXT, INT, BIGINT, JSONB, JSONB, TEXT) TO anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION public.heartbeat(UUID, TEXT, INT, JSONB) TO anon, authenticated, service_role;
@@ -857,10 +716,6 @@ GRANT EXECUTE ON FUNCTION public.workflow_list(TEXT) TO authenticated, service_r
 GRANT EXECUTE ON FUNCTION public.workflow_get(TEXT) TO authenticated, service_role;
 GRANT EXECUTE ON FUNCTION public.workflow_upsert(UUID, TEXT, TEXT, TEXT, TEXT, JSONB, JSONB) TO authenticated, service_role;
 GRANT EXECUTE ON FUNCTION public.workflow_delete(TEXT) TO authenticated, service_role;
-GRANT EXECUTE ON FUNCTION public.automation_claim_jobs(UUID, TEXT, INT, TEXT) TO anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION public.automation_finish_job(UUID, TEXT, UUID, TEXT, JSONB, TEXT) TO anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION public.automation_log_job_events(UUID, TEXT, UUID, JSONB) TO anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION public.automation_renew_job_lease(UUID, TEXT, UUID, TEXT) TO anon, authenticated, service_role;
 
 INSERT INTO public.permissions (id, module, description) VALUES
     ('operon:workflows:read',         'operon', 'View workflow graphs and definitions'),
@@ -898,11 +753,11 @@ ON CONFLICT (role_id, permission_id) DO NOTHING;
 
 SELECT public.register_plugin(
     'operon',
-    'Operon Automation Engine',
+    'Operon Core Browser Engine',
     '1.0.0',
     'operon',
     ARRAY['identity']::TEXT[],
-    'Unified Antidetect Browser Profiles, Compute Daemon Nodes & Automation Scheduler',
+    'Unified Antidetect Browser Profiles, Compute Daemon Nodes & CDP Sandbox Runtime',
     TRUE,
-    '{"protocol": "operon.automation.v1"}'::jsonb
+    '{"protocol": "operon.browser.v1"}'::jsonb
 );

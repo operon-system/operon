@@ -1,5 +1,5 @@
-use automation_core::config::AppConfig;
-use automation_core::infrastructure::db::{
+use operon_core::config::AppConfig;
+use operon_core::infrastructure::db::{
     DEFAULT_WORKSPACE_ID, open_persistent_db, reset_and_seed, resolve_db_path,
 };
 

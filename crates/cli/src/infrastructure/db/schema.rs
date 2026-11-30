@@ -40,7 +40,7 @@ pub fn init_db(conn: &Connection) -> Result<()> {
             timezone TEXT,
             proxy TEXT,
             browser_type TEXT DEFAULT 'Chromium',
-            extensions TEXT DEFAULT '["automation"]',
+            extensions TEXT DEFAULT '[]',
             fingerprint_config TEXT DEFAULT '{}',
             startup_flags TEXT DEFAULT '[]',
             created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
@@ -104,7 +104,7 @@ pub fn init_db(conn: &Connection) -> Result<()> {
         ),
         (
             "extensions",
-            "ALTER TABLE browsers ADD COLUMN extensions TEXT DEFAULT '[\"automation\"]'",
+            "ALTER TABLE browsers ADD COLUMN extensions TEXT DEFAULT '[]'",
         ),
         (
             "fingerprint_config",

@@ -197,7 +197,7 @@ pub async fn verify_stealth_presentation(
             true
         }
         Ok(false) => {
-            println!("      ⚠ Turnstile box resolved automationtically or timeout reached.");
+            println!("      ⚠ Turnstile box resolved automatically or timeout reached.");
             false
         }
         Err(e) => {

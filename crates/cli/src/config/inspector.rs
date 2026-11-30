@@ -993,7 +993,7 @@ mod tests {
     #[test]
     fn test_convert_and_validate_array() {
         let arr_prop = json!({ "type": "array" });
-        let val = convert_and_validate(&arr_prop, "automation, stealth", "extensions").unwrap();
-        assert_eq!(val, json!(["automation", "stealth"]));
+        let val = convert_and_validate(&arr_prop, "ublock, stealth", "extensions").unwrap();
+        assert_eq!(val, json!(["ublock", "stealth"]));
     }
 }

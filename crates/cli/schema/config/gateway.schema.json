@@ -25,7 +25,7 @@
     "auto_reconnect": {
       "type": "boolean",
       "default": true,
-      "description": "Automationtically reconnect dropped SSH tunnels in supervisor mode"
+      "description": "Automatically reconnect dropped SSH tunnels in supervisor mode"
     },
     "servers": {
       "type": "array",

@@ -2,7 +2,7 @@
   "$schema": "https://operon.tuquet.com/schema/cli.manifest.schema.json",
   "name": "operon",
   "version": "1.0.0",
-  "description": "Local-first browser automation and sandbox runtime",
+  "description": "Local-first antidetect browser core and sandbox runtime",
   "homepage": "https://operon.tuquet.com",
   "repository": "https://github.com/operon-system/operon",
   "brand": {
@@ -17,263 +17,11 @@
   },
   "pillars": [
     "system",
-    "automation",
     "browser",
     "runner",
     "cloud"
   ],
   "commands": [
-    {
-      "id": "operon.automation.inspect",
-      "route": [
-        "automation",
-        "inspect"
-      ],
-      "pillar": "automation",
-      "title": "Inspect Workflow DAG",
-      "description": "Inspect and validate a workflow JSON file, its block sequence, and parameters.",
-      "arguments": [
-        {
-          "name": "workflow",
-          "type": "string",
-          "required": true,
-          "description": "Path to workflow file or saved workflow ID."
-        }
-      ],
-      "mcp": {
-        "tool_name": "workflow_inspect",
-        "exported": true
-      }
-    },
-    {
-      "id": "operon.automation.probe",
-      "route": [
-        "automation",
-        "probe"
-      ],
-      "pillar": "automation",
-      "title": "Probe Automation Engine",
-      "description": "Probe Automation manifest capabilities and protocol version."
-    },
-    {
-      "id": "operon.automation.run",
-      "route": [
-        "automation",
-        "run"
-      ],
-      "pillar": "automation",
-      "title": "Execute Automation Workflow",
-      "description": "Execute a DAG workflow directly via Chromium automation daemon.",
-      "arguments": [
-        {
-          "name": "workflow_pos",
-          "type": "string",
-          "required": false,
-          "description": "Positional path or saved workflow ID."
-        }
-      ],
-      "options": [
-        {
-          "name": "workflow",
-          "short": "w",
-          "type": "string",
-          "description": "Path to workflow JSON file or stored workflow ID."
-        },
-        {
-          "name": "headless",
-          "type": "boolean",
-          "default": false,
-          "description": "Run browser in headless mode."
-        },
-        {
-          "name": "var",
-          "short": "p",
-          "type": "string",
-          "description": "Workflow variable overrides in KEY=VALUE format."
-        },
-        {
-          "name": "timeout",
-          "short": "t",
-          "type": "integer",
-          "description": "Optional execution timeout in seconds."
-        }
-      ],
-      "mcp": {
-        "tool_name": "workflow_run",
-        "exported": true
-      }
-    },
-    {
-      "id": "operon.automation.studio",
-      "route": [
-        "automation",
-        "studio"
-      ],
-      "pillar": "automation",
-      "title": "Launch Automation Web Studio",
-      "description": "Launch Automation Web Studio in default system browser."
-    },
-    {
-      "id": "operon.automation.workflow.delete",
-      "route": [
-        "automation",
-        "workflow",
-        "delete"
-      ],
-      "pillar": "automation",
-      "title": "Delete Stored Workflow",
-      "description": "Delete a workflow from database and vault.",
-      "arguments": [
-        {
-          "name": "id",
-          "type": "string",
-          "required": true,
-          "description": "Workflow ID to delete."
-        }
-      ],
-      "options": [
-        {
-          "name": "vault",
-          "type": "boolean",
-          "default": true,
-          "description": "Also delete from vault directory if present."
-        }
-      ]
-    },
-    {
-      "id": "operon.automation.workflow.export",
-      "route": [
-        "automation",
-        "workflow",
-        "export"
-      ],
-      "pillar": "automation",
-      "title": "Export Workflow File",
-      "description": "Export a workflow from database or vault to a JSON file.",
-      "arguments": [
-        {
-          "name": "id",
-          "type": "string",
-          "required": true,
-          "description": "Workflow ID or Name to export."
-        }
-      ],
-      "options": [
-        {
-          "name": "output",
-          "short": "o",
-          "type": "path",
-          "description": "Destination file path (default: <id>.workflow.json)."
-        }
-      ]
-    },
-    {
-      "id": "operon.automation.workflow.import",
-      "route": [
-        "automation",
-        "workflow",
-        "import"
-      ],
-      "pillar": "automation",
-      "title": "Import Workflow File",
-      "description": "Import a workflow file (.json) into SQLite database and vault.",
-      "arguments": [
-        {
-          "name": "file",
-          "type": "path",
-          "required": true,
-          "description": "Path to workflow JSON file (.workflow.json or .json)."
-        }
-      ],
-      "options": [
-        {
-          "name": "id",
-          "type": "string",
-          "description": "Custom identifier for the workflow."
-        },
-        {
-          "name": "name",
-          "short": "n",
-          "type": "string",
-          "description": "Custom display name for the workflow."
-        },
-        {
-          "name": "description",
-          "short": "d",
-          "type": "string",
-          "description": "Custom description for the workflow."
-        }
-      ]
-    },
-    {
-      "id": "operon.automation.workflow.info",
-      "route": [
-        "automation",
-        "workflow",
-        "info"
-      ],
-      "pillar": "automation",
-      "title": "Inspect Stored Workflow Details",
-      "description": "Inspect details, triggers, parameters, and block sequence of a stored workflow.",
-      "arguments": [
-        {
-          "name": "id",
-          "type": "string",
-          "required": true,
-          "description": "Workflow ID or Name."
-        }
-      ]
-    },
-    {
-      "id": "operon.automation.workflow.list",
-      "route": [
-        "automation",
-        "workflow",
-        "list"
-      ],
-      "pillar": "automation",
-      "title": "List Stored Workflows",
-      "description": "List all workflows saved in SQLite database and local file vault.",
-      "options": [
-        {
-          "name": "search",
-          "short": "s",
-          "type": "string",
-          "description": "Filter workflows by keyword."
-        },
-        {
-          "name": "format",
-          "short": "f",
-          "type": "string",
-          "default": "json",
-          "description": "Output format: json, table, or card (default: json)."
-        },
-        {
-          "name": "table",
-          "type": "boolean",
-          "default": false,
-          "description": "Display formatted terminal table view (shortcut for -f table)."
-        },
-        {
-          "name": "card",
-          "short": "c",
-          "type": "boolean",
-          "default": false,
-          "description": "Display rich visual card view (shortcut for -f card)."
-        },
-        {
-          "name": "json",
-          "short": "j",
-          "type": "boolean",
-          "default": true,
-          "description": "Output results in raw JSON format (default)."
-        }
-      ],
-      "mcp": {
-        "tool_name": "workflow_list",
-        "exported": true
-      }
-    },
     {
       "id": "operon.browser.clean",
       "route": [
@@ -358,7 +106,7 @@
       ],
       "pillar": "browser",
       "title": "Enable Extension",
-      "description": "Enable an extension for automationted browser sessions.",
+      "description": "Enable an extension for isolated browser sessions.",
       "arguments": [
         {
           "name": "id",
@@ -382,9 +130,8 @@
         {
           "name": "id",
           "type": "string",
-          "required": false,
-          "default": "automation",
-          "description": "Extension ID to inspect (defaults to 'automation')."
+          "required": true,
+          "description": "Extension ID to inspect."
         }
       ]
     },
@@ -403,7 +150,7 @@
           "name": "id",
           "type": "string",
           "required": true,
-          "description": "Extension ID from catalog (e.g. 'automation', 'ublock', 'cookie-injector')."
+          "description": "Extension ID from catalog (e.g. 'ublock', 'cookie-injector')."
         }
       ],
       "options": [
@@ -462,14 +209,13 @@
       ],
       "pillar": "browser",
       "title": "Extension Filesystem Path",
-      "description": "Print the absolute filesystem path of an extension (defaults to 'automation').",
+      "description": "Print the absolute filesystem path of an installed extension.",
       "arguments": [
         {
           "name": "id",
           "type": "string",
-          "required": false,
-          "default": "automation",
-          "description": "Extension ID (defaults to 'automation')."
+          "required": true,
+          "description": "Extension ID."
         }
       ]
     },
@@ -547,7 +293,7 @@
           "name": "cdp",
           "type": "boolean",
           "default": false,
-          "description": "Enable Chrome DevTools Protocol (CDP) for automation."
+          "description": "Enable Chrome DevTools Protocol (CDP) on an explicit or auto-allocated port."
         },
         {
           "name": "port",
@@ -586,7 +332,7 @@
           "short": "m",
           "type": "string",
           "default": "extension",
-          "description": "Automation mode: 'extension' (Zero-port ultra-stealth default) or 'driver' (CDP DevTools gateway)."
+          "description": "Launch mode: 'extension' (Zero-port ultra-stealth default) or 'driver' (CDP DevTools gateway)."
         },
         {
           "name": "no_cdp",
@@ -1322,48 +1068,6 @@
           "type": "boolean",
           "default": false,
           "description": "Force terminate without waiting for active jobs."
-        }
-      ]
-    },
-    {
-      "id": "operon.runner.daemon",
-      "route": [
-        "daemon",
-        "daemon"
-      ],
-      "pillar": "runner",
-      "title": "Cloud Sync Daemon",
-      "description": "Run as an autonomous cloud daemon polling and executing jobs.",
-      "options": [
-        {
-          "name": "cloud_profile",
-          "type": "string",
-          "description": "Target cloud profile ID or name to execute."
-        },
-        {
-          "name": "workflow",
-          "short": "w",
-          "type": "string",
-          "description": "Path to workflow JSON file to execute on cloud profile."
-        },
-        {
-          "name": "headless",
-          "type": "boolean",
-          "default": false,
-          "description": "Headless browser execution."
-        },
-        {
-          "name": "interval",
-          "short": "i",
-          "type": "integer",
-          "default": 15,
-          "description": "Poll interval in seconds (default: 15)."
-        },
-        {
-          "name": "once",
-          "type": "boolean",
-          "default": false,
-          "description": "Run once and exit."
         }
       ]
     },

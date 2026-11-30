@@ -35,77 +35,11 @@ pub fn handle_tools_list(id: Option<Value>) -> JsonRpcResponse {
     let tools = json!([
         {
             "name": "status",
-            "description": "Inspect unified status across subsystems: Cloud enrollment identity, local Runner daemon health, and isolated Chromium runtime.",
+            "description": "Inspect unified status across subsystems: Cloud enrollment identity, local daemon health, and isolated Chromium runtime.",
             "inputSchema": {
                 "type": "object",
                 "properties": {},
                 "required": []
-            }
-        },
-        {
-            "name": "workflow_list",
-            "description": "List all browser automation workflows stored in the local SQLite database. Supports optional search filter.",
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "search": {
-                        "type": "string",
-                        "description": "Optional keyword to filter workflows by ID, name, or description."
-                    }
-                }
-            }
-        },
-        {
-            "name": "workflow_inspect",
-            "description": "Inspect the structure of a workflow (blocks sequence, triggers, variables, parameters, node connections) by file path or stored workflow ID.",
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "workflow": {
-                        "type": "string",
-                        "description": "Stored workflow ID (e.g. 'hn-crawler') or path to .json workflow file."
-                    }
-                },
-                "required": ["workflow"]
-            }
-        },
-        {
-            "name": "workflow_run",
-            "description": "Execute a browser automation workflow (by file path or stored ID) in headless or visible browser with optional variables and timeout.",
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "workflow": {
-                        "type": "string",
-                        "description": "Workflow ID or path to workflow JSON file."
-                    },
-                    "headless": {
-                        "type": "boolean",
-                        "description": "Run in background headless mode. Default is true."
-                    },
-                    "browser": {
-                        "type": "string",
-                        "description": "Browser engine to launch (chrome, edge, brave). Default is chrome."
-                    },
-                    "variables": {
-                        "type": "object",
-                        "description": "Key-value map of runtime variables to inject into the workflow execution.",
-                        "additionalProperties": { "type": "string" }
-                    },
-                    "timeout": {
-                        "type": "integer",
-                        "description": "Execution timeout in seconds. Default is 300."
-                    }
-                },
-                "required": ["workflow"]
-            }
-        },
-        {
-            "name": "worker_probe",
-            "description": "Probe local host hardware specs (CPU cores, memory), display capabilities, and daemon automation driver capabilities.",
-            "inputSchema": {
-                "type": "object",
-                "properties": {}
             }
         },
         {

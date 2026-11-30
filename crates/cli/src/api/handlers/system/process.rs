@@ -16,9 +16,7 @@ use super::types::SystemResponse;
 pub async fn kill_browsers(State(state): State<crate::AppState>) -> impl IntoResponse {
     crate::core::browser::manager::BrowserManager::destroy_all().await;
     {
-        let mut connected = crate::api::handlers::jobs::connected_browsers()
-            .write()
-            .await;
+        let mut connected = browser::connected_browsers().write().await;
         connected.clear();
     }
     let _ = state.tx.send(

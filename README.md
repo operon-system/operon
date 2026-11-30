@@ -2,7 +2,7 @@
 
 # Operon
 
-**Local-first automation runtime and antidetect browser manager in Rust**
+**Local-first antidetect browser core and CDP runtime in Rust**
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Rust](https://img.shields.io/badge/Rust-2024%20Edition-orange?logo=rust)](https://www.rust-lang.org)

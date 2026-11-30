@@ -25,9 +25,7 @@ pub async fn get_metrics() -> impl IntoResponse {
 
     // Connect to connected_browsers for active runners
     let active_runners = {
-        let guard = crate::api::handlers::jobs::connected_browsers()
-            .read()
-            .await;
+        let guard = browser::connected_browsers().read().await;
         guard.len()
     };
 
@@ -74,9 +72,7 @@ pub async fn get_system_info(State(state): State<crate::AppState>) -> impl IntoR
     let total_memory = sys.total_memory();
 
     let active_runners = {
-        let guard = crate::api::handlers::jobs::connected_browsers()
-            .read()
-            .await;
+        let guard = browser::connected_browsers().read().await;
         guard.len()
     };
 
@@ -84,7 +80,7 @@ pub async fn get_system_info(State(state): State<crate::AppState>) -> impl IntoR
         StatusCode::OK,
         Json(RunnerIdentityResponse {
             service: "cli".to_string(),
-            protocol: "operon.automation.v1".to_string(),
+            protocol: crate::constants::PROTOCOL_BROWSER_V1.to_string(),
             version: env!("CARGO_PKG_VERSION").to_string(),
             status: "ready".to_string(),
             machine: MachineInfo {

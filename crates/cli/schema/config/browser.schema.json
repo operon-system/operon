@@ -46,15 +46,15 @@
     "default_cdp_port": {
       "type": "integer",
       "default": 9222,
-      "description": "Default DevTools CDP debugging port for browser automation when --cdp is enabled without port"
+      "description": "Default DevTools CDP debugging port for browser sessions when --cdp is enabled without port"
     },
     "autoload_extensions": {
       "type": "array",
       "items": {
         "type": "string"
       },
-      "default": ["automation"],
-      "description": "List of extensions automationtically injected into newly launched profiles"
+      "default": [],
+      "description": "List of extensions automatically injected into newly launched profiles"
     },
     "extra_args": {
       "type": "array",

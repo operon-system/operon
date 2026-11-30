@@ -70,8 +70,6 @@
         "fleet",
         "Fleet gateway",
         "Sandbox Fleet",
-        "AutomationDb",
-        "AutomationError",
         "resolve_cli_runner_extension_path"
       ]
     },
@@ -87,8 +85,7 @@
       "forbiddenAliases": [
         "cloud fleet",
         "fleet profiles",
-        "CLOUD BROWSER FLEET",
-        "allowRemoveAutomation"
+        "CLOUD BROWSER FLEET"
       ]
     },
     {
@@ -132,7 +129,7 @@
         "rust": "task",
         "sql": "tasks"
       },
-      "definition": "Executable automation unit assigned to a browser profile and backed by SQLite.",
+      "definition": "Executable task record assigned to a browser profile and backed by SQLite.",
       "forbiddenAliases": []
     },
     {
@@ -154,7 +151,7 @@
         "rust": "workflow",
         "sql": "workflows"
       },
-      "definition": "Declarative automation flow graph executed inside a browser session.",
+      "definition": "Declarative execution flow graph run externally against a browser session over CDP.",
       "forbiddenAliases": []
     },
     {

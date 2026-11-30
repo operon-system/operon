@@ -1,10 +1,8 @@
 #[allow(clippy::module_inception)]
-pub mod daemon;
 pub mod logs;
 pub mod supervisor;
 pub mod tools;
 
-pub use daemon::run_cloud_daemon;
 pub use logs::show_logs;
 pub use supervisor::{
     check_status, get_log_file_path, get_pid_file_path, is_valid_daemon_name, restart_daemon,
@@ -23,15 +21,7 @@ pub async fn handle(command: WorkerSubcommands) -> Result<(), Box<dyn std::error
             data_dir,
             log_level,
             cloud,
-            claim,
-        } => run_server(host, port, detach, data_dir, log_level, cloud, claim).await,
-        WorkerSubcommands::Worker {
-            cloud_profile,
-            workflow,
-            headless,
-            interval,
-            once,
-        } => run_cloud_daemon(cloud_profile, workflow, headless, interval, once).await,
+        } => run_server(host, port, detach, data_dir, log_level, cloud).await,
         WorkerSubcommands::Stop { force } => stop_daemon(force).await,
         WorkerSubcommands::Restart { detach } => restart_daemon(detach).await,
         WorkerSubcommands::Status { url, format } => {
@@ -113,7 +103,6 @@ pub async fn handle_interactive() -> Result<(), Box<dyn std::error::Error>> {
                 data_dir: None,
                 log_level: Some("info".to_string()),
                 cloud: false,
-                claim: false,
             })
             .await
         }

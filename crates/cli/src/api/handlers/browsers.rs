@@ -1,5 +1,4 @@
 use crate::AppState;
-use crate::api::handlers::jobs::connected_browsers;
 use crate::core::browser::archive::{
     get_browsers_base_path, unzip_browser_folder, zip_browser_folder,
 };
@@ -17,6 +16,7 @@ use crate::infrastructure::db::{
 };
 use axum::body::Bytes;
 use axum::extract::{Json, Path, Query, State};
+use browser::connected_browsers;
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::json;
 use std::collections::HashMap;

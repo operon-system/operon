@@ -2,16 +2,11 @@ pub mod connection;
 pub mod element;
 pub mod interaction;
 pub mod stealth;
-pub mod workflow;
 
 pub use connection::CdpConnection;
 pub use element::{ElementBoundingBox, ElementEngine};
 pub use interaction::HumanInteractionEngine;
 pub use stealth::StealthEngine;
-pub use workflow::{
-    BrowserBackend, CANVAS_ONLY_BLOCKS, ExecutionState, WorkflowDagExecutor, WorkflowGraph,
-    supported_block_labels,
-};
 
 use serde_json::{Value, json};
 use std::sync::Arc;

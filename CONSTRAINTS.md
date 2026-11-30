@@ -7,7 +7,7 @@ This document codifies the non-negotiable architectural boundaries, system invar
 ## 1. Process Lifecycle & State Ownership
 
 ### Invariant P1: Single-Instance Engine Arbitration
-- **Principle:** Exactly one automation runtime engine may bind to the local loopback management interface (`127.0.0.1:8765`) and manipulate browser hardware drivers at any given moment.
+- **Principle:** Exactly one local daemon runtime engine may bind to the local loopback management interface (`127.0.0.1:8765`) and manipulate browser hardware drivers at any given moment.
 - **Enforcement:**
   - Any auxiliary surface (Desktop GUI / CLI client) must perform pre-flight health discovery prior to binding.
   - If an active daemon responds, the secondary surface must forfeit spawning an internal engine and seamlessly attach in **Client View Mode**.

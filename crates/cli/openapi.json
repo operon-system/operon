@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "CLI & Core Gateway API",
-    "description": "Lightweight native process launcher, WebSocket event hub, and SQLite storage gateway for the Ecosystem.",
+    "description": "Embedded Backend for Frontend (BFF) Gateway, WebSocket/SSE event hub, and SQLite storage gateway for the Ecosystem.",
     "contact": {
       "name": "Ecosystem",
       "url": "https://github.com/operon-system/operon"
@@ -19,13 +19,140 @@
     }
   ],
   "paths": {
+    "/api/v1/auth/callback": {
+      "get": {
+        "tags": [
+          "System"
+        ],
+        "summary": "Handle loopback authorization callback from Admin (GET redirect)",
+        "description": "Receives delegated session token from Admin consent screen via URL redirect, saves to local keystore, and renders success page.",
+        "operationId": "desktop_auth_callback",
+        "parameters": [
+          {
+            "name": "token",
+            "in": "query",
+            "description": "Delegation access token or JWT",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "refreshToken",
+            "in": "query",
+            "description": "Long-lived refresh token for silent session renewal",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "state",
+            "in": "query",
+            "description": "CSRF state token",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "workspaceId",
+            "in": "query",
+            "description": "Selected Workspace / Workspace ID",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "machineName",
+            "in": "query",
+            "description": "Machine hostname",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Authorization callback received and processed"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "System"
+        ],
+        "summary": "Handle loopback authorization callback from Admin (POST JSON body)",
+        "description": "Securely receives delegated session token in JSON body to prevent token exposure in URLs and browser history.",
+        "operationId": "desktop_auth_callback_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DesktopAuthCallbackParams"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Authorization callback received and processed successfully",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DesktopAuthCallbackResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid or expired state nonce",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DesktopAuthCallbackResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Token validation failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DesktopAuthCallbackResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/browsers": {
       "get": {
         "tags": [
           "Browsers"
         ],
-        "summary": "List all browser profiles",
-        "description": "Retrieves an array of all persisted browser profiles, including their active online/offline connection state.",
+        "summary": "List browser profiles",
+        "description": "Retrieves persisted browser profiles filtered by optional workspace, search, status, proxy, group, or OS platform.",
         "operationId": "get_browsers",
         "parameters": [
           {
@@ -59,7 +186,91 @@
           {
             "name": "search",
             "in": "query",
-            "description": "Optional search query to filter browsers by name or ID",
+            "description": "Optional search query to filter browsers by name, ID, group, or proxy",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "workspaceId",
+            "in": "query",
+            "description": "Filter by owning workspace ID (pass scope=all to list across all workspaces)",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "scope",
+            "in": "query",
+            "description": "Optional scope ('workspace' | 'all')",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "description": "Filter by runtime status ('online' | 'offline')",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "hasProxy",
+            "in": "query",
+            "description": "Filter by proxy presence ('true' | 'false')",
+            "required": false,
+            "schema": {
+              "type": [
+                "boolean",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "platform",
+            "in": "query",
+            "description": "Filter by OS platform ('windows' | 'macos' | 'linux')",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "group",
+            "in": "query",
+            "description": "Filter by group_name",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "source",
+            "in": "query",
+            "description": "Filter by origin source ('local' | 'cloud')",
             "required": false,
             "schema": {
               "type": [
@@ -71,7 +282,7 @@
         ],
         "responses": {
           "200": {
-            "description": "List of all browser profiles",
+            "description": "List of browser profiles",
             "content": {
               "application/json": {
                 "schema": {
@@ -100,7 +311,7 @@
           "Browsers"
         ],
         "summary": "Create a new browser profile",
-        "description": "Persists a new isolated browser profile with custom fingerprint settings (User-Agent, Timezone, Proxy) in SQLite.",
+        "description": "Persists a new isolated workspace-scoped browser profile with deterministic antidetect fingerprint settings in SQLite.",
         "operationId": "create_browser",
         "requestBody": {
           "content": {
@@ -117,12 +328,24 @@
             "description": "Browser profile created successfully",
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/CreateBrowserResponse"
+                }
               }
             }
           },
           "400": {
-            "description": "Invalid browser ID or missing name",
+            "description": "Invalid browser ID, empty name, or invalid proxy URI",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Browser ID already exists",
             "content": {
               "application/json": {
                 "schema": {
@@ -179,13 +402,202 @@
         }
       }
     },
+    "/api/v1/browsers/batch/delete": {
+      "post": {
+        "tags": [
+          "Browsers"
+        ],
+        "summary": "Batch delete multiple browser profiles",
+        "description": "Deletes multiple profiles with per-ID result reporting (skipping running profiles unless force=true).",
+        "operationId": "batch_delete_browsers",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BatchDeleteBrowsersRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Batch delete summary",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BatchDeleteBrowsersResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/browsers/drivers": {
+      "get": {
+        "tags": [
+          "Browsers"
+        ],
+        "summary": "List curated and installed browser drivers",
+        "operationId": "list_browser_drivers",
+        "responses": {
+          "200": {
+            "description": "Browser driver manifest and installed status",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListDriversResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/browsers/drivers/{version}": {
+      "delete": {
+        "tags": [
+          "Browsers"
+        ],
+        "summary": "Delete an installed browser driver version",
+        "operationId": "delete_browser_driver",
+        "parameters": [
+          {
+            "name": "version",
+            "in": "path",
+            "description": "Installed driver version",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Driver deleted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DriverActionResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Driver version not installed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Cannot delete selected driver or while sessions are running",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/browsers/drivers/{version}/install": {
+      "post": {
+        "tags": [
+          "Browsers"
+        ],
+        "summary": "Download and install a browser driver version",
+        "operationId": "install_browser_driver",
+        "parameters": [
+          {
+            "name": "version",
+            "in": "path",
+            "description": "Target driver version",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Download started",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DriverActionResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid version",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/browsers/drivers/{version}/use": {
+      "post": {
+        "tags": [
+          "Browsers"
+        ],
+        "summary": "Select active browser driver version",
+        "operationId": "use_browser_driver",
+        "parameters": [
+          {
+            "name": "version",
+            "in": "path",
+            "description": "Installed driver version",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Active driver updated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DriverActionResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Driver version not installed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/browsers/import-csv": {
       "post": {
         "tags": [
           "Browsers"
         ],
         "summary": "Batch import browser profiles from CSV",
-        "description": "Parses a multi-line CSV string and batch inserts new browser profiles into SQLite.",
+        "description": "Parses RFC-4180 CSV rows, validates entries, and inserts valid browser profiles scoped to workspace.",
         "operationId": "import_browsers_csv",
         "requestBody": {
           "content": {
@@ -199,7 +611,7 @@
         },
         "responses": {
           "200": {
-            "description": "CSV profiles successfully parsed and imported",
+            "description": "CSV profiles parsed and imported",
             "content": {
               "application/json": {
                 "schema": {
@@ -207,9 +619,41 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "/api/v1/browsers/proxy/probe": {
+      "post": {
+        "tags": [
+          "Browsers"
+        ],
+        "summary": "Test proxy connectivity and egress latency",
+        "description": "Runs a pre-flight HTTP/SOCKS5 proxy probe via Cloudflare trace without launching Chromium.",
+        "operationId": "probe_browser_proxy",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProbeProxyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Proxy diagnostic result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProbeProxyResponse"
+                }
+              }
+            }
           },
           "400": {
-            "description": "Malformed CSV format",
+            "description": "Invalid proxy URI",
             "content": {
               "application/json": {
                 "schema": {
@@ -249,7 +693,7 @@
           "Browsers"
         ],
         "summary": "Get browser profile details",
-        "description": "Retrieves full configuration details and live online status for a specific browser profile.",
+        "description": "Retrieves full configuration details, live session info, and disk size for a specific browser profile.",
         "operationId": "get_browser_detail",
         "parameters": [
           {
@@ -310,7 +754,7 @@
           "Browsers"
         ],
         "summary": "Update a browser profile",
-        "description": "Updates the configuration and metadata of an existing browser profile by ID.",
+        "description": "Updates configuration and metadata of an existing browser profile by ID.",
         "operationId": "update_browser",
         "parameters": [
           {
@@ -338,12 +782,14 @@
             "description": "Browser profile updated successfully",
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/UpdateBrowserResponse"
+                }
               }
             }
           },
           "400": {
-            "description": "Invalid browser ID",
+            "description": "Invalid browser ID, blank name, or invalid proxy",
             "content": {
               "application/json": {
                 "schema": {
@@ -379,7 +825,7 @@
           "Browsers"
         ],
         "summary": "Delete a browser profile",
-        "description": "Permanently removes a browser profile from SQLite storage and cleans up associated session data.",
+        "description": "Permanently removes a browser profile from SQLite storage and cleans up disk directories and archives.",
         "operationId": "delete_browser",
         "parameters": [
           {
@@ -390,6 +836,18 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "force",
+            "in": "query",
+            "description": "If true, forcefully stops running session before deleting the profile",
+            "required": false,
+            "schema": {
+              "type": [
+                "boolean",
+                "null"
+              ]
+            }
           }
         ],
         "responses": {
@@ -397,7 +855,9 @@
             "description": "Browser profile deleted successfully",
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/DeleteBrowserResponse"
+                }
               }
             }
           },
@@ -421,8 +881,142 @@
               }
             }
           },
-          "500": {
-            "description": "Database deletion error",
+          "409": {
+            "description": "Browser session is currently active",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "Browsers"
+        ],
+        "summary": "Partially update a browser profile",
+        "description": "Updates only provided fields while preserving omitted configuration.",
+        "operationId": "patch_browser",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Unique browser profile identifier",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PatchBrowserRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Browser profile patched successfully",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid browser ID, name, proxy, or startup flags",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Browser profile not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/browsers/{id}/clone": {
+      "post": {
+        "tags": [
+          "Browsers"
+        ],
+        "summary": "Duplicate or copy browser profile",
+        "description": "Clones profile metadata (with a fresh fingerprint seed by default) into the same or another workspace.",
+        "operationId": "clone_browser",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Source browser profile identifier",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CloneBrowserRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Cloned browser profile",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid browser ID or target workspace",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Source browser profile not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Target ID exists or source is running while copyStorage requested",
             "content": {
               "application/json": {
                 "schema": {
@@ -435,12 +1029,73 @@
       }
     },
     "/api/v1/browsers/{id}/extensions": {
+      "put": {
+        "tags": [
+          "Browsers"
+        ],
+        "summary": "Set configured extensions for a browser profile",
+        "description": "Replaces the profile's configured extension list.",
+        "operationId": "update_browser_extensions",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Unique browser profile identifier",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateExtensionsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Updated browser profile",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid browser ID",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Browser profile not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
       "post": {
         "tags": [
           "Browsers"
         ],
         "summary": "Sideload unpacked extension into browser profile",
-        "description": "Copies and configures an external unpacked extension into the specified browser profile's data directory.",
+        "description": "Validates manifest.json and registers an unpacked extension path on the specified browser profile.",
         "operationId": "sideload_browser_extension",
         "parameters": [
           {
@@ -497,13 +1152,86 @@
         }
       }
     },
+    "/api/v1/browsers/{id}/move": {
+      "post": {
+        "tags": [
+          "Browsers"
+        ],
+        "summary": "Move browser profile across workspaces",
+        "description": "Reassigns an offline browser profile to another workspace.",
+        "operationId": "move_browser_workspace",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Unique browser profile identifier",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MoveBrowserRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Browser moved to target workspace",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid browser ID or target workspaceId",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Browser profile not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Cannot move a running browser profile",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/browsers/{id}/session": {
       "post": {
         "tags": [
           "Browsers"
         ],
         "summary": "Launch isolated browser profile instance",
-        "description": "Spawns a new Chromium browser process attached to the specific profile directory with anti-detect flags and extensions loaded.",
+        "description": "Spawns a Chromium process with deterministic antidetect fingerprint args, proxy shield, and extensions.",
         "operationId": "start_browser",
         "parameters": [
           {
@@ -618,8 +1346,8 @@
         "tags": [
           "Browsers"
         ],
-        "summary": "Set a browser profile as system-wide default",
-        "description": "Updates the core daemon settings to mark this profile as default for all automationted workflow jobs.",
+        "summary": "Set default browser profile for its workspace",
+        "description": "Updates per-workspace default browser profile in daemon settings.",
         "operationId": "set_default_browser",
         "parameters": [
           {
@@ -655,6 +1383,69 @@
           },
           "404": {
             "description": "Browser profile not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/browsers/{id}/unbind": {
+      "post": {
+        "tags": [
+          "Browsers"
+        ],
+        "summary": "Unbind Cloud lease / device lock for a browser profile",
+        "description": "Releases remote Cloud device lease if enrolled and resets local lease metadata cleanly.",
+        "operationId": "unbind_browser",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Unique browser profile identifier",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Profile lease unbound",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnbindBrowserResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid browser ID",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Browser profile not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Cannot unbind an actively running browser session",
             "content": {
               "application/json": {
                 "schema": {
@@ -706,84 +1497,79 @@
         }
       }
     },
-    "/api/v1/history": {
+    "/api/v1/secrets": {
       "get": {
         "tags": [
-          "History"
+          "Secrets"
         ],
-        "summary": "Get paginated job execution history",
-        "description": "Queries previous workflow execution runs and audit logs persisted in the SQLite database.",
-        "operationId": "get_job_history",
-        "parameters": [
-          {
-            "name": "limit",
-            "in": "query",
-            "description": "Maximum number of history entries to return (default 50)",
-            "required": false,
-            "schema": {
-              "type": [
-                "integer",
-                "null"
-              ],
-              "minimum": 0
-            },
-            "example": 50
-          },
-          {
-            "name": "offset",
-            "in": "query",
-            "description": "Number of items to skip for pagination (default 0)",
-            "required": false,
-            "schema": {
-              "type": [
-                "integer",
-                "null"
-              ],
-              "minimum": 0
-            },
-            "example": 0
-          },
-          {
-            "name": "search",
-            "in": "query",
-            "description": "Optional search query to filter history by workflow name or job ID",
-            "required": false,
-            "schema": {
-              "type": [
-                "string",
-                "null"
-              ]
-            }
-          },
-          {
-            "name": "status",
-            "in": "query",
-            "description": "Optional status filter (e.g. \"completed\", \"failed\", \"running\")",
-            "required": false,
-            "schema": {
-              "type": [
-                "string",
-                "null"
-              ]
-            }
-          }
-        ],
+        "summary": "Secret Store status",
+        "description": "Returns the local Secret Store status (store path, device X25519 public key, cloud enrollment, counts). Never returns secret material.",
+        "operationId": "get_secret_store_status",
         "responses": {
           "200": {
-            "description": "List of past job execution summaries",
+            "description": "Secret Store status",
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "array",
-                  "items": {
-                    "$ref": "#/components/schemas/JobHistoryItem"
-                  }
+                  "$ref": "#/components/schemas/SecretStoreStatus"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
                 }
               }
             }
           },
           "500": {
-            "description": "Database or thread pool failure",
+            "description": "Store error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/secrets/credentials": {
+      "get": {
+        "tags": [
+          "Secrets"
+        ],
+        "summary": "List credentials",
+        "description": "Lists credential names of the workspace (local + cloud). Values are never returned (schema `secrets.credentials`).",
+        "operationId": "list_credentials",
+        "responses": {
+          "200": {
+            "description": "Credential names",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CredentialList"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Store error",
             "content": {
               "application/json": {
                 "schema": {
@@ -794,611 +1580,172 @@
           }
         }
       },
+      "post": {
+        "tags": [
+          "Secrets"
+        ],
+        "summary": "Create or update a credential",
+        "description": "Stores a credential locally, encrypted at rest (AES-256-GCM). Table `secrets.credentials`.",
+        "operationId": "set_credential",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetSecretRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Stored",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SecretOpResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Store error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/secrets/credentials/pull": {
+      "post": {
+        "tags": [
+          "Secrets"
+        ],
+        "summary": "Pull credentials from Cloud",
+        "description": "Receives the workspace DEK (sealed) and decrypts the workspace credentials locally. Table `secrets.credentials`.",
+        "operationId": "pull_credentials",
+        "responses": {
+          "200": {
+            "description": "Pulled",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SecretOpResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Store error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/secrets/credentials/push": {
+      "post": {
+        "tags": [
+          "Secrets"
+        ],
+        "summary": "Push credentials to Cloud",
+        "description": "Registers the device X25519 key and uploads client-side-encrypted credentials. Table `secrets.credentials`.",
+        "operationId": "push_credentials",
+        "responses": {
+          "200": {
+            "description": "Pushed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SecretOpResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Store error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/secrets/credentials/{name}": {
       "delete": {
         "tags": [
-          "History"
+          "Secrets"
         ],
-        "summary": "Clear entire job execution history",
-        "description": "Permanently truncates the job execution history and purge all logs from the database.",
-        "operationId": "clear_all_job_history",
+        "summary": "Delete a credential",
+        "description": "Removes a credential from the local store. Table `secrets.credentials`.",
+        "operationId": "delete_credential",
         "responses": {
           "200": {
-            "description": "All job history cleared successfully",
+            "description": "Removed",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HistoryActionResponse"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Database purge failure",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiErrorResponse"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/history/{job_id}": {
-      "delete": {
-        "tags": [
-          "History"
-        ],
-        "summary": "Delete a single job history item",
-        "description": "Removes a specific job run and its associated logs from the SQLite history store.",
-        "operationId": "delete_job_history_item",
-        "parameters": [
-          {
-            "name": "job_id",
-            "in": "path",
-            "description": "Unique job identifier to delete",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Job history entry deleted successfully",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HistoryActionResponse"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Job not found",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiErrorResponse"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Database deletion failure",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiErrorResponse"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/history/{job_id}/logs": {
-      "get": {
-        "tags": [
-          "History"
-        ],
-        "summary": "Get execution details and logs for a job",
-        "description": "Retrieves full execution audit trail, timing breakdown, and detailed step logs for a specific job.",
-        "operationId": "get_job_execution_logs",
-        "parameters": [
-          {
-            "name": "job_id",
-            "in": "path",
-            "description": "Unique job identifier",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Detailed job execution record and logs",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/JobDetails"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Job not found",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiErrorResponse"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Database query failure",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiErrorResponse"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/internal/daemon/events": {
-      "get": {
-        "tags": [
-          "Jobs"
-        ],
-        "summary": "Subscribe to daemon event stream (SSE)",
-        "description": "Establishes a long-lived Server-Sent Events (SSE) connection used by browser workers to receive workflow job dispatches and cancellation commands.",
-        "operationId": "worker_sse",
-        "parameters": [
-          {
-            "name": "browserId",
-            "in": "query",
-            "description": "Target browser instance identifier (defaults to 'daemon_worker')",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "SSE Stream for Worker jobs",
-            "content": {
-              "text/event-stream": {}
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/jobs": {
-      "get": {
-        "tags": [
-          "Jobs"
-        ],
-        "summary": "List all active running jobs",
-        "description": "Returns an array of identifiers for all workflow execution jobs currently running in the daemon.",
-        "operationId": "get_active_jobs",
-        "parameters": [
-          {
-            "name": "limit",
-            "in": "query",
-            "description": "Maximum number of active jobs to return",
-            "required": false,
-            "schema": {
-              "type": [
-                "integer",
-                "null"
-              ],
-              "minimum": 0
-            },
-            "example": 50
-          },
-          {
-            "name": "offset",
-            "in": "query",
-            "description": "Number of items to skip for pagination (default 0)",
-            "required": false,
-            "schema": {
-              "type": [
-                "integer",
-                "null"
-              ],
-              "minimum": 0
-            },
-            "example": 0
-          },
-          {
-            "name": "search",
-            "in": "query",
-            "description": "Optional search query to filter active jobs by job ID",
-            "required": false,
-            "schema": {
-              "type": [
-                "string",
-                "null"
-              ]
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "List of active running jobs",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "array",
-                  "items": {
-                    "$ref": "#/components/schemas/ActiveJobResponse"
-                  }
-                }
-              }
-            }
-          }
-        }
-      },
-      "post": {
-        "tags": [
-          "Jobs"
-        ],
-        "summary": "Submit a workflow execution job",
-        "description": "Submits a new automation workflow job to be executed by a browser daemon instance. Supports workflowId, inline workflowData, or filesystem workflowPath. Automationtically ensures the required browser instance is launched and connected.",
-        "operationId": "submit_job",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/SubmitJobPayload"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "Job submitted and accepted for execution",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SubmitJobResponse"
+                  "$ref": "#/components/schemas/SecretOpResult"
                 }
               }
             }
           },
           "400": {
-            "description": "Invalid request payload or unreadable workflow file",
+            "description": "Invalid request",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiErrorResponse"
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "Maximum concurrent jobs reached",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SubmitJobResponse"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "Browser daemon unavailable or connection timeout",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SubmitJobResponse"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/jobs/{job_id}": {
-      "delete": {
-        "tags": [
-          "Jobs"
-        ],
-        "summary": "Terminate a running job",
-        "description": "Cancels execution token for a job, releases the associated browser process, records terminated status, and clears state.",
-        "operationId": "kill_job",
-        "parameters": [
-          {
-            "name": "job_id",
-            "in": "path",
-            "description": "Unique job identifier",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Job terminated successfully"
-          },
-          "404": {
-            "description": "Job not found or not active",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiErrorResponse"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/jobs/{job_id}/logs": {
-      "post": {
-        "tags": [
-          "Jobs"
-        ],
-        "summary": "Append execution log entry for a job",
-        "description": "Receives runtime log entries and block execution telemetry from the browser daemon, persisting them to the database and broadcasting via SSE.",
-        "operationId": "append_job_log",
-        "parameters": [
-          {
-            "name": "job_id",
-            "in": "path",
-            "description": "Unique job identifier",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/JobLogPayload"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "Log entry received and persisted successfully"
-          },
-          "400": {
-            "description": "Invalid payload or job not found",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiErrorResponse"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/jobs/{job_id}/pause": {
-      "post": {
-        "tags": [
-          "Jobs"
-        ],
-        "summary": "Pause a running job",
-        "description": "Dispatches a pause-workflow signal to the daemon, updates job status to 'paused', and broadcasts event via SSE.",
-        "operationId": "pause_job",
-        "parameters": [
-          {
-            "name": "job_id",
-            "in": "path",
-            "description": "Unique job identifier",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Job paused successfully",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/JobControlResponse"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Job not found or not active",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiErrorResponse"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/jobs/{job_id}/resume": {
-      "post": {
-        "tags": [
-          "Jobs"
-        ],
-        "summary": "Resume a paused job",
-        "description": "Dispatches a resume-workflow signal to the daemon, updates job status to 'running', and broadcasts event via SSE.",
-        "operationId": "resume_job",
-        "parameters": [
-          {
-            "name": "job_id",
-            "in": "path",
-            "description": "Unique job identifier",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Job resumed successfully",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/JobControlResponse"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Job not found or not active",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiErrorResponse"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/jobs/{job_id}/status": {
-      "get": {
-        "tags": [
-          "Jobs"
-        ],
-        "summary": "Get current status of a job",
-        "description": "Queries the runtime lifecycle status of a specific job by its unique identifier.",
-        "operationId": "get_job_status",
-        "parameters": [
-          {
-            "name": "job_id",
-            "in": "path",
-            "description": "Unique job identifier",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Current job execution status",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/JobStatusResponse"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Job not found",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiErrorResponse"
-                }
-              }
-            }
-          }
-        }
-      },
-      "patch": {
-        "tags": [
-          "Jobs"
-        ],
-        "summary": "Mark a job as completed",
-        "description": "Signals the completion of a workflow execution job, records the final status in SQLite, releases active tokens, and notifies subscribers.",
-        "operationId": "finish_job",
-        "parameters": [
-          {
-            "name": "job_id",
-            "in": "path",
-            "description": "Unique job identifier",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Job marked as completed successfully"
-          },
-          "404": {
-            "description": "Job not found or already finished",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiErrorResponse"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/lint": {
-      "post": {
-        "tags": [
-          "Lint"
-        ],
-        "summary": "Validate and lint Automation assets (Gateway Stub)",
-        "description": "Gateway passthrough stub. In the architecture, workflow graph validation is performed client-side by Web Studio and runtime blocks are executed by the browser daemon.",
-        "operationId": "lint_workflow",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/LintRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "Lint diagnostic results",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/LintResponse"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/storage/backup/export": {
-      "get": {
-        "tags": [
-          "Storage"
-        ],
-        "summary": "Export full Automation backup JSON",
-        "description": "Exports all workflows, storage variables, and storage tables from SQLite into a standardized Automation backup JSON format.",
-        "operationId": "export_storage_backup",
-        "parameters": [
-          {
-            "name": "password",
-            "in": "query",
-            "description": "Optional password to encrypt workflows using AES-256-CBC + HMAC",
-            "required": false,
-            "schema": {
-              "type": [
-                "string",
-                "null"
-              ]
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Full backup exported successfully",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ExportBackupResponse"
                 }
               }
             }
           },
           "500": {
-            "description": "Database read error",
+            "description": "Store error",
             "content": {
               "application/json": {
                 "schema": {
@@ -1410,37 +1757,27 @@
         }
       }
     },
-    "/api/v1/storage/backup/restore": {
+    "/api/v1/secrets/workspace-keys/rotate": {
       "post": {
         "tags": [
-          "Storage"
+          "Secrets"
         ],
-        "summary": "Restore full Automation backup into SQLite",
-        "description": "Restores workflows, storage variables, and storage tables from an Automation backup JSON. Supports protected backups encrypted with AES-256-CBC and HMAC-SHA256.",
-        "operationId": "restore_storage_backup",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/RestoreBackupRequest"
-              }
-            }
-          },
-          "required": true
-        },
+        "summary": "Rotate the workspace DEK",
+        "description": "Rotates the workspace DEK, re-encrypts every credential and re-seals the DEK for all registered devices. Table `secrets.workspace_keys`.",
+        "operationId": "rotate_workspace_dek",
         "responses": {
           "200": {
-            "description": "Backup restored successfully",
+            "description": "Rotated",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/RestoreBackupResponse"
+                  "$ref": "#/components/schemas/SecretOpResult"
                 }
               }
             }
           },
           "400": {
-            "description": "Invalid backup format or decryption error",
+            "description": "Invalid request",
             "content": {
               "application/json": {
                 "schema": {
@@ -1450,7 +1787,7 @@
             }
           },
           "500": {
-            "description": "Database write error",
+            "description": "Store error",
             "content": {
               "application/json": {
                 "schema": {
@@ -1462,126 +1799,20 @@
         }
       }
     },
-    "/api/v1/storage/credentials": {
+    "/api/v1/system/ci-logs": {
       "get": {
         "tags": [
-          "Storage"
+          "System"
         ],
-        "summary": "List all stored credentials",
-        "description": "Retrieves all saved authentication credentials from storage.",
-        "operationId": "get_storage_credentials",
-        "parameters": [
-          {
-            "name": "limit",
-            "in": "query",
-            "description": "Maximum number of credentials to return",
-            "required": false,
-            "schema": {
-              "type": [
-                "integer",
-                "null"
-              ],
-              "minimum": 0
-            },
-            "example": 50
-          },
-          {
-            "name": "offset",
-            "in": "query",
-            "description": "Number of items to skip for pagination (default 0)",
-            "required": false,
-            "schema": {
-              "type": [
-                "integer",
-                "null"
-              ],
-              "minimum": 0
-            },
-            "example": 0
-          },
-          {
-            "name": "search",
-            "in": "query",
-            "description": "Optional search query to filter credentials by name, key or ID",
-            "required": false,
-            "schema": {
-              "type": [
-                "string",
-                "null"
-              ]
-            }
-          }
-        ],
+        "summary": "Read local CI logs and cache metadata",
+        "operationId": "get_ci_logs",
         "responses": {
           "200": {
-            "description": "List of credentials",
+            "description": "Whitelisted ci-*.log files and .ci-cache.json",
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "array",
-                  "items": {
-                    "$ref": "#/components/schemas/StorageCredential"
-                  }
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Database read error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiErrorResponse"
-                }
-              }
-            }
-          }
-        }
-      },
-      "post": {
-        "tags": [
-          "Storage"
-        ],
-        "summary": "Add or update a stored credential",
-        "description": "Persists a new credential or updates an existing credential in storage.",
-        "operationId": "add_storage_credential",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/StorageCredential"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "Credential saved successfully",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/StorageCredential"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Invalid credential payload",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiErrorResponse"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Database write error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiErrorResponse"
+                  "$ref": "#/components/schemas/CiLogsResponse"
                 }
               }
             }
@@ -1589,1000 +1820,146 @@
         }
       }
     },
-    "/api/v1/storage/credentials/{id}": {
-      "delete": {
-        "tags": [
-          "Storage"
-        ],
-        "summary": "Delete a stored credential",
-        "description": "Permanently removes a credential from storage by ID or key.",
-        "operationId": "delete_storage_credential",
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "description": "Credential ID or unique key",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Credential deleted successfully"
-          },
-          "404": {
-            "description": "Credential not found",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiErrorResponse"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Database deletion error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiErrorResponse"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/storage/tables": {
-      "get": {
-        "tags": [
-          "Storage"
-        ],
-        "summary": "List all storage tables",
-        "description": "Retrieves schemas for all user data tables stored in SQLite.",
-        "operationId": "get_storage_tables",
-        "parameters": [
-          {
-            "name": "limit",
-            "in": "query",
-            "description": "Maximum number of tables to return",
-            "required": false,
-            "schema": {
-              "type": [
-                "integer",
-                "null"
-              ],
-              "minimum": 0
-            },
-            "example": 50
-          },
-          {
-            "name": "offset",
-            "in": "query",
-            "description": "Number of items to skip for pagination (default 0)",
-            "required": false,
-            "schema": {
-              "type": [
-                "integer",
-                "null"
-              ],
-              "minimum": 0
-            },
-            "example": 0
-          },
-          {
-            "name": "search",
-            "in": "query",
-            "description": "Optional search query to filter tables by name or ID",
-            "required": false,
-            "schema": {
-              "type": [
-                "string",
-                "null"
-              ]
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "List of data tables",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "array",
-                  "items": {
-                    "$ref": "#/components/schemas/StorageTable"
-                  }
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Database read error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiErrorResponse"
-                }
-              }
-            }
-          }
-        }
-      },
-      "post": {
-        "tags": [
-          "Storage"
-        ],
-        "summary": "Create or update a storage table schema",
-        "description": "Defines a new data table schema or modifies column definitions for an existing table.",
-        "operationId": "add_storage_table",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/StorageTable"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "Table schema created or updated",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/StorageTable"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Invalid table schema",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiErrorResponse"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Database write error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiErrorResponse"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/storage/tables/{id}": {
-      "delete": {
-        "tags": [
-          "Storage"
-        ],
-        "summary": "Delete a storage table",
-        "description": "Drops the specified data table and purges all of its associated rows from SQLite.",
-        "operationId": "delete_storage_table",
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "description": "Unique table identifier",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Table and rows deleted successfully"
-          },
-          "404": {
-            "description": "Table not found",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiErrorResponse"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Database deletion error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiErrorResponse"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/storage/tables/{id}/rows": {
-      "get": {
-        "tags": [
-          "Storage"
-        ],
-        "summary": "Get rows from a storage table",
-        "description": "Queries paginated row documents belonging to the specified data table.",
-        "operationId": "get_storage_table_rows",
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "description": "Unique table identifier",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "limit",
-            "in": "query",
-            "description": "Maximum number of rows to return (default 50)",
-            "required": false,
-            "schema": {
-              "type": [
-                "integer",
-                "null"
-              ],
-              "minimum": 0
-            },
-            "example": 50
-          },
-          {
-            "name": "offset",
-            "in": "query",
-            "description": "Number of items to skip for pagination (default 0)",
-            "required": false,
-            "schema": {
-              "type": [
-                "integer",
-                "null"
-              ],
-              "minimum": 0
-            },
-            "example": 0
-          },
-          {
-            "name": "search",
-            "in": "query",
-            "description": "Optional search query to filter rows by data content",
-            "required": false,
-            "schema": {
-              "type": [
-                "string",
-                "null"
-              ]
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Array of table row objects",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "array",
-                  "items": {
-                    "$ref": "#/components/schemas/TableRow"
-                  }
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Table not found",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiErrorResponse"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Database query error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiErrorResponse"
-                }
-              }
-            }
-          }
-        }
-      },
-      "post": {
-        "tags": [
-          "Storage"
-        ],
-        "summary": "Insert a row into a storage table",
-        "description": "Appends a new document row into the specified data table.",
-        "operationId": "add_storage_table_row",
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "description": "Unique table identifier",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/AddTableRowPayload"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "Row inserted successfully",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/AddTableRowResponse"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Malformed row data",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiErrorResponse"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Table not found",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiErrorResponse"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Database insertion error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiErrorResponse"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/storage/variables": {
-      "get": {
-        "tags": [
-          "Storage"
-        ],
-        "summary": "List all storage variables",
-        "description": "Retrieves all global and local variables persisted in Automation SQLite storage.",
-        "operationId": "get_storage_variables",
-        "parameters": [
-          {
-            "name": "limit",
-            "in": "query",
-            "description": "Maximum number of variables to return",
-            "required": false,
-            "schema": {
-              "type": [
-                "integer",
-                "null"
-              ],
-              "minimum": 0
-            },
-            "example": 50
-          },
-          {
-            "name": "offset",
-            "in": "query",
-            "description": "Number of items to skip for pagination (default 0)",
-            "required": false,
-            "schema": {
-              "type": [
-                "integer",
-                "null"
-              ],
-              "minimum": 0
-            },
-            "example": 0
-          },
-          {
-            "name": "search",
-            "in": "query",
-            "description": "Optional search query to filter variables by name, key or ID",
-            "required": false,
-            "schema": {
-              "type": [
-                "string",
-                "null"
-              ]
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "List of variables",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "array",
-                  "items": {
-                    "$ref": "#/components/schemas/StorageVariable"
-                  }
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Database read error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiErrorResponse"
-                }
-              }
-            }
-          }
-        }
-      },
-      "post": {
-        "tags": [
-          "Storage"
-        ],
-        "summary": "Add or update a storage variable",
-        "description": "Creates a new variable or updates an existing variable by ID/key in storage.",
-        "operationId": "add_storage_variable",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/StorageVariable"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "Variable saved successfully",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/StorageVariable"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Invalid variable payload",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiErrorResponse"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Database write error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiErrorResponse"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/storage/variables/{id}": {
-      "delete": {
-        "tags": [
-          "Storage"
-        ],
-        "summary": "Delete a storage variable",
-        "description": "Permanently removes a variable from storage by ID or key.",
-        "operationId": "delete_storage_variable",
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "description": "Variable ID or unique key",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Variable deleted successfully"
-          },
-          "404": {
-            "description": "Variable not found",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiErrorResponse"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Database deletion error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiErrorResponse"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/storage/workflow": {
-      "get": {
-        "tags": [
-          "Storage"
-        ],
-        "summary": "Read workflow JSON file from filesystem",
-        "operationId": "get_workflow_file",
-        "parameters": [
-          {
-            "name": "path",
-            "in": "query",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Workflow JSON file read successfully"
-          },
-          "404": {
-            "description": "Workflow file not found on disk"
-          }
-        }
-      },
-      "put": {
-        "tags": [
-          "Storage"
-        ],
-        "summary": "Save or update workflow JSON file on filesystem",
-        "operationId": "save_workflow_file",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/SaveWorkflowFilePayload"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "Workflow JSON file saved successfully",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SaveWorkflowFileResponse"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/storage/workflows": {
-      "get": {
-        "tags": [
-          "Storage"
-        ],
-        "summary": "List all workflows from storage database",
-        "description": "Retrieves all workflow items persisted in the central SQLite database.",
-        "operationId": "get_storage_workflows",
-        "parameters": [
-          {
-            "name": "limit",
-            "in": "query",
-            "description": "Maximum number of workflows to return",
-            "required": false,
-            "schema": {
-              "type": [
-                "integer",
-                "null"
-              ],
-              "minimum": 0
-            },
-            "example": 50
-          },
-          {
-            "name": "offset",
-            "in": "query",
-            "description": "Number of items to skip for pagination (default 0)",
-            "required": false,
-            "schema": {
-              "type": [
-                "integer",
-                "null"
-              ],
-              "minimum": 0
-            },
-            "example": 0
-          },
-          {
-            "name": "search",
-            "in": "query",
-            "description": "Optional search query to filter workflows by name, ID or description",
-            "required": false,
-            "schema": {
-              "type": [
-                "string",
-                "null"
-              ]
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "List of workflows",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "array",
-                  "items": {
-                    "$ref": "#/components/schemas/WorkflowStorageItem"
-                  }
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Database read error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiErrorResponse"
-                }
-              }
-            }
-          }
-        }
-      },
-      "post": {
-        "tags": [
-          "Storage"
-        ],
-        "summary": "Create or persist a workflow in database",
-        "description": "Creates a new workflow record or updates an existing record in the SQLite database.",
-        "operationId": "create_storage_workflow",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/CreateWorkflowStorageRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "Workflow created successfully",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/WorkflowStorageItem"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Invalid workflow payload",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiErrorResponse"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Database write error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiErrorResponse"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/storage/workflows/import": {
-      "post": {
-        "tags": [
-          "Storage"
-        ],
-        "summary": "Import a workflow JSON into storage database",
-        "description": "Parses and imports a workflow JSON object (from file or client) into SQLite database.",
-        "operationId": "import_storage_workflow",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/ImportWorkflowStorageRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "Workflow imported successfully",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/WorkflowStorageItem"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Invalid workflow JSON",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiErrorResponse"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Database write error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiErrorResponse"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/storage/workflows/{id}": {
-      "get": {
-        "tags": [
-          "Storage"
-        ],
-        "summary": "Get a workflow by ID from storage database",
-        "description": "Retrieves the full AST and metadata of a workflow by its unique ID from SQLite database.",
-        "operationId": "get_storage_workflow",
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "description": "Unique workflow identifier",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Workflow details",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/WorkflowStorageItem"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Workflow not found",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiErrorResponse"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Database read error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiErrorResponse"
-                }
-              }
-            }
-          }
-        }
-      },
-      "put": {
-        "tags": [
-          "Storage"
-        ],
-        "summary": "Update a workflow in storage database",
-        "description": "Modifies the metadata or graph AST of an existing workflow in SQLite database.",
-        "operationId": "update_storage_workflow",
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "description": "Unique workflow identifier",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/UpdateWorkflowStorageRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "Workflow updated successfully",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/WorkflowStorageItem"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Invalid update payload",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiErrorResponse"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Workflow not found",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiErrorResponse"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Database write error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiErrorResponse"
-                }
-              }
-            }
-          }
-        }
-      },
-      "delete": {
-        "tags": [
-          "Storage"
-        ],
-        "summary": "Delete a workflow from storage database",
-        "description": "Removes a workflow record from the central SQLite database by ID.",
-        "operationId": "delete_storage_workflow",
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "description": "Unique workflow identifier",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Workflow deleted successfully",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/DeleteWorkflowResponse"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Workflow not found",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiErrorResponse"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Database deletion error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiErrorResponse"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/system/browser-binaries": {
+    "/api/v1/system/ci-run": {
       "post": {
         "tags": [
           "System"
         ],
-        "summary": "Download and install Chromium binary",
-        "description": "Downloads and extracts the latest compatible Chromium build into the local cache via `@puppeteer/browsers`.",
-        "operationId": "install_browser_binary",
+        "summary": "Trigger local CI suite run via scripts/local-ci.mjs",
+        "operationId": "post_ci_run",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CiRunRequest"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
-          "200": {
-            "description": "Chromium binary downloaded and installed successfully",
+          "202": {
+            "description": "Local CI suite started",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/SystemResponse"
+                  "$ref": "#/components/schemas/CiRunResponse"
                 }
               }
             }
           },
-          "500": {
-            "description": "Failed to download browser binary",
+          "400": {
+            "description": "Unsupported suite",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Repo runner script unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Another CI suite is already running",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/system/cloud/auth/start": {
+      "post": {
+        "tags": [
+          "System"
+        ],
+        "summary": "Initiate Desktop SSO authorization flow via Admin",
+        "description": "Generates authorization URL for Admin portal with local loopback configuration.",
+        "operationId": "start_desktop_auth",
+        "responses": {
+          "200": {
+            "description": "Desktop auth URL generated successfully",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DesktopAuthStartResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/system/cloud/login": {
+      "post": {
+        "tags": [
+          "System"
+        ],
+        "summary": "Enroll and authenticate this runner with Cloud",
+        "description": "Authenticates this desktop runner with Cloud using an enrollment token or JWT and stores credentials locally.",
+        "operationId": "cloud_login",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CloudLoginRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successfully enrolled desktop",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CloudLoginResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Enrollment failed or invalid parameters",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CloudLoginResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/system/cloud/logout": {
+      "post": {
+        "tags": [
+          "System"
+        ],
+        "summary": "Disconnect and unenroll this runner from Cloud",
+        "description": "Removes locally stored device credentials, disconnecting this desktop from Cloud.",
+        "operationId": "cloud_logout",
+        "responses": {
+          "200": {
+            "description": "Successfully logged out",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CloudLogoutResponse"
                 }
               }
             }
@@ -2627,6 +2004,47 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/CloudSyncResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/system/db/reset": {
+      "post": {
+        "tags": [
+          "System"
+        ],
+        "summary": "Reset local SQLite tables and re-seed acceptance fixtures",
+        "operationId": "reset_and_seed_db",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResetDbRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Database reset and seeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResetDbResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid workspaceId",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
                 }
               }
             }
@@ -2810,21 +2228,31 @@
         }
       }
     },
-    "/api/v1/system/studio/session": {
-      "post": {
+    "/api/v1/system/workspaces": {
+      "get": {
         "tags": [
           "System"
         ],
-        "summary": "Open Web Studio in default system browser",
-        "description": "Spawns the default OS web browser and navigates to the locally served Automation Web Studio canvas editor.",
-        "operationId": "open_web_studio",
+        "summary": "List all accessible workspaces and active workspace",
+        "description": "Queries cached and cloud-synced workspaces for the authenticated operator without exposing cloud keys to frontend.",
+        "operationId": "get_system_workspaces",
         "responses": {
           "200": {
-            "description": "Web Studio opened successfully in system browser",
+            "description": "List of accessible workspaces",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/SystemResponse"
+                  "$ref": "#/components/schemas/WorkspaceListResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Desktop not enrolled or unauthenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
                 }
               }
             }
@@ -2832,17 +2260,337 @@
         }
       }
     },
-    "/api/v1/ws": {
+    "/api/v1/system/workspaces/switch": {
+      "post": {
+        "tags": [
+          "System"
+        ],
+        "summary": "Switch active workspace",
+        "description": "Re-enrolls this runner device under the target workspace, updates local credentials, and emits a workspace_switched event to SSE.",
+        "operationId": "switch_system_workspace",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SwitchWorkspaceRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successfully switched active workspace",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SwitchWorkspaceResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid workspace ID or slug",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Failed to switch workspace",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tasks": {
       "get": {
         "tags": [
-          "Events"
+          "Tasks"
         ],
-        "summary": "Establish WebSocket connection for real-time control",
-        "description": "Low-latency bidirectional WebSocket connection consuming types from @automation/types/ws for PAUSE_JOB, RESUME_JOB, KILL_JOB, and live breakpoints.",
-        "operationId": "ws_handler",
+        "summary": "List tasks linked with browser profiles",
+        "operationId": "list_tasks",
+        "parameters": [
+          {
+            "name": "workspaceId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "browserId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "search",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        ],
         "responses": {
-          "101": {
-            "description": "WebSocket Upgrade for 2-way real-time communication"
+          "200": {
+            "description": "List of SQLite tasks joined with browser names",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/TaskRecord"
+                  }
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Database query failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Tasks"
+        ],
+        "summary": "Create a task optionally linked to a browser profile",
+        "operationId": "create_task",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateTaskRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Task created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskRecord"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid task input",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Linked browser profile not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tasks/batch/delete": {
+      "post": {
+        "tags": [
+          "Tasks"
+        ],
+        "summary": "Delete multiple tasks in a single transaction",
+        "operationId": "batch_delete_tasks",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BatchDeleteTasksRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Deleted task count",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskMutationCountResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tasks/bulk": {
+      "post": {
+        "tags": [
+          "Tasks"
+        ],
+        "summary": "Bulk update tasks (including assigning a browser profile)",
+        "operationId": "bulk_update_tasks",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BulkUpdateTasksRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Updated task count",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskMutationCountResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Linked browser profile not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tasks/{id}": {
+      "delete": {
+        "tags": [
+          "Tasks"
+        ],
+        "summary": "Delete a single task",
+        "operationId": "delete_task",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Task identifier",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Deleted task count",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskMutationCountResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "Tasks"
+        ],
+        "summary": "Partially update a task or its linked browser profile",
+        "operationId": "patch_task",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Task identifier",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PatchTaskRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Task updated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskRecord"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Task or linked browser profile not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
           }
         }
       }
@@ -2850,57 +2598,6 @@
   },
   "components": {
     "schemas": {
-      "ActiveJobResponse": {
-        "type": "object",
-        "description": "Active running job descriptor",
-        "required": [
-          "jobId"
-        ],
-        "properties": {
-          "jobId": {
-            "type": "string",
-            "description": "Unique job identifier"
-          }
-        },
-        "example": {
-          "jobId": "job_123abc"
-        }
-      },
-      "AddTableRowPayload": {
-        "allOf": [
-          {
-            "type": "object",
-            "description": "Dynamic column values for the row"
-          }
-        ],
-        "description": "Key-value payload for inserting a new table row",
-        "example": {
-          "age": 30,
-          "name": "John Doe"
-        }
-      },
-      "AddTableRowResponse": {
-        "type": "object",
-        "description": "Response returned after appending a row to a storage table",
-        "required": [
-          "id",
-          "tableId"
-        ],
-        "properties": {
-          "id": {
-            "type": "string",
-            "description": "Newly assigned row identifier"
-          },
-          "tableId": {
-            "type": "string",
-            "description": "Parent table identifier"
-          }
-        },
-        "example": {
-          "id": "row_123",
-          "table_id": "tbl_456"
-        }
-      },
       "ApiErrorResponse": {
         "type": "object",
         "required": [
@@ -2970,12 +2667,95 @@
           }
         }
       },
+      "BatchDeleteBrowsersRequest": {
+        "type": "object",
+        "required": [
+          "ids"
+        ],
+        "properties": {
+          "force": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "BatchDeleteBrowsersResponse": {
+        "type": "object",
+        "required": [
+          "deleted",
+          "skipped",
+          "errors"
+        ],
+        "properties": {
+          "deleted": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "errors": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BatchDeleteFailure"
+            }
+          },
+          "skipped": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BatchDeleteFailure"
+            }
+          }
+        }
+      },
+      "BatchDeleteFailure": {
+        "type": "object",
+        "required": [
+          "id",
+          "reason"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          }
+        }
+      },
+      "BatchDeleteTasksRequest": {
+        "type": "object",
+        "required": [
+          "ids"
+        ],
+        "properties": {
+          "ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
       "BrowserResponse": {
         "type": "object",
         "description": "Browser profile descriptor",
         "required": [
           "id",
+          "workspaceId",
+          "source",
           "name",
+          "tags",
+          "extensions",
+          "fingerprintConfig",
+          "startupFlags",
           "isDefault",
           "createdAt",
           "updatedAt",
@@ -2986,13 +2766,49 @@
             "type": "string",
             "description": "Creation timestamp (ISO 8601)"
           },
+          "debuggingPort": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Live CDP port while running",
+            "minimum": 0
+          },
+          "diskSizeBytes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Profile disk footprint in bytes (populated on detail inspect)",
+            "minimum": 0
+          },
+          "extensions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Active extension identifiers configured for this profile"
+          },
+          "fingerprintConfig": {
+            "$ref": "#/components/schemas/FingerprintConfig",
+            "description": "Deterministic antidetect fingerprint configuration"
+          },
+          "groupName": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Logical group/folder name"
+          },
           "id": {
             "type": "string",
             "description": "Unique browser profile identifier"
           },
           "isDefault": {
             "type": "boolean",
-            "description": "Whether this profile is currently configured as the system default"
+            "description": "Whether this profile is currently configured as the workspace default"
           },
           "isOnline": {
             "type": "boolean",
@@ -3002,12 +2818,39 @@
             "type": "string",
             "description": "User-friendly profile label"
           },
+          "pid": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Live OS PID while running",
+            "minimum": 0
+          },
           "proxy": {
             "type": [
               "string",
               "null"
             ],
-            "description": "Proxy server string (e.g. socks5://127.0.0.1:1080 or http://user:pass@host:port)"
+            "description": "Proxy server string"
+          },
+          "source": {
+            "type": "string",
+            "description": "Profile origin classification ('local' | 'cloud')"
+          },
+          "startupFlags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Extra startup Chromium CLI flags"
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Profile tags"
           },
           "timezone": {
             "type": [
@@ -3026,18 +2869,37 @@
               "null"
             ],
             "description": "Custom User-Agent header string"
+          },
+          "workspaceId": {
+            "type": "string",
+            "description": "Owning workspace identifier ('local-default', 'local-*', or Cloud workspace UUID)"
+          },
+          "wsUrl": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Live CDP WebSocket URL while running"
           }
         },
         "example": {
           "createdAt": "2026-08-25T00:00:00Z",
+          "extensions": [
+            "ublock"
+          ],
+          "groupName": "default",
           "id": "profile_1",
           "isDefault": true,
           "isOnline": false,
           "name": "Personal Profile",
           "proxy": "socks5://127.0.0.1:1080",
+          "tags": [
+            "vip"
+          ],
           "timezone": "Asia/Ho_Chi_Minh",
           "updatedAt": "2026-08-25T00:00:00Z",
-          "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"
+          "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
+          "workspaceId": "local-default"
         }
       },
       "BrowserSettings": {
@@ -3052,6 +2914,15 @@
               "string",
               "null"
             ]
+          },
+          "default_profiles": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
           },
           "default_type": {
             "type": "string"
@@ -3070,6 +2941,351 @@
           },
           "headless": {
             "type": "boolean"
+          }
+        }
+      },
+      "BulkUpdateTasksRequest": {
+        "type": "object",
+        "required": [
+          "ids"
+        ],
+        "properties": {
+          "assignee": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "browserId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "label": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "priority": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "CiCacheEntry": {
+        "type": "object",
+        "required": [
+          "hash",
+          "at"
+        ],
+        "properties": {
+          "at": {
+            "type": "string"
+          },
+          "hash": {
+            "type": "string"
+          }
+        }
+      },
+      "CiLogFileEntry": {
+        "type": "object",
+        "required": [
+          "name",
+          "suite",
+          "sizeBytes",
+          "updatedAt",
+          "content"
+        ],
+        "properties": {
+          "content": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "sizeBytes": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "suite": {
+            "type": "string"
+          },
+          "updatedAt": {
+            "type": "string"
+          }
+        }
+      },
+      "CiLogsResponse": {
+        "type": "object",
+        "required": [
+          "cache",
+          "files",
+          "runnerAvailable",
+          "runningSuites"
+        ],
+        "properties": {
+          "cache": {
+            "type": "object",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/CiCacheEntry"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "files": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CiLogFileEntry"
+            }
+          },
+          "logsDir": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "runnerAvailable": {
+            "type": "boolean"
+          },
+          "runningSuites": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "CiRunRequest": {
+        "type": "object",
+        "properties": {
+          "suite": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "CiRunResponse": {
+        "type": "object",
+        "required": [
+          "started",
+          "suite"
+        ],
+        "properties": {
+          "started": {
+            "type": "boolean"
+          },
+          "suite": {
+            "type": "string"
+          }
+        }
+      },
+      "CloneBrowserRequest": {
+        "type": "object",
+        "properties": {
+          "copyStorage": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "newId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "preserveSeed": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "targetWorkspaceId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "CloudLoginRequest": {
+        "type": "object",
+        "description": "Request payload to enroll and authenticate runner with Cloud",
+        "properties": {
+          "apiKey": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional custom Supabase API key"
+          },
+          "cloudUrl": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Cloud Base URL (e.g. \"https://dswhacsoaxgpfnkaxnhz.supabase.co\")"
+          },
+          "code": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Pre-supplied 6-digit OTP code"
+          },
+          "email": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Operator email for Supabase GoTrue authentication"
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional friendly device name"
+          },
+          "otp": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Request One-Time Passcode (OTP)"
+          },
+          "password": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Operator password"
+          },
+          "token": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Organization / Workspace enrollment token or user JWT"
+          },
+          "workspace": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Pre-select target workspace slug or ID"
+          }
+        }
+      },
+      "CloudLoginResponse": {
+        "type": "object",
+        "description": "Response returned after attempting cloud enrollment",
+        "required": [
+          "success",
+          "enrolled",
+          "deviceId",
+          "name",
+          "message"
+        ],
+        "properties": {
+          "deviceId": {
+            "type": "string",
+            "description": "Registered device ID"
+          },
+          "enrolled": {
+            "type": "boolean",
+            "description": "Whether machine is enrolled"
+          },
+          "message": {
+            "type": "string",
+            "description": "Status or error message"
+          },
+          "name": {
+            "type": "string",
+            "description": "Device name"
+          },
+          "success": {
+            "type": "boolean",
+            "description": "Whether enrollment succeeded"
+          },
+          "userEmail": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Operator email"
+          },
+          "workspaceId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Workspace or organization ID"
+          },
+          "workspaceName": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Active workspace name"
+          },
+          "workspaceRole": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Operator role in active workspace"
+          },
+          "workspaceSlug": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Active workspace slug"
+          }
+        }
+      },
+      "CloudLogoutResponse": {
+        "type": "object",
+        "description": "Response returned after logging out from cloud",
+        "required": [
+          "success",
+          "message"
+        ],
+        "properties": {
+          "message": {
+            "type": "string",
+            "description": "Confirmation message"
+          },
+          "success": {
+            "type": "boolean",
+            "description": "Whether logout succeeded"
           }
         }
       },
@@ -3121,6 +3337,41 @@
           "machineFingerprint": {
             "type": "string",
             "description": "Machine hardware fingerprint"
+          },
+          "userEmail": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Authenticated operator email"
+          },
+          "workspaceId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Active workspace workspace ID"
+          },
+          "workspaceName": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Active workspace workspace display name"
+          },
+          "workspaceRole": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Operator role within active workspace"
+          },
+          "workspaceSlug": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Active workspace workspace vanity slug"
           }
         }
       },
@@ -3170,12 +3421,40 @@
           "name"
         ],
         "properties": {
+          "extensions": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "Optional extension identifiers"
+          },
+          "fingerprintConfig": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/FingerprintConfig",
+                "description": "Optional antidetect fingerprint overrides"
+              }
+            ]
+          },
+          "groupName": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional group name"
+          },
           "id": {
             "type": [
               "string",
               "null"
             ],
-            "description": "Optional custom ID (auto-generated UUID if omitted)"
+            "description": "Optional custom ID (auto-generated if omitted)"
           },
           "name": {
             "type": "string",
@@ -3187,6 +3466,26 @@
               "null"
             ],
             "description": "Optional proxy server URL"
+          },
+          "startupFlags": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "Optional extra Chromium startup flags"
+          },
+          "tags": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "Optional tags"
           },
           "timezone": {
             "type": [
@@ -3201,82 +3500,231 @@
               "null"
             ],
             "description": "Custom User-Agent header"
+          },
+          "workspaceId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Owning workspace ID (defaults to 'local-default')"
           }
         },
         "example": {
+          "extensions": [
+            "ublock"
+          ],
+          "groupName": "marketing",
           "id": "profile_1",
           "name": "Personal Profile",
           "proxy": "socks5://127.0.0.1:1080",
+          "tags": [
+            "sea"
+          ],
           "timezone": "Asia/Ho_Chi_Minh",
-          "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"
+          "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
+          "workspaceId": "local-default"
         }
       },
-      "CreateWorkflowStorageRequest": {
+      "CreateBrowserResponse": {
         "type": "object",
-        "description": "Request payload for creating a new workflow in SQLite database",
+        "description": "Response returned upon creating a new browser profile",
         "required": [
-          "name",
-          "data"
+          "success",
+          "id",
+          "message"
         ],
         "properties": {
-          "data": {
-            "type": "object",
-            "description": "Workflow graph AST (nodes, edges, settings)"
+          "browser": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/BrowserResponse"
+              }
+            ]
           },
-          "description": {
+          "id": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "success": {
+            "type": "boolean"
+          }
+        }
+      },
+      "CreateTaskRequest": {
+        "type": "object",
+        "required": [
+          "title"
+        ],
+        "properties": {
+          "assignee": {
             "type": [
               "string",
               "null"
-            ],
-            "description": "Optional workflow description"
+            ]
           },
-          "icon": {
+          "browserId": {
             "type": [
               "string",
               "null"
-            ],
-            "description": "Optional UI icon name"
+            ]
+          },
+          "favorite": {
+            "type": [
+              "boolean",
+              "null"
+            ]
           },
           "id": {
             "type": [
               "string",
               "null"
+            ]
+          },
+          "label": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "priority": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "progress": {
+            "type": [
+              "integer",
+              "null"
             ],
-            "description": "Optional custom identifier (auto-generated if omitted)"
+            "format": "int64"
           },
-          "name": {
-            "type": "string",
-            "description": "Workflow display name"
+          "status": {
+            "type": [
+              "string",
+              "null"
+            ]
           },
-          "version": {
+          "title": {
+            "type": "string"
+          },
+          "workspaceId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "CredentialList": {
+        "type": "object",
+        "description": "Listing of the `secrets.credentials` resource.",
+        "required": [
+          "local",
+          "cloud"
+        ],
+        "properties": {
+          "cloud": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SecretRow"
+            }
+          },
+          "cloud_error": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "local": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SecretRow"
+            }
+          }
+        }
+      },
+      "CsvImportError": {
+        "type": "object",
+        "required": [
+          "row",
+          "reason"
+        ],
+        "properties": {
+          "reason": {
+            "type": "string"
+          },
+          "row": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
+      "DeleteBrowserResponse": {
+        "type": "object",
+        "description": "Confirmation returned upon deleting a browser profile",
+        "required": [
+          "success",
+          "message"
+        ],
+        "properties": {
+          "message": {
+            "type": "string"
+          },
+          "success": {
+            "type": "boolean"
+          }
+        }
+      },
+      "DesktopAuthCallbackParams": {
+        "type": "object",
+        "description": "Parameters received by loopback auth callback (via Query or JSON body)",
+        "properties": {
+          "machineName": {
             "type": [
               "string",
               "null"
             ],
-            "description": "Optional version (defaults to 1.0.0)"
-          }
-        },
-        "example": {
-          "data": {
-            "edges": [],
-            "nodes": [
-              {
-                "id": "node_1",
-                "label": "trigger",
-                "type": "trigger"
-              }
-            ]
+            "description": "Machine hostname"
           },
-          "description": "Searches Bing and extracts results",
-          "icon": "search",
-          "id": "wf_bing_search",
-          "name": "Bing Search Automation",
-          "version": "1.0.0"
+          "refreshToken": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Long-lived refresh token for silent session renewal"
+          },
+          "state": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "CSRF state token"
+          },
+          "token": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Delegation access token or JWT"
+          },
+          "workspaceId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Selected Workspace / Workspace ID"
+          }
         }
       },
-      "DeleteWorkflowResponse": {
+      "DesktopAuthCallbackResponse": {
         "type": "object",
-        "description": "Response returned after successfully deleting a workflow",
+        "description": "Response returned after processing loopback auth callback",
         "required": [
           "success",
           "message"
@@ -3288,12 +3736,52 @@
           },
           "success": {
             "type": "boolean",
-            "description": "True if deletion succeeded"
+            "description": "Whether pairing succeeded"
+          },
+          "userEmail": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Authenticated user email"
+          },
+          "workspaceId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Active workspace identifier"
+          }
+        }
+      },
+      "DesktopAuthStartResponse": {
+        "type": "object",
+        "description": "Response descriptor containing Desktop SSO authorization URL",
+        "required": [
+          "authUrl",
+          "state",
+          "port"
+        ],
+        "properties": {
+          "authUrl": {
+            "type": "string",
+            "description": "Generated authorization URL on Admin"
+          },
+          "port": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Local loopback port",
+            "minimum": 0
+          },
+          "state": {
+            "type": "string",
+            "description": "CSRF state token"
           }
         },
         "example": {
-          "message": "Workflow 'wf_1' deleted",
-          "success": true
+          "authUrl": "https://operon.tuquet.com/auth/desktop?state=xyz&port=8765&machine_name=DESKTOP-1",
+          "port": 8765,
+          "state": "xyz"
         }
       },
       "DisplaySettings": {
@@ -3337,41 +3825,152 @@
           }
         }
       },
-      "ExportBackupResponse": {
+      "DriverActionResponse": {
         "type": "object",
-        "description": "Full Automation backup export payload",
         "required": [
-          "isProtected",
-          "workflows",
-          "storageVariables",
-          "storageTables",
-          "exportedAt"
+          "success",
+          "version",
+          "message"
         ],
         "properties": {
-          "exportedAt": {
-            "type": "string",
-            "description": "Export timestamp in milliseconds"
+          "message": {
+            "type": "string"
           },
-          "isProtected": {
-            "type": "boolean",
-            "description": "True if workflows are encrypted with AES-256-CBC"
+          "success": {
+            "type": "boolean"
           },
-          "storageTables": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/StorageTable"
-            },
-            "description": "Stored tables with nested items"
+          "version": {
+            "type": "string"
+          }
+        }
+      },
+      "DriverReleaseItem": {
+        "type": "object",
+        "required": [
+          "version",
+          "tag",
+          "channel",
+          "status",
+          "notes",
+          "installed",
+          "isActive"
+        ],
+        "properties": {
+          "channel": {
+            "type": "string"
           },
-          "storageVariables": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/StorageVariable"
-            },
-            "description": "Stored variables"
+          "installed": {
+            "type": "boolean"
           },
-          "workflows": {
-            "description": "Array of workflow objects or encrypted HMAC-SHA256 string"
+          "isActive": {
+            "type": "boolean"
+          },
+          "notes": {
+            "type": "string"
+          },
+          "sizeMb": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "status": {
+            "type": "string"
+          },
+          "tag": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          }
+        }
+      },
+      "FingerprintConfig": {
+        "type": "object",
+        "properties": {
+          "acceptLang": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "deviceMemoryGb": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 0
+          },
+          "devicePixelRatio": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "float"
+          },
+          "hardwareConcurrency": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 0
+          },
+          "lang": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "noiseLevel": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "osPlatform": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "osVersion": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "screenHeight": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 0
+          },
+          "screenWidth": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 0
+          },
+          "seed": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 0
+          },
+          "webrtcMode": {
+            "type": [
+              "string",
+              "null"
+            ]
           }
         }
       },
@@ -3460,421 +4059,81 @@
           }
         },
         "example": {
-          "message": "Automation Core Daemon is running",
+          "message": "Daemon is running",
           "status": "ok",
           "version": "1.0.0"
         }
       },
-      "HistoryActionResponse": {
-        "type": "object",
-        "description": "Response returned after performing a history modification or purge action",
-        "required": [
-          "success",
-          "message"
-        ],
-        "properties": {
-          "message": {
-            "type": "string",
-            "description": "Detailed status message"
-          },
-          "success": {
-            "type": "boolean",
-            "description": "Whether the history action succeeded"
-          }
-        },
-        "example": {
-          "message": "Job history deleted",
-          "success": true
-        }
-      },
       "ImportCsvPayload": {
         "type": "object",
-        "description": "Request payload containing raw CSV formatted browser profiles",
         "required": [
-          "csv_string"
+          "csvString"
         ],
         "properties": {
-          "csv_string": {
-            "type": "string",
-            "description": "Raw CSV string containing profile headers and rows"
+          "csvString": {
+            "type": "string"
+          },
+          "workspaceId": {
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "example": {
-          "csv_string": "id,name,userAgent,timezone\nprofile1,Main Profile,,UTC"
+          "csvString": "id,name,userAgent,timezone,proxy\nprofile1,Main Profile,,UTC,socks5://127.0.0.1:1080",
+          "workspaceId": "local-default"
         }
       },
       "ImportCsvResponse": {
         "type": "object",
-        "description": "Response after batch importing browser profiles from CSV",
         "required": [
           "status",
           "message",
-          "imported"
+          "imported",
+          "skipped",
+          "errors"
         ],
         "properties": {
+          "errors": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CsvImportError"
+            }
+          },
           "imported": {
             "type": "integer",
-            "description": "Number of profiles successfully imported",
             "minimum": 0
           },
           "message": {
-            "type": "string",
-            "description": "Result description message"
-          },
-          "status": {
-            "type": "string",
-            "description": "Status code indicator"
-          }
-        },
-        "example": {
-          "imported": 3,
-          "message": "Imported 3 profiles",
-          "status": "success"
-        }
-      },
-      "ImportWorkflowStorageRequest": {
-        "type": "object",
-        "description": "Request payload for importing a workflow into SQLite database",
-        "required": [
-          "workflow"
-        ],
-        "properties": {
-          "id": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Optional custom ID to assign"
-          },
-          "workflow": {
-            "type": "object",
-            "description": "Raw workflow JSON content"
-          }
-        },
-        "example": {
-          "workflow": {
-            "edges": [],
-            "name": "Imported Google Search",
-            "nodes": []
-          }
-        }
-      },
-      "JobControlResponse": {
-        "type": "object",
-        "description": "Response after controlling job execution lifecycle (pause, resume)",
-        "required": [
-          "success",
-          "message",
-          "jobId",
-          "status"
-        ],
-        "properties": {
-          "jobId": {
-            "type": "string",
-            "description": "Target job ID"
-          },
-          "message": {
-            "type": "string",
-            "description": "Informational message"
-          },
-          "status": {
-            "type": "string",
-            "description": "New lifecycle status"
-          },
-          "success": {
-            "type": "boolean",
-            "description": "Operation success status"
-          }
-        },
-        "example": {
-          "jobId": "job_123",
-          "message": "Job paused successfully",
-          "status": "paused",
-          "success": true
-        }
-      },
-      "JobDetails": {
-        "type": "object",
-        "properties": {
-          "error": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "job": {
-            "oneOf": [
-              {
-                "type": "null"
-              },
-              {
-                "$ref": "#/components/schemas/JobInfo"
-              }
-            ]
-          },
-          "logs": {
-            "type": [
-              "array",
-              "null"
-            ],
-            "items": {}
-          },
-          "results": {}
-        }
-      },
-      "JobHistoryItem": {
-        "type": "object",
-        "required": [
-          "id",
-          "name",
-          "status",
-          "createdAt",
-          "updatedAt"
-        ],
-        "properties": {
-          "createdAt": {
             "type": "string"
           },
-          "id": {
-            "type": "string"
-          },
-          "name": {
-            "type": "string"
+          "skipped": {
+            "type": "integer",
+            "minimum": 0
           },
           "status": {
             "type": "string"
-          },
-          "updatedAt": {
-            "type": "string"
           }
         }
       },
-      "JobInfo": {
+      "ListDriversResponse": {
         "type": "object",
         "required": [
-          "id",
-          "name",
-          "workflowId",
-          "status",
-          "createdAt",
-          "endedAt"
+          "activeVersion",
+          "releases"
         ],
         "properties": {
-          "createdAt": {
+          "activeVersion": {
             "type": "string"
           },
-          "duration": {
-            "type": [
-              "integer",
-              "null"
-            ],
-            "format": "int64"
-          },
-          "endedAt": {
-            "type": "string"
-          },
-          "id": {
-            "type": "string"
-          },
-          "name": {
-            "type": "string"
-          },
-          "status": {
-            "type": "string"
-          },
-          "workflowId": {
-            "type": "string"
-          }
-        }
-      },
-      "JobLogPayload": {
-        "type": "object",
-        "description": "Payload containing execution logs and telemetry emitted by a workflow step",
-        "required": [
-          "type"
-        ],
-        "properties": {
-          "logs": {
-            "type": [
-              "array",
-              "null"
-            ],
-            "items": {
-              "type": "object"
-            },
-            "description": "Array of structured log entries or node execution telemetry",
-            "example": [
-              {
-                "details": "Node 1 finished",
-                "timestamp": 123456789
-              }
-            ]
-          },
-          "message": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Human-readable log message",
-            "example": "Execution started"
-          },
-          "type": {
-            "type": "string",
-            "description": "Log severity level (\"info\", \"warn\", \"error\", \"debug\")",
-            "example": "info"
-          }
-        },
-        "example": {
-          "logs": null,
-          "message": "Executing node 1",
-          "type": "info"
-        }
-      },
-      "JobStatusResponse": {
-        "type": "object",
-        "description": "Current execution status of a background job",
-        "required": [
-          "status"
-        ],
-        "properties": {
-          "status": {
-            "type": "string",
-            "description": "Status name (\"running\", \"completed\", \"failed\", \"cancelled\")"
-          }
-        },
-        "example": {
-          "status": "running"
-        }
-      },
-      "LintIssue": {
-        "type": "object",
-        "required": [
-          "severity",
-          "message"
-        ],
-        "properties": {
-          "code": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "message": {
-            "type": "string"
-          },
-          "node_id": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "path": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "severity": {
-            "$ref": "#/components/schemas/LintSeverity"
-          }
-        }
-      },
-      "LintMode": {
-        "type": "string",
-        "enum": [
-          "editor",
-          "runner"
-        ]
-      },
-      "LintRequest": {
-        "type": "object",
-        "properties": {
-          "content": {
-            "type": [
-              "object",
-              "null"
-            ]
-          },
-          "drawflow": {
-            "type": [
-              "object",
-              "null"
-            ]
-          },
-          "edges": {
-            "type": [
-              "array",
-              "null"
-            ],
-            "items": {
-              "type": "object"
-            }
-          },
-          "mode": {
-            "oneOf": [
-              {
-                "type": "null"
-              },
-              {
-                "$ref": "#/components/schemas/LintMode"
-              }
-            ]
-          },
-          "nodes": {
-            "type": [
-              "array",
-              "null"
-            ],
-            "items": {
-              "type": "object"
-            }
-          },
-          "target_type": {
-            "oneOf": [
-              {
-                "type": "null"
-              },
-              {
-                "$ref": "#/components/schemas/LintTargetType"
-              }
-            ]
-          }
-        }
-      },
-      "LintResponse": {
-        "type": "object",
-        "required": [
-          "valid",
-          "issues"
-        ],
-        "properties": {
-          "issues": {
+          "releases": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/LintIssue"
+              "$ref": "#/components/schemas/DriverReleaseItem"
             }
-          },
-          "valid": {
-            "type": "boolean"
           }
         }
-      },
-      "LintSeverity": {
-        "type": "string",
-        "enum": [
-          "error",
-          "warning",
-          "info"
-        ]
-      },
-      "LintTargetType": {
-        "type": "string",
-        "enum": [
-          "workflow",
-          "campaign",
-          "browser",
-          "package"
-        ]
       },
       "MachineInfo": {
         "type": "object",
@@ -3911,59 +4170,245 @@
           }
         }
       },
-      "RestoreBackupRequest": {
+      "MoveBrowserRequest": {
         "type": "object",
-        "description": "Request payload to restore a full Automation backup JSON into SQLite",
         "required": [
-          "backup"
+          "targetWorkspaceId"
         ],
         "properties": {
-          "backup": {
-            "type": "object",
-            "description": "Full Automation backup JSON payload"
-          },
-          "password": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Optional password to decrypt protected workflows"
+          "targetWorkspaceId": {
+            "type": "string"
           }
         }
       },
-      "RestoreBackupResponse": {
+      "PatchBrowserRequest": {
         "type": "object",
-        "description": "Summary response returned after successfully restoring an Automation backup",
+        "description": "Partial update payload (PATCH) preserving omitted fields and clearing explicit null fields",
+        "properties": {
+          "extensions": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            }
+          },
+          "fingerprintConfig": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/FingerprintConfig"
+              }
+            ]
+          },
+          "groupName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "proxy": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "startupFlags": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            }
+          },
+          "tags": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            }
+          },
+          "timezone": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "userAgent": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "PatchTaskRequest": {
+        "type": "object",
+        "properties": {
+          "assignee": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "browserId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "favorite": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "label": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "priority": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "progress": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "status": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "ProbeProxyRequest": {
+        "type": "object",
+        "required": [
+          "proxy"
+        ],
+        "properties": {
+          "proxy": {
+            "type": "string"
+          },
+          "timeoutSecs": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "minimum": 0
+          }
+        }
+      },
+      "ProbeProxyResponse": {
+        "type": "object",
+        "required": [
+          "proxyUrl",
+          "protocol",
+          "alive",
+          "rttMs"
+        ],
+        "properties": {
+          "alive": {
+            "type": "boolean"
+          },
+          "colo": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "country": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "egressIp": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "error": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "protocol": {
+            "type": "string"
+          },
+          "proxyUrl": {
+            "type": "string"
+          },
+          "rttMs": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          }
+        }
+      },
+      "ResetDbRequest": {
+        "type": "object",
+        "properties": {
+          "clearAll": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "workspaceId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "ResetDbResponse": {
+        "type": "object",
         "required": [
           "success",
           "message",
-          "workflowsCount",
-          "variablesCount",
-          "tablesCount"
+          "summary"
         ],
         "properties": {
           "message": {
-            "type": "string",
-            "description": "Human-readable summary message"
+            "type": "string"
           },
           "success": {
-            "type": "boolean",
-            "description": "True if restore succeeded"
+            "type": "boolean"
           },
-          "tablesCount": {
-            "type": "integer",
-            "description": "Number of storage tables imported",
-            "minimum": 0
-          },
-          "variablesCount": {
-            "type": "integer",
-            "description": "Number of storage variables imported",
-            "minimum": 0
-          },
-          "workflowsCount": {
-            "type": "integer",
-            "description": "Number of workflows imported",
-            "minimum": 0
+          "summary": {
+            "$ref": "#/components/schemas/SeedSummary"
           }
         }
       },
@@ -4014,7 +4459,7 @@
           },
           "version": {
             "type": "string",
-            "description": "Version of automation-runner daemon"
+            "description": "Version of operon daemon"
           }
         }
       },
@@ -4043,31 +4488,110 @@
           }
         }
       },
-      "SaveWorkflowFilePayload": {
+      "SecretOpResult": {
         "type": "object",
         "required": [
-          "path",
-          "content"
+          "ok",
+          "affected",
+          "message"
         ],
         "properties": {
-          "content": {},
-          "path": {
+          "affected": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "message": {
+            "type": "string"
+          },
+          "ok": {
+            "type": "boolean"
+          }
+        }
+      },
+      "SecretRow": {
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "key_version": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "name": {
             "type": "string"
           }
         }
       },
-      "SaveWorkflowFileResponse": {
+      "SecretStoreStatus": {
         "type": "object",
+        "description": "Schema-level status of the Secret Store (`secrets`).",
         "required": [
-          "success",
-          "message"
+          "store_path",
+          "enrolled",
+          "local_count",
+          "cloud_count"
         ],
         "properties": {
-          "message": {
-            "type": "string"
+          "cloud_count": {
+            "type": "integer",
+            "minimum": 0
           },
-          "success": {
+          "cloud_error": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "device_public_key": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "enrolled": {
             "type": "boolean"
+          },
+          "local_count": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "store_path": {
+            "type": "string"
+          }
+        }
+      },
+      "SeedSummary": {
+        "type": "object",
+        "required": [
+          "workspaceId",
+          "browsers",
+          "tasks",
+          "jobs",
+          "logs"
+        ],
+        "properties": {
+          "browsers": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "jobs": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "logs": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "tasks": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "workspaceId": {
+            "type": "string"
           }
         }
       },
@@ -4076,6 +4600,7 @@
         "required": [
           "success",
           "message",
+          "workspaceId",
           "defaultProfileId"
         ],
         "properties": {
@@ -4087,19 +4612,35 @@
           },
           "success": {
             "type": "boolean"
+          },
+          "workspaceId": {
+            "type": "string"
+          }
+        }
+      },
+      "SetSecretRequest": {
+        "type": "object",
+        "required": [
+          "name",
+          "value"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "value": {
+            "type": "string"
           }
         }
       },
       "SideloadExtensionPayload": {
         "type": "object",
-        "description": "Payload containing filesystem path to an unpacked browser extension",
         "required": [
           "extension_path"
         ],
         "properties": {
           "extension_path": {
-            "type": "string",
-            "description": "Full filesystem path to the unpacked extension directory (containing manifest.json)"
+            "type": "string"
           }
         },
         "example": {
@@ -4108,7 +4649,6 @@
       },
       "SideloadExtensionResponse": {
         "type": "object",
-        "description": "Response after sideloading an extension into a browser profile",
         "required": [
           "status",
           "message",
@@ -4116,22 +4656,14 @@
         ],
         "properties": {
           "message": {
-            "type": "string",
-            "description": "Detailed result message"
+            "type": "string"
           },
           "status": {
-            "type": "string",
-            "description": "Status code indicator"
+            "type": "string"
           },
           "success": {
-            "type": "boolean",
-            "description": "Whether sideload succeeded"
+            "type": "boolean"
           }
-        },
-        "example": {
-          "message": "Extension sideloaded successfully",
-          "status": "success",
-          "success": true
         }
       },
       "StartBrowserSessionRequest": {
@@ -4145,29 +4677,25 @@
             ],
             "items": {
               "type": "string"
-            },
-            "description": "Additional Chromium CLI flags"
+            }
           },
           "headless": {
             "type": [
               "boolean",
               "null"
-            ],
-            "description": "Override headless mode (true = background, false = visual GUI window)"
+            ]
           },
           "proxy": {
             "type": [
               "string",
               "null"
-            ],
-            "description": "Optional custom Proxy server URL (e.g. socks5://127.0.0.1:1080, http://proxy.example:8080)"
+            ]
           },
           "startUrl": {
             "type": [
               "string",
               "null"
-            ],
-            "description": "Optional URL to open upon browser launch"
+            ]
           }
         },
         "example": {
@@ -4189,8 +4717,7 @@
         ],
         "properties": {
           "browserId": {
-            "type": "string",
-            "description": "Profile identifier"
+            "type": "string"
           },
           "debuggingPort": {
             "type": [
@@ -4198,12 +4725,10 @@
               "null"
             ],
             "format": "int32",
-            "description": "Remote CDP debugging port",
             "minimum": 0
           },
           "message": {
-            "type": "string",
-            "description": "Informational message"
+            "type": "string"
           },
           "pid": {
             "type": [
@@ -4211,36 +4736,23 @@
               "null"
             ],
             "format": "int32",
-            "description": "Process ID of the spawned browser",
             "minimum": 0
           },
           "status": {
-            "type": "string",
-            "description": "Result status (e.g. \"success\")"
+            "type": "string"
           },
           "userDataDir": {
             "type": [
               "string",
               "null"
-            ],
-            "description": "Path to user data directory"
+            ]
           },
           "wsUrl": {
             "type": [
               "string",
               "null"
-            ],
-            "description": "WebSocket Debugger URL for CDP connection"
+            ]
           }
-        },
-        "example": {
-          "browserId": "default",
-          "debuggingPort": 54321,
-          "message": "Browser session launched successfully",
-          "pid": 12345,
-          "status": "success",
-          "userDataDir": "C:\\Users\\<username>\\.operon\\browser\\profiles\\default",
-          "wsUrl": "ws://127.0.0.1:54321/devtools/browser/abc-123"
         }
       },
       "StopBrowserResponse": {
@@ -4252,289 +4764,68 @@
         ],
         "properties": {
           "message": {
-            "type": "string",
-            "description": "Detailed message"
+            "type": "string"
           },
           "status": {
-            "type": "string",
-            "description": "Result status"
+            "type": "string"
           }
-        },
-        "example": {
-          "message": "Browser session closed and profile sanitized",
-          "status": "success"
         }
       },
-      "StorageCredential": {
+      "SwitchWorkspaceRequest": {
         "type": "object",
-        "description": "Stored authentication credential",
-        "properties": {
-          "id": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Unique credential identifier"
-          },
-          "key": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Credential lookup key"
-          },
-          "name": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Display name of the credential"
-          },
-          "value": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Encrypted or plaintext secret value"
-          }
-        },
-        "example": {
-          "id": "cred_1",
-          "name": "Github Auth",
-          "value": "secret"
-        }
-      },
-      "StorageTable": {
-        "type": "object",
-        "description": "User data table schema in Automation storage",
-        "properties": {
-          "columns": {
-            "type": [
-              "object",
-              "null"
-            ],
-            "description": "Array of column definitions"
-          },
-          "columnsIndex": {
-            "type": [
-              "object",
-              "null"
-            ],
-            "description": "Index mapping for columns"
-          },
-          "createdAt": {
-            "type": [
-              "integer",
-              "null"
-            ],
-            "format": "int64",
-            "description": "Creation timestamp in milliseconds"
-          },
-          "id": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Unique table identifier"
-          },
-          "items": {
-            "type": [
-              "object",
-              "null"
-            ],
-            "description": "Optional inline items cache"
-          },
-          "modifiedAt": {
-            "type": [
-              "integer",
-              "null"
-            ],
-            "format": "int64",
-            "description": "Last modification timestamp in milliseconds"
-          },
-          "name": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Table display name"
-          }
-        },
-        "example": {
-          "id": "tbl_1",
-          "name": "Users"
-        }
-      },
-      "StorageVariable": {
-        "type": "object",
-        "description": "Global variable stored in Automation SQLite / FS storage",
+        "description": "Request payload to switch current active workspace",
         "required": [
-          "value"
+          "target"
         ],
         "properties": {
-          "id": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Unique variable identifier"
-          },
-          "key": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Unique variable key used in workflow expressions"
-          },
-          "name": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Human-friendly display label"
-          },
-          "value": {
-            "type": "object",
-            "description": "Arbitrary JSON value or primitive stored"
+          "target": {
+            "type": "string",
+            "description": "Workspace identifier UUID or vanity slug to switch into"
           }
         },
         "example": {
-          "id": "var_1",
-          "name": "API_KEY",
-          "value": "sk_test_123"
+          "target": "alpha-corp"
         }
       },
-      "SubmitJobOptions": {
+      "SwitchWorkspaceResponse": {
         "type": "object",
-        "description": "Advanced runtime execution options for a workflow job",
+        "description": "Response returned after successfully switching active workspace",
+        "required": [
+          "success",
+          "message"
+        ],
         "properties": {
-          "browserId": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Target browser instance ID (defaults to \"daemon_worker\")",
-            "example": "daemon_worker"
-          },
-          "closeBrowserOnFinish": {
-            "type": [
-              "boolean",
-              "null"
-            ],
-            "description": "Automationtically close browser session when workflow execution finishes",
-            "example": true
-          },
-          "debug": {
-            "type": [
-              "boolean",
-              "null"
-            ],
-            "description": "Enable verbose debugging and DevTools inspection",
-            "example": false
-          },
-          "defaultBrowser": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Browser executable type (\"chromium\", \"chrome\", \"edge\", \"firefox\")",
-            "example": "chromium"
-          },
-          "headless": {
-            "type": [
-              "boolean",
-              "null"
-            ],
-            "description": "Run browser in headless mode (no visible window)",
-            "example": true
-          },
-          "variables": {
-            "type": [
-              "object",
-              "null"
-            ],
-            "description": "Dynamic variables to inject into the workflow execution scope"
-          }
-        }
-      },
-      "SubmitJobPayload": {
-        "type": "object",
-        "description": "Request payload for submitting a new workflow execution job",
-        "properties": {
-          "options": {
+          "activeWorkspace": {
             "oneOf": [
               {
                 "type": "null"
               },
               {
-                "$ref": "#/components/schemas/SubmitJobOptions",
-                "description": "Optional execution options and browser configuration"
+                "$ref": "#/components/schemas/WorkspaceInfo",
+                "description": "Details of newly selected active workspace"
               }
             ]
           },
-          "workflowData": {
-            "type": [
-              "object",
-              "null"
-            ],
-            "description": "Raw inline workflow JSON payload (alternative to workflowPath or workflowId)"
-          },
-          "workflowId": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Unique identifier of the workflow to execute"
-          },
-          "workflowPath": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Absolute or relative filesystem path to the `.workflow.json` file (deprecated, prefer workflowId)"
-          }
-        },
-        "example": {
-          "options": {
-            "browserId": "daemon_worker",
-            "closeBrowserOnFinish": true,
-            "debug": false,
-            "headless": true,
-            "variables": {
-              "keyword": "automation automation"
-            }
-          },
-          "workflowId": "google_search"
-        }
-      },
-      "SubmitJobResponse": {
-        "type": "object",
-        "description": "Response returned after successfully submitting a workflow job",
-        "required": [
-          "jobId",
-          "status"
-        ],
-        "properties": {
-          "jobId": {
-            "type": "string",
-            "description": "Unique identifier of the created execution job"
-          },
           "message": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Optional status or error message"
-          },
-          "status": {
             "type": "string",
-            "description": "Initial lifecycle status (e.g. \"queued\", \"running\")"
+            "description": "Status confirmation message"
+          },
+          "success": {
+            "type": "boolean",
+            "description": "Whether switch succeeded"
           }
         },
         "example": {
-          "jobId": "job_123abc",
-          "message": null,
-          "status": "running"
+          "activeWorkspace": {
+            "id": "uuid-1234",
+            "isActive": true,
+            "name": "Alpha Corp",
+            "role": "owner",
+            "slug": "alpha-corp",
+            "status": "active"
+          },
+          "message": "Switched active workspace to 'alpha-corp'",
+          "success": true
         }
       },
       "SystemMetricsResponse": {
@@ -4599,34 +4890,103 @@
           "success": true
         }
       },
-      "TableRow": {
+      "TaskMutationCountResponse": {
         "type": "object",
-        "description": "Single data row entry belonging to a storage table",
         "required": [
-          "id",
-          "table_id",
-          "data"
+          "count"
         ],
         "properties": {
-          "data": {
-            "type": "object",
-            "description": "Key-value document payload of row columns"
+          "count": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
+      "TaskRecord": {
+        "type": "object",
+        "required": [
+          "id",
+          "workspaceId",
+          "title",
+          "status",
+          "label",
+          "priority",
+          "assignee",
+          "favorite",
+          "progress",
+          "createdAt",
+          "updatedAt"
+        ],
+        "properties": {
+          "assignee": {
+            "type": "string"
+          },
+          "browserId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "browserName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "favorite": {
+            "type": "boolean"
           },
           "id": {
-            "type": "string",
-            "description": "Unique row identifier"
+            "type": "string"
           },
-          "table_id": {
-            "type": "string",
-            "description": "Parent table identifier"
+          "label": {
+            "type": "string"
+          },
+          "priority": {
+            "type": "string"
+          },
+          "progress": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "status": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "updatedAt": {
+            "type": "string"
+          },
+          "workspaceId": {
+            "type": "string"
           }
-        },
-        "example": {
-          "data": {
-            "name": "Alice"
+        }
+      },
+      "UnbindBrowserResponse": {
+        "type": "object",
+        "required": [
+          "success",
+          "message",
+          "id",
+          "cloudReleased"
+        ],
+        "properties": {
+          "cloudReleased": {
+            "type": "boolean"
           },
-          "id": "row_1",
-          "table_id": "tbl_1"
+          "id": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "success": {
+            "type": "boolean"
+          }
         }
       },
       "UpdateAppSettingsRequest": {
@@ -4666,14 +5026,42 @@
       },
       "UpdateBrowserRequest": {
         "type": "object",
-        "description": "Request payload for modifying an existing browser profile",
+        "description": "Request payload for replacing an existing browser profile (PUT)",
         "properties": {
+          "extensions": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "Optional updated list of extension identifiers"
+          },
+          "fingerprintConfig": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/FingerprintConfig",
+                "description": "Optional antidetect fingerprint config"
+              }
+            ]
+          },
+          "groupName": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Group name"
+          },
           "name": {
             "type": [
               "string",
               "null"
             ],
-            "description": "New profile display name"
+            "description": "Profile display name (required non-empty on PUT)"
           },
           "proxy": {
             "type": [
@@ -4681,6 +5069,26 @@
               "null"
             ],
             "description": "New proxy server URL"
+          },
+          "startupFlags": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "Optional extra Chromium startup flags"
+          },
+          "tags": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "Profile tags"
           },
           "timezone": {
             "type": [
@@ -4698,10 +5106,40 @@
           }
         },
         "example": {
+          "extensions": [
+            "ublock",
+            "cookie-injector"
+          ],
           "name": "Updated Profile Name",
           "proxy": "http://10.0.0.1:8080",
           "timezone": "UTC",
           "userAgent": null
+        }
+      },
+      "UpdateBrowserResponse": {
+        "type": "object",
+        "description": "Confirmation returned upon updating a browser profile",
+        "required": [
+          "success",
+          "message"
+        ],
+        "properties": {
+          "browser": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/BrowserResponse"
+              }
+            ]
+          },
+          "message": {
+            "type": "string"
+          },
+          "success": {
+            "type": "boolean"
+          }
         }
       },
       "UpdateBrowserSettingsRequest": {
@@ -4712,6 +5150,18 @@
               "string",
               "null"
             ]
+          },
+          "default_profiles": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
           },
           "default_type": {
             "type": [
@@ -4787,6 +5237,20 @@
             ],
             "format": "int32",
             "minimum": 0
+          }
+        }
+      },
+      "UpdateExtensionsRequest": {
+        "type": "object",
+        "required": [
+          "extensions"
+        ],
+        "properties": {
+          "extensions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           }
         }
       },
@@ -4905,168 +5369,124 @@
           }
         }
       },
-      "UpdateWorkflowStorageRequest": {
+      "WorkspaceInfo": {
         "type": "object",
-        "description": "Request payload for updating an existing workflow in SQLite database",
-        "properties": {
-          "data": {
-            "type": [
-              "object",
-              "null"
-            ],
-            "description": "Optional updated workflow graph AST"
-          },
-          "description": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Optional updated description"
-          },
-          "icon": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Optional updated icon"
-          },
-          "name": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Optional updated name"
-          },
-          "version": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Optional updated version"
-          }
-        },
-        "example": {
-          "data": {
-            "edges": [],
-            "nodes": [
-              {
-                "id": "node_1",
-                "label": "trigger",
-                "type": "trigger"
-              }
-            ]
-          },
-          "description": "Updated description",
-          "icon": "search",
-          "name": "Updated Bing Search Automation",
-          "version": "1.1.0"
-        }
-      },
-      "WorkflowStorageItem": {
-        "type": "object",
-        "description": "Workflow descriptor stored in central SQLite database",
         "required": [
           "id",
-          "name",
-          "data",
-          "version",
-          "createdAt",
-          "updatedAt"
+          "slug",
+          "name"
         ],
         "properties": {
-          "createdAt": {
-            "type": "string",
-            "description": "Creation timestamp (ISO 8601)"
-          },
-          "data": {
-            "type": "object",
-            "description": "Workflow graph AST (nodes, edges, settings)"
-          },
-          "description": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Optional workflow description"
-          },
-          "icon": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Optional UI icon identifier"
-          },
           "id": {
-            "type": "string",
-            "description": "Unique workflow identifier"
+            "type": "string"
+          },
+          "is_active": {
+            "type": "boolean"
           },
           "name": {
-            "type": "string",
-            "description": "Workflow display name"
+            "type": "string"
           },
-          "updatedAt": {
-            "type": "string",
-            "description": "Last modification timestamp (ISO 8601)"
+          "role": {
+            "type": [
+              "string",
+              "null"
+            ]
           },
-          "version": {
-            "type": "string",
-            "description": "Semantic version of the workflow"
+          "slug": {
+            "type": "string"
+          },
+          "status": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "WorkspaceListResponse": {
+        "type": "object",
+        "description": "Response descriptor containing current and accessible workspaces",
+        "required": [
+          "success",
+          "workspaces"
+        ],
+        "properties": {
+          "activeWorkspaceId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Currently active workspace ID"
+          },
+          "activeWorkspaceName": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Currently active workspace display name"
+          },
+          "activeWorkspaceSlug": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Currently active workspace vanity slug"
+          },
+          "success": {
+            "type": "boolean",
+            "description": "Whether query succeeded"
+          },
+          "workspaces": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WorkspaceInfo"
+            },
+            "description": "List of all accessible workspaces"
           }
         },
         "example": {
-          "createdAt": "2026-08-26T00:00:00Z",
-          "data": {
-            "edges": [],
-            "nodes": [
-              {
-                "id": "node_1",
-                "label": "trigger",
-                "type": "trigger"
-              }
-            ]
-          },
-          "description": "Searches Bing and extracts results",
-          "icon": "search",
-          "id": "wf_bing_search",
-          "name": "Bing Search Automation",
-          "updatedAt": "2026-08-26T00:00:00Z",
-          "version": "1.0.0"
+          "activeWorkspaceId": "uuid-1234",
+          "activeWorkspaceName": "Default Workspace",
+          "activeWorkspaceSlug": "default-workspace",
+          "success": true,
+          "workspaces": [
+            {
+              "id": "uuid-1234",
+              "isActive": true,
+              "name": "Default Workspace",
+              "role": "owner",
+              "slug": "default-workspace",
+              "status": "active"
+            }
+          ]
         }
       }
     }
   },
   "tags": [
     {
-      "name": "Health",
-      "description": "System health check endpoints"
-    },
-    {
-      "name": "Jobs",
-      "description": "Workflow job dispatching and execution telemetry endpoints"
-    },
-    {
       "name": "Browsers",
       "description": "Chromium instance lifecycle and profile isolation endpoints"
     },
     {
-      "name": "History",
-      "description": "Execution audit history and log queries"
+      "name": "Events",
+      "description": "Real-time SSE telemetry endpoints"
     },
     {
-      "name": "Storage",
-      "description": "Local SQLite variables, tables, and workflow storage endpoints"
-    },
-    {
-      "name": "System",
-      "description": "System metrics and developer studio launcher"
-    },
-    {
-      "name": "Lint",
-      "description": "Workflow static analysis endpoints"
+      "name": "Secrets",
+      "description": "Workspace secret store and key rotation endpoints"
     },
     {
       "name": "Settings",
       "description": "Core runtime configuration endpoints"
+    },
+    {
+      "name": "System",
+      "description": "System metrics and cloud pairing endpoints"
+    },
+    {
+      "name": "Tasks",
+      "description": "SQLite tasks linked to browser profiles"
     }
   ]
 }

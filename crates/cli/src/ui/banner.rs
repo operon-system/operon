@@ -6,7 +6,7 @@ pub fn render_hero(
     browser_status: &str,
 ) -> String {
     format!(
-        "opn v{version} — Autonomous Browser Automation & Distributed Mesh Runtime\n  {cloud_status}  {daemon_status}  {browser_status}\n"
+        "opn v{version} — Local-First Antidetect Browser Core & CDP Runtime\n  {cloud_status}  {daemon_status}  {browser_status}\n"
     )
 }
 

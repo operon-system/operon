@@ -28,7 +28,7 @@ BEGIN
              '{"full_name":"Enterprise Owner","avatar_url":""}'::jsonb, now(), now(), '', '', '', ''),
             (v_dev_id,   '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'dev@operon.tuquet.com', v_pwd_hash, now(),
              '{"provider":"email","providers":["email"]}'::jsonb,
-             '{"full_name":"Automation Engineer","avatar_url":""}'::jsonb, now(), now(), '', '', '', ''),
+             '{"full_name":"Operon Engineer","avatar_url":""}'::jsonb, now(), now(), '', '', '', ''),
             (v_guest_id, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'guest@operon.tuquet.com', v_pwd_hash, now(),
              '{"provider":"email","providers":["email"]}'::jsonb,
              '{"full_name":"Sandbox Guest","avatar_url":""}'::jsonb, now(), now(), '', '', '', '')
@@ -52,7 +52,7 @@ BEGIN
     INSERT INTO public.profiles (id, email, full_name, avatar_url) VALUES
         (v_admin_id, 'admin@operon.tuquet.com', 'System Administrator', ''),
         (v_owner_id, 'owner@operon.tuquet.com', 'Enterprise Owner', ''),
-        (v_dev_id,   'dev@operon.tuquet.com',   'Automation Engineer', ''),
+        (v_dev_id,   'dev@operon.tuquet.com',   'Operon Engineer', ''),
         (v_guest_id, 'guest@operon.tuquet.com', 'Sandbox Guest', '')
     ON CONFLICT (id) DO UPDATE SET email = EXCLUDED.email, full_name = EXCLUDED.full_name;
 END $$;

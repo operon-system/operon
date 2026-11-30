@@ -25,7 +25,6 @@ pub async fn bootstrap(force_browser: bool) -> Result<(), Box<dyn std::error::Er
         root.join("bin"),
         root.join(crate::constants::DIR_DATA),
         root.join(crate::constants::PILLAR_SYSTEM),
-        root.join(crate::constants::PILLAR_AUTOMATION),
         root.join(crate::constants::PILLAR_BROWSER)
             .join(crate::constants::DIR_PROFILES),
         root.join(crate::constants::PILLAR_BROWSER)
@@ -41,21 +40,21 @@ pub async fn bootstrap(force_browser: bool) -> Result<(), Box<dyn std::error::Er
         std::fs::create_dir_all(d)?;
     }
     println!(
-        "  {GREEN}✓{RESET} Initialized 5 canonical storage pillars under {}",
+        "  {GREEN}✓{RESET} Initialized canonical storage pillars under {}",
         root.display(),
         GREEN = colors::GREEN,
         RESET = colors::RESET,
     );
 
     // ─────────────────────────────────────────────────────────────────────────────
-    // 2. Initialize Automation SQLite Database
+    // 2. Initialize Operon SQLite Database
     // ─────────────────────────────────────────────────────────────────────────────
-    let default_auto_str = root
-        .join(crate::constants::PILLAR_AUTOMATION)
+    let default_data_str = root
+        .join(crate::constants::DIR_DATA)
         .to_string_lossy()
         .to_string();
-    let db_path = crate::infrastructure::db::resolve_db_path(&default_auto_str);
-    match crate::infrastructure::db::open_persistent_db(&default_auto_str) {
+    let db_path = crate::infrastructure::db::resolve_db_path(&default_data_str);
+    match crate::infrastructure::db::open_persistent_db(&default_data_str) {
         Ok(_) => {
             println!(
                 "  {GREEN}✓{RESET} SQLite database initialized: {}",

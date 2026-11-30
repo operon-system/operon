@@ -17,7 +17,7 @@ Enforce clear ownership between device-local SQLite (`rusqlite`), Cloud Postgres
   - `20261101000001_identity.sql`: `public` RBAC, `workspaces`, invitations, audit logs, JWT claims hook, RLS.
   - `20261101000002_operon.sql`: private `operon` schema (`devices`, `browser_profiles`, `active_sessions`, `workflows`, `jobs`, `execution_logs`, `proxies`, `releases`, `fingerprint_templates`, `assets`).
   - `20261101000003_secrets.sql`: private `secrets` schema (`workspace_keys`, `credentials`, `devices`).
-- **Public RPCs only (`CONSTRAINTS.md` D1):** Clients never query `operon.*` or `secrets.*` directly. User calls use `SECURITY INVOKER` + RLS (`workflow_*`); device calls (`enroll_device`, `heartbeat`, `report_browser_inventory`, `*_browser*`, `automation_*_job*`, `secret_*`) authenticate via SHA-256 `device_token_hash` and claim jobs with `FOR UPDATE OF j SKIP LOCKED`.
+- **Public RPCs only (`CONSTRAINTS.md` D1):** Clients never query `operon.*` or `secrets.*` directly. User calls use `SECURITY INVOKER` + RLS; device calls (`enroll_device`, `heartbeat`, `report_browser_inventory`, `*_browser*`, `secret_*`) authenticate via SHA-256 `device_token_hash`. Cloud workflow/job execution is deferred and out of scope until a dedicated execution spec is defined.
 - **Zero-knowledge secrets:** Vault KEK (`operon_secrets_kek`) wraps one DEK per `workspace`; each device seals/unseals DEK with `~/.operon/system/.device_key` (X25519). Local fallback secrets live at `~/.operon/system/secrets.json` (AES-256-GCM via `.secret_key` / `SECRET_KEY`).
 
 ## Verification

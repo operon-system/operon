@@ -2,19 +2,17 @@ use std::path::Path;
 
 pub fn print_probe_manifest() -> Result<(), Box<dyn std::error::Error>> {
     let manifest = serde_json::json!({
-        "protocol": crate::constants::PROTOCOL_AUTOMATION_V1,
+        "protocol": crate::constants::PROTOCOL_BROWSER_V1,
         "name": "daemon",
         "version": env!("CARGO_PKG_VERSION"),
-        "engine": "chromium-extension-daemon",
+        "engine": "operon-local-daemon",
         "status": "ready",
         "capabilities": [
             "browser:chromium",
-            "mv3_extension_worker",
             "isolation:profile_sandbox",
-            "headless",
-            "automation:workflow_graph"
+            "headless"
         ],
-        "plugin_type": "worker_driver"
+        "plugin_type": "local_daemon"
     });
     println!("{}", serde_json::to_string(&manifest)?);
     Ok(())

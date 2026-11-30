@@ -85,7 +85,7 @@ pub async fn show_dashboard(format: OutputFormat) -> Result<(), Box<dyn std::err
         72,
     );
 
-    // 2. AUTOMATION (Runner Daemon + SQLite Database + Workflows)
+    // 2. DAEMON & SQLITE STATE
     let host = std::env::var(crate::constants::ENV_DAEMON_HOST)
         .unwrap_or_else(|_| crate::constants::DEFAULT_HOST.to_string());
     let port = std::env::var(crate::constants::ENV_DAEMON_PORT)
@@ -102,19 +102,9 @@ pub async fn show_dashboard(format: OutputFormat) -> Result<(), Box<dyn std::err
         _ => false,
     };
 
-    let db_path = {
-        let canonical = PathBuf::from(&config.data_dir)
-            .join(crate::constants::DIR_DATA)
-            .join(crate::constants::FILE_OPERON_SQLITE);
-        if canonical.exists() {
-            canonical
-        } else {
-            let legacy = PathBuf::from(&config.data_dir)
-                .join(crate::constants::PILLAR_AUTOMATION)
-                .join(crate::constants::FILE_LEGACY_AUTOMATION_SQLITE);
-            if legacy.exists() { legacy } else { canonical }
-        }
-    };
+    let db_path = PathBuf::from(&config.data_dir)
+        .join(crate::constants::DIR_DATA)
+        .join(crate::constants::FILE_OPERON_SQLITE);
     let db_size_str = if db_path.exists() {
         std::fs::metadata(&db_path)
             .map(|meta| format!("{:.2} KB", meta.len() as f64 / 1024.0))
@@ -122,21 +112,15 @@ pub async fn show_dashboard(format: OutputFormat) -> Result<(), Box<dyn std::err
     } else {
         "Not initialized".to_string()
     };
-    // Workflows live in the Cloud table `operon.workflows` (single source of truth).
-    let workflow_count =
-        match crate::infrastructure::cloud::CloudWorkflowRepository::connect().await {
-            Ok(repo) => repo.count().await.unwrap_or(0),
-            Err(_) => 0,
-        };
 
     let daemon_status = if daemon_running {
         badge_online("ONLINE")
     } else {
         badge_offline("OFFLINE")
     };
-    let automation_rows = vec![
+    let daemon_rows = vec![
         TabularRow::new(
-            "Runner RPC",
+            "Daemon HTTP API",
             format!("127.0.0.1:{}", port),
             "Local Daemon Gateway",
             daemon_status,
@@ -144,17 +128,7 @@ pub async fn show_dashboard(format: OutputFormat) -> Result<(), Box<dyn std::err
         TabularRow::new(
             "SQLite State",
             format!("{} ({})", crate::constants::FILE_OPERON_SQLITE, db_size_str),
-            "Workflow & Job DB",
-            if db_path.exists() {
-                badge_online("READY")
-            } else {
-                badge_offline("STANDBY")
-            },
-        ),
-        TabularRow::new(
-            "Workflows",
-            format!("{} workflow(s)", workflow_count),
-            "SQLite Stored Workflows",
+            "Profiles & Tasks DB",
             if db_path.exists() {
                 badge_online("READY")
             } else {
@@ -163,7 +137,7 @@ pub async fn show_dashboard(format: OutputFormat) -> Result<(), Box<dyn std::err
         ),
     ];
 
-    let automation_card = create_tabular_card(
+    let daemon_card = create_tabular_card(
         "DAEMON",
         Some(if daemon_running {
             badge_online("RUNNING")
@@ -176,7 +150,7 @@ pub async fn show_dashboard(format: OutputFormat) -> Result<(), Box<dyn std::err
             "ROLE / DETAILS",
             "STATUS",
         ],
-        &automation_rows,
+        &daemon_rows,
         Some(if daemon_running {
             "Daemon active on local endpoint"
         } else {
@@ -313,13 +287,10 @@ pub async fn show_dashboard(format: OutputFormat) -> Result<(), Box<dyn std::err
             "workspace_id": cloud_creds.as_ref().and_then(|c| c.workspace_id.as_deref()),
             "endpoint": cloud_creds.as_ref().and_then(|c| c.cloud_url.as_deref())
         },
-        "runner": {
+        "daemon": {
             "online": daemon_running,
             "endpoint": daemon_url,
-            "port": port
-        },
-        "automation": {
-            "workflows_count": workflow_count,
+            "port": port,
             "database": db_size_str
         },
         "browser": {
@@ -348,7 +319,7 @@ pub async fn show_dashboard(format: OutputFormat) -> Result<(), Box<dyn std::err
         }
 
         system_card.print();
-        automation_card.print();
+        daemon_card.print();
         browser_card.print();
         gateway_card.print();
         crate::ui::prompt::clack_outro("Run 'opn tui' for full-screen live dashboard.");

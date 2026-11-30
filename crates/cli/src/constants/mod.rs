@@ -17,8 +17,6 @@ pub mod ports {
 }
 
 pub mod protocols {
-    /// Protocol identifier for Automation workflow engine v1
-    pub const PROTOCOL_AUTOMATION_V1: &str = "operon.automation.v1";
     /// Protocol identifier for dedicated browser runtime v1
     pub const PROTOCOL_BROWSER_V1: &str = "operon.browser.v1";
     /// Protocol identifier for distributed execution agent v1
@@ -28,7 +26,6 @@ pub mod protocols {
 pub mod pillars {
     pub const PILLAR_GATEWAY: &str = "gateway";
     pub const PILLAR_BROWSER: &str = "browser";
-    pub const PILLAR_AUTOMATION: &str = "automation";
     pub const PILLAR_DAEMON: &str = "daemon";
     pub const PILLAR_CLOUD: &str = "cloud";
     pub const PILLAR_SYSTEM: &str = "system";
@@ -36,7 +33,6 @@ pub mod pillars {
     pub const ALL_PILLARS: &[&str] = &[
         PILLAR_GATEWAY,
         PILLAR_BROWSER,
-        PILLAR_AUTOMATION,
         PILLAR_DAEMON,
         PILLAR_CLOUD,
         PILLAR_SYSTEM,
@@ -67,7 +63,6 @@ pub mod envs {
 pub mod endpoints {
     pub const DEFAULT_HOST: &str = "127.0.0.1";
     pub const DEFAULT_CLOUD_URL: &str = "https://id.tuquet.com";
-    pub const DEFAULT_AUTOMATION_STUDIO_URL: &str = "https://operon.tuquet.com";
     pub const DEFAULT_DOCS_URL: &str = "https://tuquet.com";
     pub const DEFAULT_UPDATE_CHANNEL: &str = "stable";
     pub const GITHUB_REPO: &str = "operon-system/operon";
@@ -77,11 +72,8 @@ pub mod paths {
     pub const DEFAULT_SSOT_ROOT_DIR: &str = ".operon";
 
     pub const FILE_OPERON_SQLITE: &str = "operon.sqlite";
-    pub const FILE_AUTOMATION_SQLITE: &str = FILE_OPERON_SQLITE;
-    pub const FILE_LEGACY_AUTOMATION_SQLITE: &str = "automation.sqlite";
     pub const FILE_GATEWAY_JSON: &str = "gateway.json";
     pub const FILE_BROWSER_JSON: &str = "browser.json";
-    pub const FILE_AUTOMATION_JSON: &str = "automation.json";
     pub const FILE_WORKER_JSON: &str = "daemon.json";
     pub const FILE_SYSTEM_JSON: &str = "system.json";
     pub const FILE_IDENTITY_JSON: &str = ".identity.json";

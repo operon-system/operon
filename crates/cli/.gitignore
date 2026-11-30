@@ -10,7 +10,7 @@ coverage/
 *.sqlite-wal
 *.db
 *.db-shm
-# Local Automation & Browser Cache
+# Local Browser Cache
 .browser_cache/
 *.log
 

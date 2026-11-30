@@ -13,13 +13,13 @@ pub fn get_styles() -> Styles {
         .invalid(AnsiColor::Yellow.on_default())
 }
 
-/// - Autonomous Browser Automation & Distributed Mesh Runtime
+/// - Core Antidetect Browser Engine & CDP Sandbox Runtime
 #[derive(Parser, Debug)]
 #[command(
     name = "operon",
     author = "Ecosystem <operon@users.noreply.github.com>",
     version = env!("CARGO_PKG_VERSION"),
-    about = "Autonomous Browser Automation & Distributed Mesh Runtime",
+    about = "Core Antidetect Browser Engine & CDP Sandbox Runtime",
     disable_version_flag = true,
     styles = get_styles(),
 )]
@@ -46,13 +46,6 @@ pub enum Commands {
     Worker {
         #[command(subcommand)]
         command: Option<WorkerSubcommands>,
-    },
-
-    /// Manage and execute automation workflows
-    #[command(name = "automation")]
-    Automation {
-        #[command(subcommand)]
-        command: Option<AutomationSubcommands>,
     },
 
     /// Manage environment variables, local secrets vault, and workspace sync
@@ -171,7 +164,7 @@ pub enum SchemaSubcommands {
     /// List or export all commands declared in the schema manifest
     #[command(name = "commands", aliases = ["cmds"])]
     Commands {
-        /// Filter commands by microservice pillar domain (system, automation, browser, gateway, faker, runner, cloud)
+        /// Filter commands by microservice pillar domain (system, browser, daemon, cloud)
         #[arg(short, long)]
         pillar: Option<String>,
 
@@ -182,7 +175,7 @@ pub enum SchemaSubcommands {
     /// Export the JSON Schema definition for a microservice configuration file
     #[command(name = "config")]
     Config {
-        /// Service configuration schema to output (gateway, browser, automation, runner, faker, system)
+        /// Service configuration schema to output (browser, daemon, system)
         #[arg(value_name = "SERVICE")]
         service: Option<String>,
     },
@@ -209,7 +202,7 @@ pub enum InboxSubcommands {
         #[arg(short, long, default_value_t = 60)]
         timeout: u64,
 
-        /// Output raw OTP code only (ideal for shell pipes & automation)
+        /// Output raw OTP code only (ideal for shell pipes & external scripts)
         #[arg(short, long)]
         raw: bool,
 
@@ -236,7 +229,7 @@ pub enum InboxSubcommands {
         #[arg(short, long)]
         link_type: Option<String>,
 
-        /// Open link automationtically in default browser
+        /// Open link automatically in default browser
         #[arg(short, long)]
         open: bool,
 
@@ -438,7 +431,7 @@ pub enum FakerSubcommands {
         #[arg(long)]
         nat: Option<String>,
 
-        /// Output raw ID string only (ideal for scripts & automation)
+        /// Output raw ID string only (ideal for scripts & external tooling)
         #[arg(short = 'r', long)]
         raw: bool,
     },
@@ -465,90 +458,8 @@ pub enum FakerSubcommands {
 }
 
 #[derive(Subcommand, Debug)]
-pub enum AutomationSubcommands {
-    /// Execute a workflow directly via browser daemon
-    Run {
-        /// Path to workflow JSON file (.workflow.json)
-        #[arg(value_name = "WORKFLOW_FILE")]
-        workflow_pos: Option<String>,
-
-        /// Path to workflow JSON file (.workflow.json)
-        #[arg(short, long)]
-        workflow: Option<String>,
-
-        /// Raw JSON string of the workflow
-        #[arg(long)]
-        workflow_json: Option<String>,
-
-        /// Run browser in headless mode
-        #[arg(long)]
-        headless: bool,
-
-        /// Target browser executable type (chrome, chromium, edge)
-        #[arg(short, long)]
-        browser: Option<String>,
-
-        /// Target browser profile identifier
-        #[arg(long)]
-        browser_id: Option<String>,
-
-        /// Target cloud browser profile ID or name (auto-acquires lease, unpacks snapshot, verifies proxy, executes, packs delta, and releases lease)
-        #[arg(long)]
-        cloud_profile: Option<String>,
-
-        /// Workflow variables in KEY=VALUE format
-        #[arg(short = 'p', long = "var", value_name = "KEY=VALUE")]
-        variables: Vec<String>,
-
-        /// Optional workflow execution timeout in seconds
-        #[arg(short, long)]
-        timeout: Option<u64>,
-
-        /// Automationtically ensure Gateway is running and verify WebRTC leak shield before execution
-        #[arg(long)]
-        safe: bool,
-    },
-
-    /// Manage stored workflows in local SQLite database
-    #[command(name = "workflow")]
-    Workflow {
-        #[command(subcommand)]
-        command: WorkflowCommands,
-    },
-
-    /// Inspect and validate a workflow JSON file or stored workflow ID
-    Inspect {
-        /// Path to workflow JSON file (.workflow.json) or saved workflow ID/Name
-        #[arg(value_name = "WORKFLOW")]
-        workflow: String,
-    },
-
-    /// Launch Automation Web Studio in default system browser
-    Studio,
-
-    /// Probe Automation manifest capabilities
-    Probe,
-
-    /// Display, inspect, or edit Automation configuration (~/.operon/automation/automation.json)
-    #[command(name = "config")]
-    Config {
-        /// Optional option key and value (e.g. 'key', 'key value', or 'set key value')
-        #[arg(value_name = "ARGS")]
-        args: Vec<String>,
-
-        /// Open automation.json in default editor
-        #[arg(short = 'e', long)]
-        edit: bool,
-
-        /// Display structured configuration details and summary card
-        #[arg(short = 's', long)]
-        show: bool,
-    },
-}
-
-#[derive(Subcommand, Debug)]
 pub enum WorkerSubcommands {
-    /// Start the runner daemon and cloud daemon
+    /// Start the local daemon server
     #[command(name = "start")]
     Start {
         /// HTTP server listening host IP (e.g. 127.0.0.1, 0.0.0.0)
@@ -574,37 +485,9 @@ pub enum WorkerSubcommands {
         /// Enable Autonomous Cloud Sync daemon mode
         #[arg(short = 'c', long)]
         cloud: bool,
-
-        /// Enable background Supabase job claiming loop
-        #[arg(long)]
-        claim: bool,
     },
 
-    /// Run as an autonomous cloud daemon polling and executing jobs
-    #[command(name = "daemon")]
-    Worker {
-        /// Target cloud profile ID or name to execute
-        #[arg(long)]
-        cloud_profile: Option<String>,
-
-        /// Path to workflow JSON file to execute on cloud profile
-        #[arg(short, long)]
-        workflow: Option<String>,
-
-        /// Headless browser execution
-        #[arg(long)]
-        headless: bool,
-
-        /// Poll interval in seconds (default: 15)
-        #[arg(short, long, default_value_t = 15)]
-        interval: u64,
-
-        /// Run once and exit
-        #[arg(long)]
-        once: bool,
-    },
-
-    /// Gracefully stop the running runner daemon
+    /// Gracefully stop the running local daemon
     Stop {
         /// Force terminate without waiting for active jobs
         #[arg(short, long)]
@@ -618,9 +501,9 @@ pub enum WorkerSubcommands {
         detach: bool,
     },
 
-    /// Inspect local runner daemon status and health check endpoint
+    /// Inspect local daemon status and health check endpoint
     Status {
-        /// Daemon server base URL (defaults to http://{AUTOMATION_HOST}:{AUTOMATION_PORT} or http://127.0.0.1:8765)
+        /// Daemon server base URL (defaults to http://{DAEMON_HOST}:{DAEMON_PORT} or http://127.0.0.1:8765)
         #[arg(short, long)]
         url: Option<String>,
 
@@ -650,7 +533,7 @@ pub enum WorkerSubcommands {
         output: PathBuf,
     },
 
-    /// Display, inspect, or edit Runner daemon configuration (~/.operon/automation/runner.json)
+    /// Display, inspect, or edit Daemon configuration (~/.operon/daemon/daemon.json)
     #[command(name = "config")]
     Config {
         /// Optional option key and value (e.g. 'key', 'key value', or 'set key value')
@@ -827,7 +710,7 @@ pub enum BrowserCommands {
     #[command(name = "path")]
     Path,
 
-    /// Manage and configure browser extensions (Automation MV3 and custom extensions)
+    /// Manage and configure custom browser extensions
     #[command(name = "ext")]
     Ext {
         #[command(subcommand)]
@@ -853,7 +736,7 @@ pub enum BrowserCommands {
         #[arg(value_name = "URL")]
         url: Option<String>,
 
-        /// Enable Chrome DevTools Protocol (CDP) for automation (auto-allocates free port if --port is omitted)
+        /// Enable Chrome DevTools Protocol (CDP) on an explicit or auto-allocated port
         #[arg(long)]
         cdp: bool,
 
@@ -877,7 +760,7 @@ pub enum BrowserCommands {
         #[arg(long)]
         proxy: Option<String>,
 
-        /// Automation mode: 'extension' (Zero-port ultra-stealth default) or 'driver' (CDP DevTools gateway)
+        /// Launch mode: 'extension' or 'driver' (CDP DevTools gateway)
         #[arg(short, long, default_value = "extension")]
         mode: String,
 
@@ -1206,7 +1089,7 @@ pub enum ExtCommands {
     /// Download and install an extension package from scoop catalog
     #[command(name = "install")]
     Install {
-        /// Extension ID from catalog (e.g. 'automation', 'ublock', 'cookie-injector')
+        /// Extension ID from catalog (e.g. 'ublock', 'cookie-injector')
         id: String,
 
         /// Force re-download and overwrite existing installation
@@ -1232,7 +1115,7 @@ pub enum ExtCommands {
         id: String,
     },
 
-    /// Enable an extension for automationted browser sessions
+    /// Enable an extension for browser profile sessions
     #[command(name = "enable")]
     Enable {
         /// Extension ID to enable
@@ -1249,16 +1132,14 @@ pub enum ExtCommands {
     /// Show detailed metadata and manifest for an extension
     #[command(name = "info")]
     Info {
-        /// Extension ID to inspect (defaults to 'automation')
-        #[arg(default_value = "automation")]
+        /// Extension ID to inspect
         id: String,
     },
 
-    /// Print the absolute filesystem path of an extension (defaults to 'automation')
+    /// Print the absolute filesystem path of an installed extension
     #[command(name = "path")]
     Path {
-        /// Extension ID (defaults to 'automation')
-        #[arg(default_value = "automation")]
+        /// Extension ID
         id: String,
     },
 
@@ -1272,67 +1153,6 @@ pub enum ExtCommands {
         /// Target browser to launch (chrome, edge, brave)
         #[arg(short, long, default_value = "chrome")]
         browser: String,
-    },
-}
-
-#[derive(Subcommand, Debug)]
-pub enum WorkflowCommands {
-    /// List all workflows stored in the Cloud (operon.workflows)
-    #[command(name = "list")]
-    List {
-        /// Filter workflows by keyword (name, ID, or description)
-        #[arg(short, long)]
-        search: Option<String>,
-
-        #[command(flatten)]
-        format: crate::ui::FormatArgs,
-    },
-
-    /// Import a workflow file (.json) into the Cloud (operon.workflows)
-    #[command(name = "import")]
-    Import {
-        /// Path to workflow JSON file (.workflow.json or .json)
-        #[arg(value_name = "FILE")]
-        file: PathBuf,
-
-        /// Custom identifier for the workflow
-        #[arg(long)]
-        id: Option<String>,
-
-        /// Custom display name for the workflow
-        #[arg(short, long)]
-        name: Option<String>,
-
-        /// Custom description for the workflow
-        #[arg(short, long)]
-        description: Option<String>,
-    },
-
-    /// Export a workflow from the Cloud to a JSON file
-    Export {
-        /// Workflow ID or Name to export
-        #[arg(value_name = "WORKFLOW_ID")]
-        id: String,
-
-        /// Destination file path (default: <id>.workflow.json)
-        #[arg(short, long)]
-        output: Option<PathBuf>,
-    },
-
-    /// Inspect details, triggers, parameters, and block sequence of a stored workflow
-    #[command(name = "info")]
-    Info {
-        /// Workflow ID or Name
-        #[arg(value_name = "WORKFLOW_ID")]
-        id: String,
-    },
-
-    /// Delete a workflow from the Cloud (soft delete)
-    #[command(name = "delete")]
-    Delete {
-        /// Workflow ID to delete
-        #[arg(value_name = "WORKFLOW_ID")]
-        id: String,
     },
 }
 
@@ -1369,7 +1189,7 @@ pub struct SetupArgs {
     #[arg(short, long)]
     pub force: bool,
 
-    /// Assume yes to all interactive prompts (automationted onboarding)
+    /// Assume yes to all interactive prompts (non-interactive onboarding)
     #[arg(short = 'y', long)]
     pub yes: bool,
 }

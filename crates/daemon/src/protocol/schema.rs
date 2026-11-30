@@ -11,10 +11,6 @@ pub type JobId = String;
 pub enum DriverType {
     Shell,
     Agent,
-    /// Canonical name is `automation` (AGENTS.md §1 — legacy `automa` is deprecated). The
-    /// `Display`/driver-map already write `automation`; serde was the last hold-out.
-    #[serde(rename = "automation")]
-    Automa,
     Browser,
     Http,
     #[serde(untagged)]
@@ -26,7 +22,6 @@ impl std::fmt::Display for DriverType {
         match self {
             DriverType::Shell => write!(f, "shell"),
             DriverType::Agent => write!(f, "agent"),
-            DriverType::Automa => write!(f, "automation"),
             DriverType::Browser => write!(f, "browser"),
             DriverType::Http => write!(f, "http"),
             DriverType::Custom(s) => write!(f, "{}", s),
@@ -175,11 +170,6 @@ impl Job {
             timeout_ms: default_timeout_ms(),
             created_at: Some(Utc::now()),
         }
-    }
-
-    /// Attempt to parse payload into strongly-typed AutomaJobPayload
-    pub fn as_automa_payload(&self) -> Result<AutomaJobPayload, serde_json::Error> {
-        serde_json::from_value(self.payload.clone())
     }
 
     /// Attempt to parse payload into strongly-typed BrowserJobPayload
@@ -353,272 +343,6 @@ pub struct BrowserConfig {
     pub close_browser_on_finish: bool,
 }
 
-/// Convenience enum allowing `browser` to be specified as either a structured `BrowserConfig`
-/// or a standard `BrowserType` (e.g. "chromium", "firefox", "stealth")
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(untagged)]
-#[allow(clippy::large_enum_variant)]
-pub enum BrowserConfigOrName {
-    Config(BrowserConfig),
-    Type(BrowserType),
-}
-
-impl Default for BrowserConfigOrName {
-    fn default() -> Self {
-        BrowserConfigOrName::Config(BrowserConfig::default())
-    }
-}
-
-/// Typed specification for a workflow to be executed by the Automa driver
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
-pub struct WorkflowConfig {
-    /// Path or ID of the workflow file to execute (e.g. "workflows/scrape.json")
-    #[serde(default, alias = "file", alias = "workflowPath", alias = "id")]
-    pub path: String,
-    /// Dynamic runtime variables passed into workflow interpolation ({{ variables.key }})
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        alias = "params",
-        alias = "vars"
-    )]
-    pub variables: Option<HashMap<String, serde_json::Value>>,
-    /// Optional inline workflow JSON graph / DAG specification
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        alias = "workflowData",
-        alias = "flow",
-        alias = "data"
-    )]
-    pub data: Option<serde_json::Value>,
-}
-
-impl WorkflowConfig {
-    pub fn new(path: impl Into<String>) -> Self {
-        Self {
-            path: path.into(),
-            variables: None,
-            data: None,
-        }
-    }
-
-    pub fn with_variables(mut self, vars: HashMap<String, serde_json::Value>) -> Self {
-        self.variables = Some(vars);
-        self
-    }
-}
-
-/// Allows either a structured `WorkflowConfig` object (with `path: string` and `variables`)
-/// or a raw path string for backward-compatibility.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(untagged)]
-pub enum WorkflowTarget {
-    Config(WorkflowConfig),
-    Path(String),
-}
-
-impl WorkflowTarget {
-    pub fn path(&self) -> &str {
-        match self {
-            WorkflowTarget::Config(c) => &c.path,
-            WorkflowTarget::Path(p) => p.as_str(),
-        }
-    }
-}
-
-impl std::ops::Deref for WorkflowTarget {
-    type Target = str;
-    fn deref(&self) -> &Self::Target {
-        self.path()
-    }
-}
-
-impl From<&str> for WorkflowTarget {
-    fn from(s: &str) -> Self {
-        WorkflowTarget::Path(s.to_string())
-    }
-}
-
-impl From<String> for WorkflowTarget {
-    fn from(s: String) -> Self {
-        WorkflowTarget::Path(s)
-    }
-}
-
-impl From<WorkflowConfig> for WorkflowTarget {
-    fn from(cfg: WorkflowConfig) -> Self {
-        WorkflowTarget::Config(cfg)
-    }
-}
-
-/// Typed specification for Automa workflow execution jobs
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
-pub struct AutomaJobPayload {
-    /// Workflow configuration (object with `path: string` and `variables`, or path string)
-    #[serde(default, alias = "workflowPath", alias = "workflowId", alias = "file")]
-    pub workflow: Option<WorkflowTarget>,
-    /// Inline workflow graph / DAG specification (nodes, edges, drawflow)
-    #[serde(default, alias = "workflowData", alias = "flow")]
-    pub workflow_data: Option<serde_json::Value>,
-    /// Dynamic runtime variables passed into workflow interpolation ({{ variables.key }})
-    #[serde(default, alias = "params", alias = "vars")]
-    pub variables: Option<HashMap<String, serde_json::Value>>,
-    /// Dedicated browser execution environment configuration (struct or standard browser type)
-    #[serde(default)]
-    pub browser: Option<BrowserConfigOrName>,
-    // --- Flat convenience aliases for browser configuration ---
-    #[serde(default, alias = "browserId")]
-    pub browser_id: Option<String>,
-    #[serde(default, alias = "browserType", alias = "engine")]
-    pub browser_type: Option<BrowserType>,
-    #[serde(default)]
-    pub headless: Option<bool>,
-    #[serde(default, alias = "closeBrowserOnFinish")]
-    pub close_browser_on_finish: Option<bool>,
-    #[serde(default)]
-    pub proxy: Option<ProxyConfig>,
-    #[serde(default)]
-    pub fingerprint: Option<FingerprintConfig>,
-    // --- Automa execution settings ---
-    /// Enable debug mode for verbose step-by-step logs
-    #[serde(default, alias = "debugMode")]
-    pub debug: Option<bool>,
-    /// Target execution CLI binary name ("operon", "automation", "automation-core")
-    #[serde(default)]
-    pub target: Option<String>,
-    /// Timeout in milliseconds (if overriding job-level timeout)
-    #[serde(default, alias = "timeoutMs")]
-    pub timeout_ms: Option<u64>,
-}
-
-impl AutomaJobPayload {
-    /// Returns the workflow path if configured
-    pub fn workflow_path(&self) -> Option<&str> {
-        match &self.workflow {
-            Some(WorkflowTarget::Config(cfg)) => {
-                if cfg.path.is_empty() {
-                    None
-                } else {
-                    Some(cfg.path.as_str())
-                }
-            }
-            Some(WorkflowTarget::Path(p)) => {
-                if p.is_empty() {
-                    None
-                } else {
-                    Some(p.as_str())
-                }
-            }
-            None => None,
-        }
-    }
-
-    /// Resolves the workflow target into a structured WorkflowConfig
-    pub fn resolved_workflow_config(&self) -> WorkflowConfig {
-        match &self.workflow {
-            Some(WorkflowTarget::Config(cfg)) => {
-                let mut c = cfg.clone();
-                if c.variables.is_none() && self.variables.is_some() {
-                    c.variables = self.variables.clone();
-                }
-                if c.data.is_none() && self.workflow_data.is_some() {
-                    c.data = self.workflow_data.clone();
-                }
-                c
-            }
-            Some(WorkflowTarget::Path(p)) => WorkflowConfig {
-                path: p.clone(),
-                variables: self.variables.clone(),
-                data: self.workflow_data.clone(),
-            },
-            None => WorkflowConfig {
-                path: String::new(),
-                variables: self.variables.clone(),
-                data: self.workflow_data.clone(),
-            },
-        }
-    }
-
-    /// Resolves effective browser configuration by combining the `browser` block with flat shortcut fields
-    pub fn resolved_browser_config(&self) -> BrowserConfig {
-        let mut cfg = match &self.browser {
-            Some(BrowserConfigOrName::Config(c)) => c.clone(),
-            Some(BrowserConfigOrName::Type(t)) => BrowserConfig {
-                browser_type: Some(t.clone()),
-                ..Default::default()
-            },
-            None => BrowserConfig::default(),
-        };
-        if let Some(ref bid) = self.browser_id {
-            cfg.browser_id = Some(bid.clone());
-        }
-        if let Some(ref btype) = self.browser_type {
-            cfg.browser_type = Some(btype.clone());
-        }
-        if let Some(h) = self.headless {
-            cfg.headless = Some(h);
-        }
-        if let Some(c) = self.close_browser_on_finish {
-            cfg.close_browser_on_finish = c;
-        }
-        if let Some(ref p) = self.proxy {
-            cfg.proxy = Some(p.clone());
-        }
-        if let Some(ref f) = self.fingerprint {
-            cfg.fingerprint = Some(f.clone());
-        }
-        cfg
-    }
-
-    /// Converts this payload into CLI arguments for `opn automation run`
-    pub fn build_cli_args(&self) -> Vec<String> {
-        let mut args = vec!["run".to_string()];
-        let wf_cfg = self.resolved_workflow_config();
-
-        if !wf_cfg.path.is_empty() {
-            args.push("--workflow".to_string());
-            args.push(wf_cfg.path.clone());
-        } else if let Some(ref data) = wf_cfg.data {
-            args.push("--workflow-json".to_string());
-            args.push(serde_json::to_string(data).unwrap_or_default());
-        }
-
-        let browser_cfg = self.resolved_browser_config();
-        let headless = browser_cfg.headless.unwrap_or(true);
-        if headless {
-            if let Some(ref btype) = browser_cfg.browser_type {
-                args.push(btype.default_headless_flag().to_string());
-            } else {
-                args.push("--headless".to_string());
-            }
-        }
-
-        if let Some(ref btype) = browser_cfg.browser_type {
-            args.push("--browser".to_string());
-            args.push(btype.to_string());
-        }
-
-        if let Some(ref bid) = browser_cfg.browser_id {
-            args.push("--browser-id".to_string());
-            args.push(bid.clone());
-        }
-
-        if let Some(ref vars) = wf_cfg.variables {
-            for (k, v) in vars {
-                let val_str = match v {
-                    serde_json::Value::String(s) => s.clone(),
-                    other => other.to_string(),
-                };
-                args.push("-p".to_string());
-                args.push(format!("{}={}", k, val_str));
-            }
-        }
-
-        args
-    }
-}
-
 /// Target action for standalone browser operations
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "lowercase")]
@@ -668,36 +392,6 @@ pub struct BrowserJobPayload {
     pub target: Option<String>,
 }
 
-/// Step execution log captured during an Automa workflow run
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct AutomaStepLog {
-    pub id: String,
-    pub name: String,
-    #[serde(default, alias = "blockId")]
-    pub block_id: Option<String>,
-    pub status: String,
-    #[serde(default, alias = "durationMs")]
-    pub duration_ms: Option<u64>,
-    #[serde(default)]
-    pub message: Option<String>,
-}
-
-/// Structured outcome payload for completed Automa workflow jobs
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
-pub struct AutomaJobOutput {
-    pub workflow_id: Option<String>,
-    pub status: String,
-    pub duration_ms: u64,
-    #[serde(default)]
-    pub tables: Option<Vec<serde_json::Value>>,
-    #[serde(default)]
-    pub variables: Option<HashMap<String, serde_json::Value>>,
-    #[serde(default)]
-    pub step_logs: Option<Vec<AutomaStepLog>>,
-    #[serde(default)]
-    pub artifacts: Option<Vec<String>>,
-}
-
 /// Structured outcome payload for completed Browser operations
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct BrowserJobOutput {
@@ -719,106 +413,12 @@ mod tests {
     #[test]
     fn test_driver_type_display_and_serde() {
         assert_eq!(DriverType::Browser.to_string(), "browser");
-        assert_eq!(DriverType::Automa.to_string(), "automation");
 
         let json = serde_json::to_string(&DriverType::Browser).unwrap();
         assert_eq!(json, "\"browser\"");
 
         let parsed: DriverType = serde_json::from_str("\"browser\"").unwrap();
         assert_eq!(parsed, DriverType::Browser);
-    }
-
-    #[test]
-    fn test_automa_payload_nested_browser_and_aliases() {
-        let json = serde_json::json!({
-            "workflowPath": "./fixtures/test_browser_workflow.json",
-            "debugMode": true,
-            "browser": {
-                "browserType": "chromium",
-                "browserId": "test_profile",
-                "headless": false,
-                "proxy": {
-                    "server": "socks5://127.0.0.1:1080",
-                    "disableUdp": true
-                },
-                "fingerprint": {
-                    "seed": 133742,
-                    "platform": "windows",
-                    "timezone": "Asia/Ho_Chi_Minh"
-                }
-            },
-            "variables": {
-                "keyword": "runner"
-            }
-        });
-
-        let payload: AutomaJobPayload = serde_json::from_value(json).unwrap();
-        assert_eq!(
-            payload.workflow.as_deref(),
-            Some("./fixtures/test_browser_workflow.json")
-        );
-        assert_eq!(payload.debug, Some(true));
-
-        let browser_cfg = payload.resolved_browser_config();
-        assert_eq!(browser_cfg.browser_type, Some(BrowserType::Chromium));
-        assert_eq!(browser_cfg.browser_id.as_deref(), Some("test_profile"));
-        assert_eq!(browser_cfg.headless, Some(false));
-
-        let proxy = browser_cfg.proxy.unwrap();
-        assert_eq!(proxy.server, "socks5://127.0.0.1:1080");
-        assert!(proxy.disable_udp);
-
-        let fp = browser_cfg.fingerprint.unwrap();
-        assert_eq!(fp.seed, Some(133742));
-        assert_eq!(fp.timezone.as_deref(), Some("Asia/Ho_Chi_Minh"));
-
-        let args = payload.build_cli_args();
-        assert!(args.contains(&"--workflow".to_string()));
-        assert!(args.contains(&"./fixtures/test_browser_workflow.json".to_string()));
-        assert!(args.contains(&"--browser".to_string()));
-        assert!(args.contains(&"chromium".to_string()));
-        assert!(args.contains(&"--browser-id".to_string()));
-        assert!(args.contains(&"test_profile".to_string()));
-    }
-
-    #[test]
-    fn test_automa_payload_flat_shortcuts() {
-        let json = serde_json::json!({
-            "workflow": "my_flow",
-            "headless": true,
-            "browserId": "flat_worker",
-            "browser": "stealth"
-        });
-
-        let payload: AutomaJobPayload = serde_json::from_value(json).unwrap();
-        let browser_cfg = payload.resolved_browser_config();
-        assert_eq!(browser_cfg.browser_id.as_deref(), Some("flat_worker"));
-        assert_eq!(browser_cfg.browser_type, Some(BrowserType::Chromium));
-        assert_eq!(browser_cfg.headless, Some(true));
-
-        let args = payload.build_cli_args();
-        assert!(args.contains(&"--browser".to_string()));
-        assert!(args.contains(&"chromium".to_string()));
-    }
-
-    #[test]
-    fn test_automa_payload_firefox() {
-        let json = serde_json::json!({
-            "workflow": "firefox_flow.json",
-            "browser": "firefox",
-            "headless": true
-        });
-
-        let payload: AutomaJobPayload = serde_json::from_value(json).unwrap();
-        let browser = payload.resolved_browser_config();
-        assert_eq!(browser.browser_type, Some(BrowserType::Firefox));
-        assert!(browser.browser_type.as_ref().unwrap().is_firefox());
-        assert!(!browser.browser_type.as_ref().unwrap().is_chromium());
-
-        let args = payload.build_cli_args();
-        assert!(args.contains(&"--browser".to_string()));
-        assert!(args.contains(&"firefox".to_string()));
-        assert!(args.contains(&"--headless".to_string()));
     }
 
     #[test]
@@ -861,108 +461,6 @@ mod tests {
     }
 
     #[test]
-    fn test_job_as_automa_and_browser_payload() {
-        let job = Job {
-            id: "job-101".to_string(),
-            driver: DriverType::Automa,
-            payload: serde_json::json!({
-                "workflow": "test.json",
-                "headless": true
-            }),
-            cwd: None,
-            env: None,
-            timeout_ms: 10_000,
-            created_at: None,
-        };
-
-        let automa_payload = job.as_automa_payload().unwrap();
-        assert_eq!(automa_payload.workflow.as_deref(), Some("test.json"));
-    }
-
-    #[test]
-    fn test_fixture_automa_with_browser() {
-        let fixture_str = include_str!("../../fixtures/job_automa_with_browser.json");
-        let job: Job = serde_json::from_str(fixture_str).unwrap();
-        assert_eq!(job.driver, DriverType::Automa);
-        assert_eq!(job.id, "job-automation-stealth-001");
-
-        let automation = job.as_automa_payload().unwrap();
-        assert_eq!(
-            automation.workflow.as_deref(),
-            Some("./fixtures/test_browser_workflow.json")
-        );
-        assert_eq!(
-            automation.workflow_path(),
-            Some("./fixtures/test_browser_workflow.json")
-        );
-        let wf_cfg = automation.resolved_workflow_config();
-        assert_eq!(wf_cfg.path, "./fixtures/test_browser_workflow.json");
-        let wf_vars = wf_cfg.variables.unwrap();
-        assert_eq!(
-            wf_vars.get("target_domain").and_then(|v| v.as_str()),
-            Some("example.com")
-        );
-        assert_eq!(wf_vars.get("max_retries").and_then(|v| v.as_i64()), Some(3));
-        assert_eq!(automation.debug, Some(true));
-
-        let browser = automation.resolved_browser_config();
-        assert_eq!(browser.browser_type, Some(BrowserType::Chromium));
-        assert_eq!(browser.version.as_deref(), Some("148"));
-        assert_eq!(browser.browser_id.as_deref(), Some("sandbox_worker_01"));
-        assert_eq!(browser.headless, Some(true));
-
-        let proxy = browser.proxy.unwrap();
-        assert_eq!(proxy.server, "socks5://127.0.0.1:1080");
-        assert!(proxy.disable_udp);
-
-        let fp = browser.fingerprint.unwrap();
-        assert_eq!(fp.seed, Some(133742));
-        assert_eq!(fp.platform.as_deref(), Some("windows"));
-        assert_eq!(fp.brand.as_deref(), Some("Chrome"));
-        assert_eq!(fp.brand_version.as_deref(), Some("148.0.7778.215"));
-        assert_eq!(fp.hardware_concurrency, Some(8));
-        assert_eq!(fp.timezone.as_deref(), Some("Asia/Ho_Chi_Minh"));
-        assert_eq!(fp.lang.as_deref(), Some("vi-VN"));
-
-        let window = browser.window_size.unwrap();
-        assert_eq!(window.width, 1920);
-        assert_eq!(window.height, 1080);
-    }
-
-    #[test]
-    fn test_automa_payload_workflow_object() {
-        let json = serde_json::json!({
-            "workflow": {
-                "path": "./workflows/data_miner.json",
-                "variables": {
-                    "depth": 3,
-                    "target": "https://api.operon.dev"
-                }
-            },
-            "browser": "chromium"
-        });
-
-        let payload: AutomaJobPayload = serde_json::from_value(json).unwrap();
-        assert_eq!(payload.workflow_path(), Some("./workflows/data_miner.json"));
-
-        let wf_cfg = payload.resolved_workflow_config();
-        assert_eq!(wf_cfg.path, "./workflows/data_miner.json");
-        let vars = wf_cfg.variables.unwrap();
-        assert_eq!(vars.get("depth").and_then(|v| v.as_i64()), Some(3));
-        assert_eq!(
-            vars.get("target").and_then(|v| v.as_str()),
-            Some("https://api.operon.dev")
-        );
-
-        let args = payload.build_cli_args();
-        assert!(args.contains(&"--workflow".to_string()));
-        assert!(args.contains(&"./workflows/data_miner.json".to_string()));
-        assert!(args.contains(&"-p".to_string()));
-        assert!(args.contains(&"depth=3".to_string()));
-        assert!(args.contains(&"target=https://api.operon.dev".to_string()));
-    }
-
-    #[test]
     fn test_fixture_browser_standalone() {
         let fixture_str = include_str!("../../fixtures/job_browser_standalone.json");
         let job: Job = serde_json::from_str(fixture_str).unwrap();
@@ -970,44 +468,5 @@ mod tests {
 
         let browser_payload = job.as_browser_payload().unwrap();
         assert_eq!(browser_payload.action, BrowserAction::Status);
-    }
-
-    #[test]
-    fn test_fixture_automa_with_firefox() {
-        let fixture_str = include_str!("../../fixtures/job_automa_with_firefox.json");
-        let job: Job = serde_json::from_str(fixture_str).unwrap();
-        assert_eq!(job.driver, DriverType::Automa);
-        assert_eq!(job.id, "job-automation-firefox-001");
-
-        let automation = job.as_automa_payload().unwrap();
-        assert_eq!(
-            automation.workflow.as_deref(),
-            Some("./fixtures/test_browser_workflow.json")
-        );
-        let wf_cfg = automation.resolved_workflow_config();
-        assert_eq!(wf_cfg.path, "./fixtures/test_browser_workflow.json");
-        let vars = wf_cfg.variables.unwrap();
-        assert_eq!(
-            vars.get("browser_engine").and_then(|v| v.as_str()),
-            Some("gecko")
-        );
-
-        let browser = automation.resolved_browser_config();
-        assert_eq!(browser.browser_type, Some(BrowserType::Firefox));
-        assert!(browser.browser_type.as_ref().unwrap().is_firefox());
-        assert_eq!(browser.browser_id.as_deref(), Some("firefox_sandbox_01"));
-        assert_eq!(browser.headless, Some(true));
-
-        let proxy = browser.proxy.unwrap();
-        assert_eq!(proxy.server, "socks5://127.0.0.1:1080");
-
-        let window = browser.window_size.unwrap();
-        assert_eq!(window.width, 1440);
-        assert_eq!(window.height, 900);
-
-        let args = automation.build_cli_args();
-        assert!(args.contains(&"--browser".to_string()));
-        assert!(args.contains(&"firefox".to_string()));
-        assert!(args.contains(&"--headless".to_string()));
     }
 }

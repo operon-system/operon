@@ -1,4 +1,4 @@
-### Automation Runner - Cloud Auth, Multi-Workspace Pairing & Device Enrollment
+### Operon Core - Cloud Auth, Multi-Workspace Pairing & Device Enrollment
 @baseUrl = http://127.0.0.1:8765
 @cloudUrl = https://dswhacsoaxgpfnkaxnhz.supabase.co
 @contentType = application/json
@@ -22,7 +22,7 @@ apikey: {{anonKey}}
   "email": "dev@test.local",
   "password": "Password!12345",
   "data": {
-    "full_name": "Dev Automation Specialist"
+    "full_name": "Dev Operon Specialist"
   }
 }
 
