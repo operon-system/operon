@@ -25,7 +25,5 @@ Contracts, glossary, ADRs, and delivery specs for `operon-system/operon`.
 | **Workspace** | [`003-workspace/001-management.md`](specs/003-workspace/001-management.md) | `implemented` | Multi-workspace CRUD, `WorkspaceSelector` & daemon switching |
 | **Sync & Cloud** | [`004-data-sync/001-erd-sync.md`](specs/004-data-sync/001-erd-sync.md) | `implemented` | Local SQLite, 3 Supabase migrations, `public.*` RPCs & Secret Store (next: `supabase db reset` runtime check) |
 | **CLI** | [`005-cli/001-overview.md`](specs/005-cli/001-overview.md) | `implemented` | `operon` / `opn` CLI, `daemon :8765`, install scripts, `desk` & `update` |
-| **Browsers** | [`006-browsers/001-crud.md`](specs/006-browsers/001-crud.md) | `implemented` | `browser profile` CRUD API, SQLite & orphan directory recovery |
-| **Browsers** | [`006-browsers/002-antidetect-runtime.md`](specs/006-browsers/002-antidetect-runtime.md) | `implemented` | `browser driver` download, store & resolution |
-| **Browsers** | [`006-browsers/003-console-ui.md`](specs/006-browsers/003-console-ui.md) | `implemented` | `/browsers/index` UI & SSE updates |
+| **Browsers** | [`006-browsers/001-browsers.md`](specs/006-browsers/001-browsers.md) | `implemented` | `browser profile` lifecycle, `browser driver` runtime & `/browsers/index` UI |
 | **Tasks** | [`007-tasks/001-tasks-and-jobs.md`](specs/007-tasks/001-tasks-and-jobs.md) | `implemented` | `task` ↔ `browser profile` ↔ `job` rules (next: run `job` from `/tasks/index`, 1 active `job` per profile) |

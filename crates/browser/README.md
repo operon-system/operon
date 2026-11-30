@@ -13,7 +13,7 @@ opn browser install 148
 ## Documentation
 
 - [Project Overview](../../README.md)
-- [Browser Specs](../../docs/specs/006-browsers/001-crud.md)
+- [Browser Spec](../../docs/specs/006-browsers/001-browsers.md)
 
 ## License
 
