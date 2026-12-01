@@ -89,6 +89,7 @@ fn is_valid_proxy_scheme(proxy: &str) -> bool {
 
 /// Parse CSV text containing browser profiles (5+ columns, RFC-4180 quoted)
 pub fn parse_csv_profiles(csv_string: &str) -> Vec<CsvBrowserProfile> {
+    let csv_string = csv_string.trim_start_matches('\u{FEFF}');
     let mut profiles = Vec::new();
     for line in csv_string.lines().skip(1) {
         if line.trim().is_empty() {
@@ -139,6 +140,7 @@ pub fn import_csv_into_db_with_workspace(
     csv_string: &str,
     default_workspace_id: Option<&str>,
 ) -> CsvImportReport {
+    let csv_string = csv_string.trim_start_matches('\u{FEFF}');
     let resolved_workspace = default_workspace_id
         .map(str::trim)
         .filter(|s| !s.is_empty())
@@ -311,5 +313,18 @@ mod tests {
             .list_browsers(Some("workspace-custom"), None, None, None)
             .unwrap();
         assert_eq!(items.len(), 2);
+    }
+
+    #[test]
+    fn test_import_csv_strips_utf8_bom() {
+        let db = OperonDb::new_in_memory().unwrap();
+        let csv =
+            "\u{FEFF}id,name,userAgent,timezone,proxy,group,tags\np_bom,BOM Profile,,UTC,,,vip|bom";
+        let report = import_csv_into_db_with_workspace(&db, csv, None);
+        assert_eq!(report.imported, 1);
+        assert_eq!(report.skipped, 0);
+        let parsed = parse_csv_profiles(csv);
+        assert_eq!(parsed.len(), 1);
+        assert_eq!(parsed[0].id.as_deref(), Some("p_bom"));
     }
 }
