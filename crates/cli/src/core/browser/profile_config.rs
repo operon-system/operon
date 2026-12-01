@@ -166,6 +166,33 @@ pub fn generate_fingerprint_defaults(
     }
 }
 
+pub fn apply_preset_config(
+    preset_id: Option<&str>,
+    user_agent: Option<String>,
+    input: Option<FingerprintConfig>,
+) -> Result<(Option<String>, Option<FingerprintConfig>), ApiError> {
+    let Some(raw) = preset_id.map(str::trim).filter(|s| !s.is_empty()) else {
+        return Ok((user_agent, input));
+    };
+    let preset = browser::BrowserPreset::parse_str(raw).ok_or_else(|| {
+        ApiError::BadRequest(format!(
+            "Unknown browser preset '{}' (supported: win11_chrome_148, win10_chrome_148, macos_arm_chrome_148, linux_x64_chrome_148)",
+            raw
+        ))
+    })?;
+    let spec = preset.spec();
+    let mut fp = input.unwrap_or_default();
+    fp.os_platform = Some(spec.os_platform.to_string());
+    fp.os_version = Some(spec.os_version.to_string());
+    fp.hardware_concurrency = Some(spec.hardware_concurrency);
+    fp.device_memory_gb = Some(spec.device_memory_gb);
+    fp.screen_width = Some(spec.screen_width);
+    fp.screen_height = Some(spec.screen_height);
+    fp.device_pixel_ratio = Some(spec.device_pixel_ratio);
+    let next_ua = user_agent.or_else(|| Some(spec.user_agent.to_string()));
+    Ok((next_ua, Some(fp)))
+}
+
 pub fn push_antidetect_args(
     args: &mut Vec<String>,
     fp: &FingerprintConfig,
@@ -207,8 +234,16 @@ pub fn push_antidetect_args(
     if let Some(dpr) = fp.device_pixel_ratio {
         args.push(format!("--force-device-scale-factor={:.2}", dpr));
     }
-    if has_proxy && fp.webrtc_mode.as_deref() != Some("default") {
-        args.push("--disable-non-proxied-udp".to_string());
+    match fp.webrtc_mode.as_deref() {
+        Some("disabled") => {
+            args.push("--webrtc-ip-handling-policy=disable_non_proxied_udp".to_string());
+            args.push("--enforce-webrtc-ip-permission-check".to_string());
+        }
+        Some("default") => {}
+        _ if has_proxy => {
+            args.push("--disable-non-proxied-udp".to_string());
+        }
+        _ => {}
     }
 }
 

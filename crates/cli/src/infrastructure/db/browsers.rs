@@ -43,14 +43,19 @@ pub struct Browser {
     pub user_agent: Option<String>,
     pub timezone: Option<String>,
     pub proxy: Option<String>,
+    pub proxy_id: Option<String>,
     pub extensions: Option<Vec<String>>,
     pub fingerprint_config: FingerprintConfig,
     pub startup_flags: Vec<String>,
+    pub startup_urls: Vec<String>,
+    pub deleted_at: Option<String>,
+    pub storage_hash: Option<String>,
+    pub cloud_synced_at: Option<String>,
     pub created_at: String,
     pub updated_at: String,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct CreateBrowserRecord<'a> {
     pub id: &'a str,
     pub workspace_id: &'a str,
@@ -60,9 +65,11 @@ pub struct CreateBrowserRecord<'a> {
     pub user_agent: Option<&'a str>,
     pub timezone: Option<&'a str>,
     pub proxy: Option<&'a str>,
+    pub proxy_id: Option<&'a str>,
     pub extensions: Option<&'a [String]>,
     pub fingerprint_config: Option<&'a FingerprintConfig>,
     pub startup_flags: Option<&'a [String]>,
+    pub startup_urls: Option<&'a [String]>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -73,9 +80,11 @@ pub struct PatchBrowserRecord<'a> {
     pub user_agent: Option<Option<&'a str>>,
     pub timezone: Option<Option<&'a str>>,
     pub proxy: Option<Option<&'a str>>,
+    pub proxy_id: Option<Option<&'a str>>,
     pub extensions: Option<&'a [String]>,
     pub fingerprint_config: Option<&'a FingerprintConfig>,
     pub startup_flags: Option<&'a [String]>,
+    pub startup_urls: Option<&'a [String]>,
 }
 
 fn parse_extensions(raw: Option<String>) -> Vec<String> {
@@ -101,9 +110,10 @@ fn parse_fingerprint(raw: Option<String>) -> FingerprintConfig {
 
 fn map_browser_row(row: &rusqlite::Row<'_>) -> Result<Browser> {
     let tags_raw: Option<String> = row.get(4)?;
-    let exts_raw: Option<String> = row.get(8)?;
-    let fp_raw: Option<String> = row.get(9)?;
-    let flags_raw: Option<String> = row.get(10)?;
+    let exts_raw: Option<String> = row.get(9)?;
+    let fp_raw: Option<String> = row.get(10)?;
+    let flags_raw: Option<String> = row.get(11)?;
+    let urls_raw: Option<String> = row.get(12)?;
 
     Ok(Browser {
         id: row.get(0)?,
@@ -116,15 +126,20 @@ fn map_browser_row(row: &rusqlite::Row<'_>) -> Result<Browser> {
         user_agent: row.get(5)?,
         timezone: row.get(6)?,
         proxy: row.get(7)?,
+        proxy_id: row.get(8)?,
         extensions: Some(parse_extensions(exts_raw)),
         fingerprint_config: parse_fingerprint(fp_raw),
         startup_flags: parse_string_vec(flags_raw),
-        created_at: row.get(11)?,
-        updated_at: row.get(12)?,
+        startup_urls: parse_string_vec(urls_raw),
+        deleted_at: row.get(13)?,
+        storage_hash: row.get(14)?,
+        cloud_synced_at: row.get(15)?,
+        created_at: row.get(16)?,
+        updated_at: row.get(17)?,
     })
 }
 
-const BROWSER_SELECT_COLS: &str = "id, workspace_id, name, group_name, tags, user_agent, timezone, proxy, extensions, fingerprint_config, startup_flags, created_at, updated_at";
+const BROWSER_SELECT_COLS: &str = "id, workspace_id, name, group_name, tags, user_agent, timezone, proxy, proxy_id, extensions, fingerprint_config, startup_flags, startup_urls, deleted_at, storage_hash, cloud_synced_at, created_at, updated_at";
 
 pub struct SqliteBrowserRepository<'a> {
     pub conn: &'a Connection,
@@ -158,9 +173,13 @@ impl<'a> SqliteBrowserRepository<'a> {
             .startup_flags
             .map(|f| serde_json::to_string(f).unwrap_or_else(|_| "[]".to_string()))
             .unwrap_or_else(|| "[]".to_string());
+        let urls_json = input
+            .startup_urls
+            .map(|u| serde_json::to_string(u).unwrap_or_else(|_| "[]".to_string()))
+            .unwrap_or_else(|| "[]".to_string());
 
         self.conn.execute(
-            "INSERT INTO browsers (id, workspace_id, name, group_name, tags, user_agent, timezone, proxy, extensions, fingerprint_config, startup_flags) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+            "INSERT INTO browsers (id, workspace_id, name, group_name, tags, user_agent, timezone, proxy, proxy_id, extensions, fingerprint_config, startup_flags, startup_urls) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
             params![
                 input.id,
                 workspace_id,
@@ -170,9 +189,11 @@ impl<'a> SqliteBrowserRepository<'a> {
                 input.user_agent,
                 input.timezone,
                 input.proxy,
+                input.proxy_id,
                 exts_json,
                 fp_json,
-                flags_json
+                flags_json,
+                urls_json
             ],
         )?;
         Ok(())
@@ -191,14 +212,11 @@ impl<'a> SqliteBrowserRepository<'a> {
             id,
             workspace_id: DEFAULT_WORKSPACE_ID,
             name,
-            group_name: None,
-            tags: None,
             user_agent,
             timezone,
             proxy,
             extensions,
-            fingerprint_config: None,
-            startup_flags: None,
+            ..Default::default()
         })
     }
 
@@ -221,7 +239,7 @@ impl<'a> SqliteBrowserRepository<'a> {
         match (workspace_clean, search_pattern) {
             (Some(tid), Some(pattern)) => {
                 let sql = format!(
-                    "SELECT {BROWSER_SELECT_COLS} FROM browsers WHERE workspace_id = ?1 AND (name LIKE ?2 OR id LIKE ?2 OR COALESCE(group_name, '') LIKE ?2 OR COALESCE(proxy, '') LIKE ?2) ORDER BY name ASC LIMIT ?3 OFFSET ?4"
+                    "SELECT {BROWSER_SELECT_COLS} FROM browsers WHERE deleted_at IS NULL AND workspace_id = ?1 AND (name LIKE ?2 OR id LIKE ?2 OR COALESCE(group_name, '') LIKE ?2 OR COALESCE(proxy, '') LIKE ?2) ORDER BY name ASC LIMIT ?3 OFFSET ?4"
                 );
                 let mut stmt = self.conn.prepare(&sql)?;
                 let rows = stmt.query_map(params![tid, pattern, l, o], map_browser_row)?;
@@ -231,7 +249,7 @@ impl<'a> SqliteBrowserRepository<'a> {
             }
             (Some(tid), None) => {
                 let sql = format!(
-                    "SELECT {BROWSER_SELECT_COLS} FROM browsers WHERE workspace_id = ?1 ORDER BY name ASC LIMIT ?2 OFFSET ?3"
+                    "SELECT {BROWSER_SELECT_COLS} FROM browsers WHERE deleted_at IS NULL AND workspace_id = ?1 ORDER BY name ASC LIMIT ?2 OFFSET ?3"
                 );
                 let mut stmt = self.conn.prepare(&sql)?;
                 let rows = stmt.query_map(params![tid, l, o], map_browser_row)?;
@@ -241,7 +259,7 @@ impl<'a> SqliteBrowserRepository<'a> {
             }
             (None, Some(pattern)) => {
                 let sql = format!(
-                    "SELECT {BROWSER_SELECT_COLS} FROM browsers WHERE (name LIKE ?1 OR id LIKE ?1 OR COALESCE(group_name, '') LIKE ?1 OR COALESCE(proxy, '') LIKE ?1) ORDER BY name ASC LIMIT ?2 OFFSET ?3"
+                    "SELECT {BROWSER_SELECT_COLS} FROM browsers WHERE deleted_at IS NULL AND (name LIKE ?1 OR id LIKE ?1 OR COALESCE(group_name, '') LIKE ?1 OR COALESCE(proxy, '') LIKE ?1) ORDER BY name ASC LIMIT ?2 OFFSET ?3"
                 );
                 let mut stmt = self.conn.prepare(&sql)?;
                 let rows = stmt.query_map(params![pattern, l, o], map_browser_row)?;
@@ -251,7 +269,7 @@ impl<'a> SqliteBrowserRepository<'a> {
             }
             (None, None) => {
                 let sql = format!(
-                    "SELECT {BROWSER_SELECT_COLS} FROM browsers ORDER BY name ASC LIMIT ?1 OFFSET ?2"
+                    "SELECT {BROWSER_SELECT_COLS} FROM browsers WHERE deleted_at IS NULL ORDER BY name ASC LIMIT ?1 OFFSET ?2"
                 );
                 let mut stmt = self.conn.prepare(&sql)?;
                 let rows = stmt.query_map(params![l, o], map_browser_row)?;
@@ -261,6 +279,29 @@ impl<'a> SqliteBrowserRepository<'a> {
             }
         }
 
+        Ok(browsers)
+    }
+
+    pub fn list_trashed_browsers(&self, workspace_id: Option<&str>) -> Result<Vec<Browser>> {
+        let workspace_clean = workspace_id.map(str::trim).filter(|s| !s.is_empty());
+        let mut browsers = Vec::new();
+        if let Some(tid) = workspace_clean {
+            let sql = format!(
+                "SELECT {BROWSER_SELECT_COLS} FROM browsers WHERE deleted_at IS NOT NULL AND workspace_id = ?1 ORDER BY deleted_at DESC"
+            );
+            let mut stmt = self.conn.prepare(&sql)?;
+            for row in stmt.query_map(params![tid], map_browser_row)? {
+                browsers.push(row?);
+            }
+        } else {
+            let sql = format!(
+                "SELECT {BROWSER_SELECT_COLS} FROM browsers WHERE deleted_at IS NOT NULL ORDER BY deleted_at DESC"
+            );
+            let mut stmt = self.conn.prepare(&sql)?;
+            for row in stmt.query_map([], map_browser_row)? {
+                browsers.push(row?);
+            }
+        }
         Ok(browsers)
     }
 
@@ -274,6 +315,20 @@ impl<'a> SqliteBrowserRepository<'a> {
     }
 
     pub fn get_browser(&self, id: &str) -> Result<Option<Browser>> {
+        let sql = format!(
+            "SELECT {BROWSER_SELECT_COLS} FROM browsers WHERE id = ?1 AND deleted_at IS NULL"
+        );
+        let mut stmt = self.conn.prepare(&sql)?;
+        let mut browser_iter = stmt.query_map(params![id], map_browser_row)?;
+
+        if let Some(browser) = browser_iter.next() {
+            Ok(Some(browser?))
+        } else {
+            Ok(None)
+        }
+    }
+
+    pub fn get_browser_including_trashed(&self, id: &str) -> Result<Option<Browser>> {
         let sql = format!("SELECT {BROWSER_SELECT_COLS} FROM browsers WHERE id = ?1");
         let mut stmt = self.conn.prepare(&sql)?;
         let mut browser_iter = stmt.query_map(params![id], map_browser_row)?;
@@ -311,6 +366,10 @@ impl<'a> SqliteBrowserRepository<'a> {
             Some(v) => v,
             None => existing.proxy.as_deref(),
         };
+        let next_proxy_id = match patch.proxy_id {
+            Some(v) => v,
+            None => existing.proxy_id.as_deref(),
+        };
         let next_exts_json = match patch.extensions {
             Some(e) => serde_json::to_string(e).unwrap_or_else(|_| "[]".to_string()),
             None => existing
@@ -330,9 +389,15 @@ impl<'a> SqliteBrowserRepository<'a> {
                 serde_json::to_string(&existing.startup_flags).unwrap_or_else(|_| "[]".to_string())
             }
         };
+        let next_urls_json = match patch.startup_urls {
+            Some(u) => serde_json::to_string(u).unwrap_or_else(|_| "[]".to_string()),
+            None => {
+                serde_json::to_string(&existing.startup_urls).unwrap_or_else(|_| "[]".to_string())
+            }
+        };
 
         let affected = self.conn.execute(
-            "UPDATE browsers SET name = ?1, group_name = ?2, tags = ?3, user_agent = ?4, timezone = ?5, proxy = ?6, extensions = ?7, fingerprint_config = ?8, startup_flags = ?9, updated_at = CURRENT_TIMESTAMP WHERE id = ?10",
+            "UPDATE browsers SET name = ?1, group_name = ?2, tags = ?3, user_agent = ?4, timezone = ?5, proxy = ?6, proxy_id = ?7, extensions = ?8, fingerprint_config = ?9, startup_flags = ?10, startup_urls = ?11, updated_at = CURRENT_TIMESTAMP WHERE id = ?12",
             params![
                 next_name,
                 next_group,
@@ -340,9 +405,11 @@ impl<'a> SqliteBrowserRepository<'a> {
                 next_ua,
                 next_tz,
                 next_proxy,
+                next_proxy_id,
                 next_exts_json,
                 next_fp_json,
                 next_flags_json,
+                next_urls_json,
                 id
             ],
         )?;
@@ -378,6 +445,27 @@ impl<'a> SqliteBrowserRepository<'a> {
         self.conn.execute(
             "UPDATE browsers SET workspace_id = ?1, updated_at = CURRENT_TIMESTAMP WHERE id = ?2",
             params![tid, id],
+        )
+    }
+
+    pub fn soft_delete_browser(&self, id: &str) -> Result<usize> {
+        self.conn.execute(
+            "UPDATE browsers SET deleted_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP WHERE id = ?1 AND deleted_at IS NULL",
+            params![id],
+        )
+    }
+
+    pub fn restore_browser(&self, id: &str) -> Result<usize> {
+        self.conn.execute(
+            "UPDATE browsers SET deleted_at = NULL, updated_at = CURRENT_TIMESTAMP WHERE id = ?1 AND deleted_at IS NOT NULL",
+            params![id],
+        )
+    }
+
+    pub fn update_sync_state(&self, id: &str, storage_hash: Option<&str>) -> Result<usize> {
+        self.conn.execute(
+            "UPDATE browsers SET storage_hash = COALESCE(?1, storage_hash), cloud_synced_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP WHERE id = ?2",
+            params![storage_hash, id],
         )
     }
 
@@ -428,6 +516,7 @@ mod tests {
             extensions: Some(&initial_exts),
             fingerprint_config: Some(&fp),
             startup_flags: None,
+            ..Default::default()
         })
         .unwrap();
 

@@ -1,3 +1,121 @@
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BrowserPreset {
+    Win11Chrome148,
+    Win10Chrome148,
+    MacosArmChrome148,
+    LinuxX64Chrome148,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BrowserPresetSpec {
+    pub id: &'static str,
+    pub label: &'static str,
+    pub os_platform: &'static str,
+    pub os_version: &'static str,
+    pub browser_brand: &'static str,
+    pub hardware_concurrency: u32,
+    pub device_memory_gb: u32,
+    pub screen_width: u32,
+    pub screen_height: u32,
+    pub device_pixel_ratio: f32,
+    pub user_agent: &'static str,
+    pub sec_ch_ua: &'static str,
+    pub sec_ch_ua_platform: &'static str,
+    pub sec_ch_ua_mobile: bool,
+}
+
+impl BrowserPreset {
+    pub fn parse_str(raw: &str) -> Option<Self> {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "win11_chrome_148" | "win11" => Some(Self::Win11Chrome148),
+            "win10_chrome_148" | "win10" | "windows" => Some(Self::Win10Chrome148),
+            "macos_arm_chrome_148" | "macos" | "macos_arm" => Some(Self::MacosArmChrome148),
+            "linux_x64_chrome_148" | "linux" | "linux_x64" => Some(Self::LinuxX64Chrome148),
+            _ => None,
+        }
+    }
+
+    pub fn spec(self) -> BrowserPresetSpec {
+        match self {
+            Self::Win11Chrome148 => BrowserPresetSpec {
+                id: "win11_chrome_148",
+                label: "Windows 11 · Chrome 148 (8c / 16GB · 1080p)",
+                os_platform: "windows",
+                os_version: "15.0.0",
+                browser_brand: "Chrome",
+                hardware_concurrency: 8,
+                device_memory_gb: 16,
+                screen_width: 1920,
+                screen_height: 1080,
+                device_pixel_ratio: 1.0,
+                user_agent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/148.0.0.0 Safari/537.36",
+                sec_ch_ua: "\"Chromium\";v=\"148\", \"Not A(Brand\";v=\"24\", \"Google Chrome\";v=\"148\"",
+                sec_ch_ua_platform: "\"Windows\"",
+                sec_ch_ua_mobile: false,
+            },
+            Self::Win10Chrome148 => BrowserPresetSpec {
+                id: "win10_chrome_148",
+                label: "Windows 10 · Chrome 148 (8c / 16GB · 1080p)",
+                os_platform: "windows",
+                os_version: "10.0.0",
+                browser_brand: "Chrome",
+                hardware_concurrency: 8,
+                device_memory_gb: 16,
+                screen_width: 1920,
+                screen_height: 1080,
+                device_pixel_ratio: 1.0,
+                user_agent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/148.0.0.0 Safari/537.36",
+                sec_ch_ua: "\"Chromium\";v=\"148\", \"Not A(Brand\";v=\"24\", \"Google Chrome\";v=\"148\"",
+                sec_ch_ua_platform: "\"Windows\"",
+                sec_ch_ua_mobile: false,
+            },
+            Self::MacosArmChrome148 => BrowserPresetSpec {
+                id: "macos_arm_chrome_148",
+                label: "macOS Apple Silicon · Chrome 148 (10c / 16GB · Retina)",
+                os_platform: "macos",
+                os_version: "15.3.0",
+                browser_brand: "Chrome",
+                hardware_concurrency: 10,
+                device_memory_gb: 16,
+                screen_width: 1440,
+                screen_height: 900,
+                device_pixel_ratio: 2.0,
+                user_agent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/148.0.0.0 Safari/537.36",
+                sec_ch_ua: "\"Chromium\";v=\"148\", \"Not A(Brand\";v=\"24\", \"Google Chrome\";v=\"148\"",
+                sec_ch_ua_platform: "\"macOS\"",
+                sec_ch_ua_mobile: false,
+            },
+            Self::LinuxX64Chrome148 => BrowserPresetSpec {
+                id: "linux_x64_chrome_148",
+                label: "Linux x64 · Chrome 148 (8c / 16GB · 1080p)",
+                os_platform: "linux",
+                os_version: "6.8.0",
+                browser_brand: "Chrome",
+                hardware_concurrency: 8,
+                device_memory_gb: 16,
+                screen_width: 1920,
+                screen_height: 1080,
+                device_pixel_ratio: 1.0,
+                user_agent: "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/148.0.0.0 Safari/537.36",
+                sec_ch_ua: "\"Chromium\";v=\"148\", \"Not A(Brand\";v=\"24\", \"Google Chrome\";v=\"148\"",
+                sec_ch_ua_platform: "\"Linux\"",
+                sec_ch_ua_mobile: false,
+            },
+        }
+    }
+
+    pub fn catalog() -> Vec<BrowserPresetSpec> {
+        vec![
+            Self::Win11Chrome148.spec(),
+            Self::Win10Chrome148.spec(),
+            Self::MacosArmChrome148.spec(),
+            Self::LinuxX64Chrome148.spec(),
+        ]
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "snake_case")]
 pub enum FingerprintNoiseLevel {
@@ -74,13 +192,15 @@ pub struct BrowserProfile {
     #[serde(default)]
     pub sec_ch_ua_mobile: Option<bool>,
 
-    // --- Grouping & Custom Startup Flags ---
+    // --- Grouping, Startup URLs & Custom Startup Flags ---
     #[serde(default)]
     pub group_name: Option<String>,
     #[serde(default)]
     pub tags: Option<Vec<String>>,
     #[serde(default)]
     pub startup_flags: Option<Vec<String>>,
+    #[serde(default)]
+    pub startup_urls: Option<Vec<String>>,
 }
 
 pub fn slugify(name: &str) -> String {
@@ -153,6 +273,7 @@ impl BrowserProfile {
             group_name: Some("default".to_string()),
             tags: Some(Vec::new()),
             startup_flags: Some(Vec::new()),
+            startup_urls: Some(Vec::new()),
         }
     }
 
@@ -254,7 +375,24 @@ impl BrowserProfile {
             group_name: Some("default".to_string()),
             tags: Some(Vec::new()),
             startup_flags: Some(Vec::new()),
+            startup_urls: Some(Vec::new()),
         }
+    }
+
+    pub fn apply_preset(&mut self, preset: BrowserPreset) {
+        let spec = preset.spec();
+        self.os_platform = Some(spec.os_platform.to_string());
+        self.os_version = Some(spec.os_version.to_string());
+        self.browser_brand = Some(spec.browser_brand.to_string());
+        self.hardware_concurrency = Some(spec.hardware_concurrency);
+        self.device_memory_gb = Some(spec.device_memory_gb);
+        self.screen_width = Some(spec.screen_width);
+        self.screen_height = Some(spec.screen_height);
+        self.device_pixel_ratio = Some(spec.device_pixel_ratio);
+        self.user_agent = Some(spec.user_agent.to_string());
+        self.sec_ch_ua = Some(spec.sec_ch_ua.to_string());
+        self.sec_ch_ua_platform = Some(spec.sec_ch_ua_platform.to_string());
+        self.sec_ch_ua_mobile = Some(spec.sec_ch_ua_mobile);
     }
 
     pub fn get_sandbox_dir(&self, base_dir: &Path) -> PathBuf {
@@ -476,18 +614,22 @@ impl BrowserProfile {
         }
 
         // 7. Proxy Server & WebRTC STUN Protection
-        if let Some(ref proxy) = self.proxy {
-            args.push(format!("--proxy-server={}", proxy));
-            // Crucial Guardrail: Prevent real IP leak via WebRTC STUN when using Proxy
-            if self.webrtc_mode.as_deref() == Some("proxy_shielded") || self.webrtc_mode.is_none() {
-                args.push("--disable-non-proxied-udp".to_string());
-            }
+        if let Some(ref proxy) = self.proxy
+            && !proxy.trim().is_empty()
+        {
+            args.push(format!("--proxy-server={}", proxy.trim()));
         }
 
-        // 7b. Client Hints Flags
-        if let Some(ref ch_ua) = self.sec_ch_ua {
-            // Can be picked up by extensions / CDP runtime
-            let _ = ch_ua;
+        match self.webrtc_mode.as_deref() {
+            Some("disabled") => {
+                args.push("--webrtc-ip-handling-policy=disable_non_proxied_udp".to_string());
+                args.push("--enforce-webrtc-ip-permission-check".to_string());
+            }
+            Some("default") => {}
+            _ if self.proxy.as_deref().is_some_and(|p| !p.trim().is_empty()) => {
+                args.push("--disable-non-proxied-udp".to_string());
+            }
+            _ => {}
         }
 
         // 8. Screen Geometry & HiDPI Scaling
@@ -503,6 +645,16 @@ impl BrowserProfile {
             for flag in extra_flags {
                 if !args.contains(flag) {
                     args.push(flag.clone());
+                }
+            }
+        }
+
+        // 10. Startup URLs
+        if let Some(ref urls) = self.startup_urls {
+            for url in urls {
+                let clean = url.trim();
+                if !clean.is_empty() && !args.iter().any(|a| a == clean) {
+                    args.push(clean.to_string());
                 }
             }
         }
@@ -580,5 +732,21 @@ mod tests {
         assert_eq!(all_after.len(), 0);
 
         let _ = std::fs::remove_dir_all(&temp_dir);
+    }
+
+    #[test]
+    fn test_preset_coherence_and_disabled_webrtc_args() {
+        let mut p = BrowserProfile::new("p1", "Mac Profile");
+        p.apply_preset(BrowserPreset::MacosArmChrome148);
+        assert_eq!(p.os_platform.as_deref(), Some("macos"));
+        assert_eq!(p.device_pixel_ratio, Some(2.0));
+        assert_eq!(p.sec_ch_ua_platform.as_deref(), Some("\"macOS\""));
+
+        p.webrtc_mode = Some("disabled".to_string());
+        p.startup_urls = Some(vec!["https://iphey.com".to_string()]);
+        let args = p.build_cli_args(Path::new("/tmp"));
+        assert!(args.contains(&"--webrtc-ip-handling-policy=disable_non_proxied_udp".to_string()));
+        assert!(args.contains(&"--enforce-webrtc-ip-permission-check".to_string()));
+        assert!(args.contains(&"https://iphey.com".to_string()));
     }
 }

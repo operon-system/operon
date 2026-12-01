@@ -775,6 +775,17 @@ pub enum BrowserCommands {
         /// Bypass pre-flight proxy healthcheck and launch immediately
         #[arg(long)]
         skip_proxy_check: bool,
+
+        /// Emit machine-readable JSON connection descriptor (browserId, pid, debuggingPort, wsUrl)
+        #[arg(long)]
+        json: bool,
+    },
+
+    /// Import or export portable JSON / Netscape cookies for a browser profile
+    #[command(name = "cookies")]
+    Cookies {
+        #[command(subcommand)]
+        command: CookieSubcommands,
     },
 
     /// List active running antidetect browser profiles
@@ -1052,6 +1063,33 @@ pub enum ProfileCloudSubcommands {
         /// Output result in raw JSON format
         #[arg(long)]
         json: bool,
+    },
+}
+
+#[derive(Subcommand, Debug, Clone)]
+pub enum CookieSubcommands {
+    /// Export profile cookies as JSON or Netscape cookies.txt
+    #[command(name = "export")]
+    Export {
+        /// Target profile ID or name
+        id: String,
+        /// Format ('json' | 'netscape')
+        #[arg(short, long, default_value = "json")]
+        format: String,
+        /// Output file path (writes to stdout if omitted)
+        #[arg(short, long)]
+        output: Option<PathBuf>,
+    },
+    /// Import JSON or Netscape cookies into a profile
+    #[command(name = "import")]
+    Import {
+        /// Target profile ID or name
+        id: String,
+        /// Input cookies file path
+        file: PathBuf,
+        /// Format ('json' | 'netscape')
+        #[arg(short, long, default_value = "json")]
+        format: String,
     },
 }
 

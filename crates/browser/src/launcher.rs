@@ -132,10 +132,23 @@ impl BrowserLauncher {
     /// Khởi chạy trình duyệt dưới dạng tiến trình độc lập
     pub async fn launch(&mut self) -> Result<String> {
         let args = self.build_args();
+        let logged_args: Vec<String> = args
+            .iter()
+            .map(|a| {
+                if let Some(val) = a.strip_prefix("--proxy-server=") {
+                    format!(
+                        "--proxy-server={}",
+                        crate::proxy_forwarder::redact_proxy_url(val)
+                    )
+                } else {
+                    a.clone()
+                }
+            })
+            .collect();
         tracing::info!(
             "[BrowserLauncher] Launching: {} {}",
             self.options.executable_path,
-            args.join(" ")
+            logged_args.join(" ")
         );
 
         #[allow(unused_mut)]

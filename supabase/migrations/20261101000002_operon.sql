@@ -66,6 +66,7 @@ CREATE TABLE IF NOT EXISTS operon.proxies (
     is_residential BOOLEAN NOT NULL DEFAULT false,
     is_active      BOOLEAN NOT NULL DEFAULT true,
     created_at     TIMESTAMPTZ NOT NULL DEFAULT timezone('utc'::text, now()),
+    updated_at     TIMESTAMPTZ NOT NULL DEFAULT timezone('utc'::text, now()),
     CONSTRAINT uq_operon_proxy UNIQUE NULLS NOT DISTINCT (workspace_id, host, port, protocol, username)
 );
 
@@ -123,7 +124,9 @@ CREATE TABLE IF NOT EXISTS operon.browser_profiles (
     fingerprint         JSONB NOT NULL DEFAULT '{}'::jsonb,
     cookies             JSONB NOT NULL DEFAULT '[]'::jsonb,
     storage_state       JSONB NOT NULL DEFAULT '{}'::jsonb,
+    startup_urls        JSONB NOT NULL DEFAULT '[]'::jsonb,
     is_locked           BOOLEAN NOT NULL DEFAULT false,
+    deleted_at          TIMESTAMPTZ,
     metadata            JSONB NOT NULL DEFAULT '{}'::jsonb,
     created_by          UUID REFERENCES auth.users(id) ON DELETE SET NULL,
     created_at          TIMESTAMPTZ NOT NULL DEFAULT timezone('utc'::text, now()),
@@ -193,11 +196,15 @@ CREATE TABLE IF NOT EXISTS operon.assets (
 -- 3. Indexes & Triggers
 -- ----------------------------------------------------------------------------
 CREATE INDEX IF NOT EXISTS idx_operon_proxies_workspace ON operon.proxies(workspace_id);
-CREATE INDEX IF NOT EXISTS idx_operon_profiles_workspace ON operon.browser_profiles(workspace_id);
+CREATE INDEX IF NOT EXISTS idx_operon_profiles_workspace ON operon.browser_profiles(workspace_id) WHERE deleted_at IS NULL;
 CREATE INDEX IF NOT EXISTS idx_operon_devices_workspace ON operon.devices(workspace_id);
 CREATE INDEX IF NOT EXISTS idx_operon_workflows_workspace ON operon.workflows(workspace_id) WHERE deleted_at IS NULL;
 CREATE INDEX IF NOT EXISTS idx_operon_jobs_claim ON operon.jobs(workspace_id, status, lease_expires_at, created_at);
 CREATE INDEX IF NOT EXISTS idx_operon_logs_job ON operon.execution_logs(job_id);
+
+DROP TRIGGER IF EXISTS set_operon_proxies_updated_at ON operon.proxies;
+CREATE TRIGGER set_operon_proxies_updated_at
+    BEFORE UPDATE ON operon.proxies FOR EACH ROW EXECUTE FUNCTION public.handle_updated_at();
 
 DROP TRIGGER IF EXISTS set_operon_browser_profiles_updated_at ON operon.browser_profiles;
 CREATE TRIGGER set_operon_browser_profiles_updated_at
@@ -397,8 +404,26 @@ END;
 $$;
 
 -- ----------------------------------------------------------------------------
--- 7. Public Browser Profile Pool RPCs
+-- 7. Public Browser Profile Pool, Proxy Credential & Lifecycle RPCs
 -- ----------------------------------------------------------------------------
+CREATE OR REPLACE FUNCTION operon._format_proxy_uri(
+    p_protocol operon.proxy_protocol,
+    p_host TEXT,
+    p_port INT,
+    p_username TEXT,
+    p_password TEXT
+)
+RETURNS TEXT
+LANGUAGE sql IMMUTABLE AS $$
+    SELECT CASE
+        WHEN p_host IS NULL OR btrim(p_host) = '' OR p_port IS NULL THEN NULL
+        WHEN COALESCE(NULLIF(p_username, ''), NULLIF(p_password, '')) IS NOT NULL THEN
+            p_protocol::text || '://' || COALESCE(p_username, '') || ':' || COALESCE(p_password, '') || '@' || btrim(p_host) || ':' || p_port::text
+        ELSE
+            p_protocol::text || '://' || btrim(p_host) || ':' || p_port::text
+    END;
+$$;
+
 CREATE OR REPLACE FUNCTION public.list_browsers(p_device_id UUID, p_device_token TEXT)
 RETURNS TABLE (
     id UUID,
@@ -426,12 +451,13 @@ BEGIN
     v_workspace_id := operon._verify_device(p_device_id, p_device_token);
     RETURN QUERY
     SELECT bp.id, bp.name, bp.status, bp.fingerprint_seed, bp.os_platform, bp.cpu_cores, bp.ram_gb,
-           COALESCE(bp.proxy, CASE WHEN px.host IS NOT NULL THEN px.protocol::text || '://' || px.host || ':' || px.port::text ELSE NULL END) AS proxy,
+           COALESCE(bp.proxy, operon._format_proxy_uri(px.protocol, px.host, px.port, px.username, px.password)) AS proxy,
            bp.timezone, bp.locale, bp.storage_path, bp.storage_hash, bp.storage_size_bytes,
            bp.cookies_count, bp.locked_by_device_id, bp.locked_at, bp.metadata
     FROM operon.browser_profiles bp
     LEFT JOIN operon.proxies px ON px.id = bp.proxy_id
     WHERE bp.workspace_id = v_workspace_id
+      AND bp.deleted_at IS NULL
     ORDER BY bp.created_at DESC;
 END;
 $$;
@@ -452,7 +478,9 @@ BEGIN
 
     SELECT * INTO v_bp
     FROM operon.browser_profiles
-    WHERE id = p_browser_id AND workspace_id = v_workspace_id
+    WHERE id = p_browser_id
+      AND workspace_id = v_workspace_id
+      AND deleted_at IS NULL
     FOR UPDATE;
 
     IF v_bp.id IS NULL THEN
@@ -476,14 +504,14 @@ BEGIN
     WHERE id = v_bp.id
     RETURNING * INTO v_bp;
 
-    SELECT COALESCE(v_bp.proxy, CASE WHEN px.host IS NOT NULL THEN px.protocol::text || '://' || px.host || ':' || px.port::text ELSE NULL END)
+    SELECT operon._format_proxy_uri(px.protocol, px.host, px.port, px.username, px.password)
     INTO v_proxy_url
     FROM operon.proxies px
     WHERE px.id = v_bp.proxy_id;
 
     RETURN jsonb_build_object(
         'success', true,
-        'browser', jsonb_set(to_jsonb(v_bp), '{proxy}', COALESCE(to_jsonb(COALESCE(v_proxy_url, v_bp.proxy)), 'null'::jsonb))
+        'browser', jsonb_set(to_jsonb(v_bp), '{proxy}', COALESCE(to_jsonb(COALESCE(v_bp.proxy, v_proxy_url)), 'null'::jsonb))
     );
 END;
 $$;
@@ -589,6 +617,77 @@ BEGIN
     RETURNING id INTO v_id;
 
     RETURN jsonb_build_object('success', true, 'id', v_id);
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.force_unlock_browser(p_browser_id UUID)
+RETURNS BOOLEAN
+LANGUAGE plpgsql SECURITY INVOKER SET search_path = operon, public, pg_temp AS $$
+DECLARE
+    v_id UUID;
+BEGIN
+    UPDATE operon.browser_profiles bp
+    SET locked_by_device_id = NULL,
+        locked_at           = NULL,
+        is_locked           = false,
+        status              = 'idle'
+    WHERE bp.id = p_browser_id
+      AND public.has_workspace_permission(bp.workspace_id, 'operon:browser_profiles:manage')
+    RETURNING bp.id INTO v_id;
+
+    RETURN v_id IS NOT NULL;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.soft_delete_browser_profile(p_browser_id UUID)
+RETURNS BOOLEAN
+LANGUAGE plpgsql SECURITY INVOKER SET search_path = operon, public, pg_temp AS $$
+DECLARE
+    v_id UUID;
+BEGIN
+    UPDATE operon.browser_profiles bp
+    SET deleted_at = timezone('utc'::text, now()),
+        status     = 'idle'
+    WHERE bp.id = p_browser_id
+      AND bp.deleted_at IS NULL
+      AND bp.is_locked = false
+      AND public.has_workspace_permission(bp.workspace_id, 'operon:browser_profiles:manage')
+    RETURNING bp.id INTO v_id;
+
+    RETURN v_id IS NOT NULL;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.restore_browser_profile(p_browser_id UUID)
+RETURNS BOOLEAN
+LANGUAGE plpgsql SECURITY INVOKER SET search_path = operon, public, pg_temp AS $$
+DECLARE
+    v_id UUID;
+BEGIN
+    UPDATE operon.browser_profiles bp
+    SET deleted_at = NULL
+    WHERE bp.id = p_browser_id
+      AND bp.deleted_at IS NOT NULL
+      AND public.has_workspace_permission(bp.workspace_id, 'operon:browser_profiles:manage')
+    RETURNING bp.id INTO v_id;
+
+    RETURN v_id IS NOT NULL;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.purge_browser_profile(p_browser_id UUID)
+RETURNS BOOLEAN
+LANGUAGE plpgsql SECURITY INVOKER SET search_path = operon, public, pg_temp AS $$
+DECLARE
+    v_id UUID;
+BEGIN
+    DELETE FROM operon.browser_profiles bp
+    WHERE bp.id = p_browser_id
+      AND bp.is_locked = false
+      AND public.has_workspace_permission(bp.workspace_id, 'operon:browser_profiles:manage')
+    RETURNING bp.id INTO v_id;
+
+    RETURN v_id IS NOT NULL;
 END;
 $$;
 
@@ -712,6 +811,10 @@ GRANT EXECUTE ON FUNCTION public.list_browsers(UUID, TEXT) TO anon, authenticate
 GRANT EXECUTE ON FUNCTION public.acquire_browser(UUID, UUID, TEXT) TO anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION public.release_browser(UUID, UUID, TEXT, TEXT, BIGINT, TEXT, INT, JSONB) TO anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION public.upsert_browser_profile(UUID, UUID, TEXT, TEXT, BIGINT, INT, INT, DOUBLE PRECISION, TEXT, INT, INT, TEXT, TEXT, TEXT, TEXT, BIGINT, TEXT, INT, JSONB) TO anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.force_unlock_browser(UUID) TO authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.soft_delete_browser_profile(UUID) TO authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.restore_browser_profile(UUID) TO authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.purge_browser_profile(UUID) TO authenticated, service_role;
 GRANT EXECUTE ON FUNCTION public.workflow_list(TEXT) TO authenticated, service_role;
 GRANT EXECUTE ON FUNCTION public.workflow_get(TEXT) TO authenticated, service_role;
 GRANT EXECUTE ON FUNCTION public.workflow_upsert(UUID, TEXT, TEXT, TEXT, TEXT, JSONB, JSONB) TO authenticated, service_role;
@@ -761,3 +864,60 @@ SELECT public.register_plugin(
     TRUE,
     '{"protocol": "operon.browser.v1"}'::jsonb
 );
+
+-- ----------------------------------------------------------------------------
+-- 10. Private Storage Bucket: browser-profiles (<workspace_id>/<profile_id>.tar.zst)
+-- ----------------------------------------------------------------------------
+INSERT INTO storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+VALUES (
+    'browser-profiles',
+    'browser-profiles',
+    false,
+    536870912,
+    ARRAY['application/zstd', 'application/octet-stream']
+)
+ON CONFLICT (id) DO UPDATE
+SET public = EXCLUDED.public,
+    file_size_limit = EXCLUDED.file_size_limit,
+    allowed_mime_types = EXCLUDED.allowed_mime_types;
+
+DROP POLICY IF EXISTS "Workspace members read browser snapshots" ON storage.objects;
+CREATE POLICY "Workspace members read browser snapshots" ON storage.objects
+    FOR SELECT TO authenticated
+    USING (
+        bucket_id = 'browser-profiles'
+        AND public.is_workspace_member(public.safe_cast_uuid((storage.foldername(name))[1]))
+    );
+
+DROP POLICY IF EXISTS "Workspace managers write browser snapshots" ON storage.objects;
+CREATE POLICY "Workspace managers write browser snapshots" ON storage.objects
+    FOR INSERT TO authenticated
+    WITH CHECK (
+        bucket_id = 'browser-profiles'
+        AND public.has_workspace_permission(
+            public.safe_cast_uuid((storage.foldername(name))[1]),
+            'operon:browser_profiles:manage'
+        )
+    );
+
+DROP POLICY IF EXISTS "Workspace managers update browser snapshots" ON storage.objects;
+CREATE POLICY "Workspace managers update browser snapshots" ON storage.objects
+    FOR UPDATE TO authenticated
+    USING (
+        bucket_id = 'browser-profiles'
+        AND public.has_workspace_permission(
+            public.safe_cast_uuid((storage.foldername(name))[1]),
+            'operon:browser_profiles:manage'
+        )
+    );
+
+DROP POLICY IF EXISTS "Workspace managers delete browser snapshots" ON storage.objects;
+CREATE POLICY "Workspace managers delete browser snapshots" ON storage.objects
+    FOR DELETE TO authenticated
+    USING (
+        bucket_id = 'browser-profiles'
+        AND public.has_workspace_permission(
+            public.safe_cast_uuid((storage.foldername(name))[1]),
+            'operon:browser_profiles:manage'
+        )
+    );

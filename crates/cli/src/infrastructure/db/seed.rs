@@ -318,6 +318,7 @@ pub fn reset_and_seed(db: &OperonDb, workspace_id: &str, clear_all: bool) -> Res
             extensions: Some(&exts),
             fingerprint_config: Some(&fp),
             startup_flags: Some(&empty_flags),
+            ..Default::default()
         })?;
     }
 

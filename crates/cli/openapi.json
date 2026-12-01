@@ -623,6 +623,30 @@
         }
       }
     },
+    "/api/v1/browsers/presets": {
+      "get": {
+        "tags": [
+          "Browsers"
+        ],
+        "summary": "List coherent antidetect hardware/OS presets",
+        "operationId": "list_browser_presets",
+        "responses": {
+          "200": {
+            "description": "Preset catalog",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/BrowserPresetItem"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/browsers/proxy/probe": {
       "post": {
         "tags": [
@@ -680,6 +704,54 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/SystemResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/browsers/trash": {
+      "get": {
+        "tags": [
+          "Browsers"
+        ],
+        "summary": "List soft-deleted browser profiles in Trash",
+        "operationId": "list_trashed_browsers",
+        "parameters": [
+          {
+            "name": "workspaceId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "scope",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Trashed profiles",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/BrowserResponse"
+                  }
                 }
               }
             }
@@ -824,8 +896,8 @@
         "tags": [
           "Browsers"
         ],
-        "summary": "Delete a browser profile",
-        "description": "Permanently removes a browser profile from SQLite storage and cleans up disk directories and archives.",
+        "summary": "Delete a browser profile (soft-delete to Trash by default)",
+        "description": "Moves a browser profile to Trash by default; pass permanent=true to permanently erase SQLite rows and disk sandboxes.",
         "operationId": "delete_browser",
         "parameters": [
           {
@@ -848,11 +920,23 @@
                 "null"
               ]
             }
+          },
+          {
+            "name": "permanent",
+            "in": "query",
+            "description": "If true, permanently removes profile and disk sandbox instead of moving to Trash",
+            "required": false,
+            "schema": {
+              "type": [
+                "boolean",
+                "null"
+              ]
+            }
           }
         ],
         "responses": {
           "200": {
-            "description": "Browser profile deleted successfully",
+            "description": "Browser profile deleted or moved to Trash",
             "content": {
               "application/json": {
                 "schema": {
@@ -1028,6 +1112,92 @@
         }
       }
     },
+    "/api/v1/browsers/{id}/cookies": {
+      "get": {
+        "tags": [
+          "Browsers"
+        ],
+        "summary": "Export profile cookies via CDP or ephemeral headless bootstrap",
+        "operationId": "export_browser_cookies",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Browser profile ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "format",
+            "in": "query",
+            "description": "Cookie export format ('json' | 'netscape')",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Exported cookies",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExportCookiesResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/browsers/{id}/cookies/import": {
+      "post": {
+        "tags": [
+          "Browsers"
+        ],
+        "summary": "Import JSON or Netscape cookies into a browser profile",
+        "operationId": "import_browser_cookies",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Browser profile ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ImportCookiesRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Cookies imported",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportCookiesResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/browsers/{id}/extensions": {
       "put": {
         "tags": [
@@ -1152,6 +1322,48 @@
         }
       }
     },
+    "/api/v1/browsers/{id}/inspect": {
+      "post": {
+        "tags": [
+          "Browsers"
+        ],
+        "summary": "Launch profile directly to a stealth/fingerprint verification page",
+        "operationId": "inspect_browser_stealth",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Browser profile ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InspectBrowserRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Stealth inspection launched",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StartBrowserSessionResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/browsers/{id}/move": {
       "post": {
         "tags": [
@@ -1225,13 +1437,55 @@
         }
       }
     },
+    "/api/v1/browsers/{id}/restore": {
+      "post": {
+        "tags": [
+          "Browsers"
+        ],
+        "summary": "Restore a soft-deleted browser profile from Trash",
+        "operationId": "restore_browser",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Browser profile ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Restored profile",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found in Trash",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/browsers/{id}/session": {
       "post": {
         "tags": [
           "Browsers"
         ],
         "summary": "Launch isolated browser profile instance",
-        "description": "Spawns a Chromium process with deterministic antidetect fingerprint args, proxy shield, and extensions.",
+        "description": "Spawns a Chromium process with deterministic antidetect fingerprint args, proxy auth forwarding, Cloud lock verification, and extensions.",
         "operationId": "start_browser",
         "parameters": [
           {
@@ -1267,6 +1521,16 @@
           },
           "400": {
             "description": "Invalid browser ID or configuration error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Profile is currently locked on Cloud by another device",
             "content": {
               "application/json": {
                 "schema": {
@@ -1394,6 +1658,48 @@
         }
       }
     },
+    "/api/v1/browsers/{id}/sync": {
+      "post": {
+        "tags": [
+          "Browsers"
+        ],
+        "summary": "Push or pull compressed .tar.zst profile snapshot with Supabase Storage",
+        "operationId": "sync_browser_snapshot",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Browser profile ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SyncBrowserRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Snapshot synced",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SyncBrowserResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/browsers/{id}/unbind": {
       "post": {
         "tags": [
@@ -1457,6 +1763,38 @@
         }
       }
     },
+    "/api/v1/browsers/{id}/unlock": {
+      "post": {
+        "tags": [
+          "Browsers"
+        ],
+        "summary": "Force-release stale Cloud device run lock for a profile",
+        "operationId": "unlock_browser",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Browser profile ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Lock released",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SystemResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/events": {
       "get": {
         "tags": [
@@ -1490,6 +1828,249 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/HealthResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/proxies": {
+      "get": {
+        "tags": [
+          "Proxies"
+        ],
+        "summary": "List workspace proxy pool entries",
+        "operationId": "list_proxies",
+        "parameters": [
+          {
+            "name": "workspaceId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "scope",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "search",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Proxy list",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ProxyResponse"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Proxies"
+        ],
+        "summary": "Create a reusable proxy entry in the pool",
+        "operationId": "create_proxy",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateProxyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Created proxy",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProxyResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/proxies/batch-import": {
+      "post": {
+        "tags": [
+          "Proxies"
+        ],
+        "summary": "Bulk import proxies from text lines",
+        "operationId": "batch_import_proxies",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BatchImportProxiesRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Imported proxies",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BatchImportProxiesResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/proxies/{id}": {
+      "delete": {
+        "tags": [
+          "Proxies"
+        ],
+        "summary": "Delete a proxy pool entry",
+        "operationId": "delete_proxy",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Proxy identifier",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Deleted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SystemResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "Proxies"
+        ],
+        "summary": "Update a proxy pool entry",
+        "operationId": "patch_proxy",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Proxy identifier",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PatchProxyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Updated proxy",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProxyResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/proxies/{id}/probe": {
+      "post": {
+        "tags": [
+          "Proxies"
+        ],
+        "summary": "Probe pooled proxy health and latency",
+        "operationId": "probe_pool_proxy",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Proxy identifier",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Updated proxy record",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProxyResponse"
                 }
               }
             }
@@ -2684,6 +3265,12 @@
             "items": {
               "type": "string"
             }
+          },
+          "permanent": {
+            "type": [
+              "boolean",
+              "null"
+            ]
           }
         }
       },
@@ -2744,6 +3331,120 @@
           }
         }
       },
+      "BatchImportProxiesRequest": {
+        "type": "object",
+        "required": [
+          "rawLines"
+        ],
+        "properties": {
+          "defaultProtocol": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "rawLines": {
+            "type": "string"
+          },
+          "workspaceId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "BatchImportProxiesResponse": {
+        "type": "object",
+        "required": [
+          "imported",
+          "items"
+        ],
+        "properties": {
+          "imported": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProxyResponse"
+            }
+          }
+        }
+      },
+      "BrowserPresetItem": {
+        "type": "object",
+        "required": [
+          "id",
+          "label",
+          "osPlatform",
+          "osVersion",
+          "browserBrand",
+          "hardwareConcurrency",
+          "deviceMemoryGb",
+          "screenWidth",
+          "screenHeight",
+          "devicePixelRatio",
+          "userAgent",
+          "secChUa",
+          "secChUaPlatform",
+          "secChUaMobile"
+        ],
+        "properties": {
+          "browserBrand": {
+            "type": "string"
+          },
+          "deviceMemoryGb": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "devicePixelRatio": {
+            "type": "number",
+            "format": "float"
+          },
+          "hardwareConcurrency": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "id": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "osPlatform": {
+            "type": "string"
+          },
+          "osVersion": {
+            "type": "string"
+          },
+          "screenHeight": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "screenWidth": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "secChUa": {
+            "type": "string"
+          },
+          "secChUaMobile": {
+            "type": "boolean"
+          },
+          "secChUaPlatform": {
+            "type": "string"
+          },
+          "userAgent": {
+            "type": "string"
+          }
+        }
+      },
       "BrowserResponse": {
         "type": "object",
         "description": "Browser profile descriptor",
@@ -2756,12 +3457,20 @@
           "extensions",
           "fingerprintConfig",
           "startupFlags",
+          "startupUrls",
           "isDefault",
           "createdAt",
           "updatedAt",
           "isOnline"
         ],
         "properties": {
+          "cloudSyncedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Timestamp of last Cloud snapshot sync"
+          },
           "createdAt": {
             "type": "string",
             "description": "Creation timestamp (ISO 8601)"
@@ -2774,6 +3483,13 @@
             "format": "int32",
             "description": "Live CDP port while running",
             "minimum": 0
+          },
+          "deletedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Soft-delete timestamp (NULL if active)"
           },
           "diskSizeBytes": {
             "type": [
@@ -2834,6 +3550,22 @@
             ],
             "description": "Proxy server string"
           },
+          "proxyForwardPort": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Ephemeral local port of authenticated proxy forwarder if active",
+            "minimum": 0
+          },
+          "proxyId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional linked Proxy Pool ID"
+          },
           "source": {
             "type": "string",
             "description": "Profile origin classification ('local' | 'cloud')"
@@ -2844,6 +3576,20 @@
               "type": "string"
             },
             "description": "Extra startup Chromium CLI flags"
+          },
+          "startupUrls": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Initial URLs opened on profile launch"
+          },
+          "storageHash": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "SHA-256 digest of last packed Cloud snapshot"
           },
           "tags": {
             "type": "array",
@@ -3460,12 +4206,26 @@
             "type": "string",
             "description": "User-friendly profile name"
           },
+          "preset": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional coherent hardware/OS preset ID (e.g. win11_chrome_148, macos_arm_chrome_148)"
+          },
           "proxy": {
             "type": [
               "string",
               "null"
             ],
             "description": "Optional proxy server URL"
+          },
+          "proxyId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional Proxy Pool ID"
           },
           "startupFlags": {
             "type": [
@@ -3476,6 +4236,16 @@
               "type": "string"
             },
             "description": "Optional extra Chromium startup flags"
+          },
+          "startupUrls": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "Optional startup URLs opened at launch"
           },
           "tags": {
             "type": [
@@ -3552,6 +4322,83 @@
           },
           "success": {
             "type": "boolean"
+          }
+        }
+      },
+      "CreateProxyRequest": {
+        "type": "object",
+        "properties": {
+          "countryCode": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "host": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "password": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "port": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 0
+          },
+          "protocol": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "tags": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            }
+          },
+          "uri": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional raw proxy URI (e.g. socks5://user:pass@1.2.3.4:1080) overriding host/port fields"
+          },
+          "username": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "workspaceId": {
+            "type": [
+              "string",
+              "null"
+            ]
           }
         }
       },
@@ -3886,6 +4733,37 @@
           }
         }
       },
+      "ExportCookiesResponse": {
+        "type": "object",
+        "required": [
+          "browserId",
+          "format",
+          "count",
+          "content",
+          "cookies"
+        ],
+        "properties": {
+          "browserId": {
+            "type": "string"
+          },
+          "content": {
+            "type": "string"
+          },
+          "cookies": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PortableCookie"
+            }
+          },
+          "count": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "format": {
+            "type": "string"
+          }
+        }
+      },
       "FingerprintConfig": {
         "type": "object",
         "properties": {
@@ -4064,6 +4942,52 @@
           "version": "1.0.0"
         }
       },
+      "ImportCookiesRequest": {
+        "type": "object",
+        "properties": {
+          "content": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "cookies": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/PortableCookie"
+            }
+          },
+          "format": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "ImportCookiesResponse": {
+        "type": "object",
+        "required": [
+          "success",
+          "browserId",
+          "imported"
+        ],
+        "properties": {
+          "browserId": {
+            "type": "string"
+          },
+          "imported": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "success": {
+            "type": "boolean"
+          }
+        }
+      },
       "ImportCsvPayload": {
         "type": "object",
         "required": [
@@ -4114,6 +5038,18 @@
           },
           "status": {
             "type": "string"
+          }
+        }
+      },
+      "InspectBrowserRequest": {
+        "type": "object",
+        "properties": {
+          "target": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Target check suite: 'iphey' | 'sannysoft' | 'browserscan'"
           }
         }
       },
@@ -4216,13 +5152,34 @@
               "null"
             ]
           },
+          "preset": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "proxy": {
             "type": [
               "string",
               "null"
             ]
           },
+          "proxyId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "startupFlags": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            }
+          },
+          "startupUrls": {
             "type": [
               "array",
               "null"
@@ -4247,6 +5204,64 @@
             ]
           },
           "userAgent": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "PatchProxyRequest": {
+        "type": "object",
+        "properties": {
+          "host": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "isActive": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "password": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "port": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 0
+          },
+          "protocol": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "tags": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            }
+          },
+          "username": {
             "type": [
               "string",
               "null"
@@ -4305,6 +5320,47 @@
               "string",
               "null"
             ]
+          }
+        }
+      },
+      "PortableCookie": {
+        "type": "object",
+        "required": [
+          "name",
+          "value",
+          "domain"
+        ],
+        "properties": {
+          "domain": {
+            "type": "string"
+          },
+          "expires": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "httpOnly": {
+            "type": "boolean"
+          },
+          "name": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "sameSite": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "secure": {
+            "type": "boolean"
+          },
+          "value": {
+            "type": "string"
           }
         }
       },
@@ -4373,6 +5429,91 @@
             "type": "integer",
             "format": "int64",
             "minimum": 0
+          }
+        }
+      },
+      "ProxyResponse": {
+        "type": "object",
+        "required": [
+          "id",
+          "workspaceId",
+          "protocol",
+          "host",
+          "port",
+          "hasPassword",
+          "displayUri",
+          "status",
+          "isActive",
+          "tags",
+          "createdAt",
+          "updatedAt"
+        ],
+        "properties": {
+          "countryCode": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "displayUri": {
+            "type": "string"
+          },
+          "hasPassword": {
+            "type": "boolean"
+          },
+          "host": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "isActive": {
+            "type": "boolean"
+          },
+          "latencyMs": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "port": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "protocol": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "updatedAt": {
+            "type": "string"
+          },
+          "username": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "workspaceId": {
+            "type": "string"
           }
         }
       },
@@ -4696,6 +5837,26 @@
               "string",
               "null"
             ]
+          },
+          "startupUrls": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            }
+          },
+          "viewport": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
           }
         },
         "example": {
@@ -4731,6 +5892,14 @@
             "type": "string"
           },
           "pid": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 0
+          },
+          "proxyForwardPort": {
             "type": [
               "integer",
               "null"
@@ -4826,6 +5995,47 @@
           },
           "message": "Switched active workspace to 'alpha-corp'",
           "success": true
+        }
+      },
+      "SyncBrowserRequest": {
+        "type": "object",
+        "properties": {
+          "direction": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Sync direction: 'push' (default) or 'pull'"
+          }
+        }
+      },
+      "SyncBrowserResponse": {
+        "type": "object",
+        "required": [
+          "success",
+          "browserId",
+          "direction",
+          "message"
+        ],
+        "properties": {
+          "browserId": {
+            "type": "string"
+          },
+          "direction": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "storageHash": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "success": {
+            "type": "boolean"
+          }
         }
       },
       "SystemMetricsResponse": {
@@ -5063,12 +6273,26 @@
             ],
             "description": "Profile display name (required non-empty on PUT)"
           },
+          "preset": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional coherent preset ID"
+          },
           "proxy": {
             "type": [
               "string",
               "null"
             ],
             "description": "New proxy server URL"
+          },
+          "proxyId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional Proxy Pool ID"
           },
           "startupFlags": {
             "type": [
@@ -5079,6 +6303,16 @@
               "type": "string"
             },
             "description": "Optional extra Chromium startup flags"
+          },
+          "startupUrls": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "Optional startup URLs"
           },
           "tags": {
             "type": [

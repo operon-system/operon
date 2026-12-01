@@ -1,27 +1,144 @@
 ---
 id: BROWSERS-001
-title: Browser Profiles, Antidetect Runtime & Console UI
+title: Antidetect Browser Core Engine, Proxy Pool, CDP Sandbox & Workspace Sync
 status: implemented
-updated: 2026-11-30
-depends_on: [KERNEL-001, WORKSPACE-001]
-related_adrs: [ADR-0001, ADR-0004]
+updated: 2026-12-01
+depends_on: [KERNEL-001, WORKSPACE-001, DATA-SYNC-001]
+related_adrs: [ADR-0001, ADR-0003, ADR-0004]
 ---
 
-# BROWSERS-001: Browser Profiles, Antidetect Runtime & Console UI
+# BROWSERS-001: Antidetect Browser Core Engine, Proxy Pool, CDP Sandbox & Workspace Sync
 
-## Goal
-Manage workspace-scoped `browser profile` lifecycle, C++ antidetect `browser driver` binaries, isolated `browser session` processes, proxy probes, and `/browsers/index` UI.
+## 1. Goal & Architectural Boundary
 
-## Persistence & Runtime Invariants
-- **SQLite & orphan recovery:** Daemon opens persistent `~/.operon/data/operon.sqlite`, recovers valid `prf_*` folders via `reconcile_orphan_browser_dirs`, and removes disk folders + `.zip` / `.tar.zst` archives on delete (`cleanup_profile_disk`).
-- **Sandbox guards:** Browser profiles default to `extensions: []` (custom user extensions only — zero built-in workflow extension) and expose pure Chromium `DevToolsActivePort` for external CDP clients. `startupFlags` must begin with `-` and block `--no-sandbox`, `--disable-web-security`, `--user-data-dir`, `--remote-debugging-port`, and `--load-extension`. When proxied and `webrtcMode !== 'default'`, launch passes `--disable-non-proxied-udp`.
-- **Workspace move / delete rules:** Cross-workspace task assignment is rejected (`409`); moving a profile (`POST /api/v1/browsers/{id}/move`) unlinks tasks in other workspaces (`browser_id = NULL`). Running profiles/sessions block move, unbind, or delete unless `force=true` on delete.
-- **Antidetect runtime resolution (`crates/browser`):** Binaries live under `~/.operon/browser/runtimes/` (active tracked in `browser.json`) in priority order: active name → exact `(v)<active_ver>` → non-vanilla manifest match → `stealth` LTS → any non-vanilla build. Fails fast if missing rather than launching unpatched browsers silently.
-- **Active driver protection:** `DELETE /api/v1/browsers/drivers/{version}` returns `409` if selected/active or while any `browser session` is running.
+Provide a production-grade, local-first antidetect **browser core engine** built around isolated `browser profile`s, C++ patched `browser driver` runtimes, authenticated `proxy` tunneling, portable Cookie I/O, and clean Chrome DevTools Protocol (CDP) `browser session` endpoints.
 
-## Interfaces & SSOT
-- **Daemon API & SSE:** `/api/v1/browsers*`, `/api/v1/browsers/drivers*`, and `/api/v1/events` (`browser_changed`, `browser_online`, `browser_offline`, `settings_updated`, `workspace_switched`, `driver_download_progress`) defined in [`routes.rs`](../../../crates/cli/src/api/routes.rs), [`browsers.rs`](../../../crates/cli/src/api/handlers/browsers.rs), and [`drivers.rs`](../../../crates/cli/src/api/handlers/drivers.rs).
-- **Console UI (`/browsers/index`):** Scoped strictly to active `kernel.workspace`, gates mutations behind daemon heartbeat, and auto-refreshes via SSE ([`console/apps/browsers/`](../../../console/apps/browsers/)).
+> **Core Engine Contract (Explicit Non-Goals):**
+> - Operon owns **runtime provisioning, hardware fingerprint isolation, proxy transport, profile state persistence/sync, and CDP transport**.
+> - External clients (Playwright, Puppeteer, Selenium, Python, Node.js, Go, or AI agents) connect directly over Chromium CDP (`wsUrl`) and own all page interaction, DOM scripting, and scheduling.
+> - Visual DAG workflow builders, cron schedulers, high-level DOM automation DSLs, and mandatory built-in extensions remain **out of scope**.
 
-## Verification
-- `node scripts/local-ci.mjs core` & `node scripts/local-ci.mjs console`
+---
+
+## 2. Plane Ownership
+
+| Component | Ownership | Responsibilities |
+| :--- | :--- | :--- |
+| [`crates/browser`](../../../crates/browser/src/lib.rs) | Pure OS / FS / Process Library | `browser driver` resolution/download, `BrowserProfile` hardware presets, `ProxyProbe`, `ProxyForwarder`, `BrowserLauncher`, `BrowserManager`, portable `cookies` codec, `ProfilePacker` (`.tar.zst` + SHA-256). Zero SQLite, zero UI, zero cloud SDK dependencies. |
+| [`crates/cli`](../../../crates/cli/src/api/routes.rs) | Local `daemon` (`:8765`) & `opn` CLI | SQLite persistence ([ADR-0004](../../adr/0004-dual-local-db-boundary.md)), workspace isolation, REST & SSE API gateway, `opn browser` CLI, and Supabase Cloud lock/snapshot sync orchestration. |
+| [`supabase/`](../../../supabase/migrations/20261101000002_operon.sql) | Cloud Control Plane | Multi-`workspace` RLS tables (`operon.proxies`, `operon.browser_profiles`, `operon.active_sessions`, `operon.devices`), `public.*` RPCs, and `browser-profiles` private Storage bucket. |
+| [`console/apps/browsers`](../../../console/apps/browsers/package.json) | Micro-App UI (`/browsers/index`) | `host shell` micro-app scoped to active `kernel.workspace`, driving Profiles, Proxy Pool, Live Sessions, Drivers, and Trash views exclusively over `daemon :8765` + SSE. |
+
+---
+
+## 3. Antidetect `browser driver` & Coherent Fingerprints
+
+### 3.1 Runtime Resolution
+- Binaries live under `~/.operon/browser/runtimes/` (active pointer stored in `~/.operon/browser/browser.json`).
+- Resolution order: configured active name → exact `(v)<active_version>` → non-vanilla manifest match → `stealth` LTS (`148.0.7778.215`) → any installed non-vanilla build.
+- **Fail-fast (`CONSTRAINTS.md`):** Missing antidetect runtime aborts launch with an actionable error instead of silently falling back to an unpatched browser.
+- Active or in-use `browser driver` deletion (`DELETE /api/v1/browsers/drivers/{version}`) returns `409 Conflict`.
+
+### 3.2 Coherent Hardware Presets (`BrowserPreset`)
+To prevent cross-signal entropy leaks (e.g., macOS User-Agent paired with Windows `sec_ch_ua_platform` or invalid core/RAM pairs), profiles support curated presets:
+- Standard presets: `win11_chrome_148`, `win10_chrome_148`, `macos_arm_chrome_148`, `linux_x64_chrome_148`.
+- Generating or applying a preset coerces coherent tuples of `os_platform`, `os_version`, `hardware_concurrency`, `device_memory_gb`, `screen_width`, `screen_height`, `device_pixel_ratio`, `user_agent`, `sec_ch_ua`, `sec_ch_ua_platform`, and `sec_ch_ua_mobile`.
+- **Sandbox flag guards:** Custom `startupFlags` must start with `-` and reject sandbox bypasses (`--no-sandbox`, `--disable-web-security`, `--user-data-dir`, `--remote-debugging-port`, `--load-extension`).
+- **Extension isolation:** New profiles default to `extensions: []` (user-registered unpacked/catalog extensions only; zero forced built-in extensions).
+
+### 3.3 WebRTC & Leak Protection
+- **`proxy_shielded` (default when proxied):** Passes `--disable-non-proxied-udp` so UDP WebRTC traffic cannot bypass the configured proxy.
+- **`disabled`:** Passes `--webrtc-ip-handling-policy=disable_non_proxied_udp` alongside `--enforce-webrtc-ip-permission-check` to strip host interface enumeration.
+- **`default`:** Leaves Chromium default WebRTC behavior untouched (only intended for direct / non-proxied local runs).
+
+---
+
+## 4. Authenticated Proxy Tunneling & Proxy Pool
+
+### 4.1 Proxy Pool
+- Workspaces maintain reusable `proxy` definitions stored locally in SQLite (`proxies` table) and in Supabase (`operon.proxies`).
+- Supported schemes: `http://`, `https://`, `socks5://`, `socks5h://` (with optional `username` & `password`).
+- Supports bulk import (`host:port`, `host:port:user:pass`, or full URI lines) and pre-flight probing via `ProxyProbe` (latency `rtt_ms`, `egress_ip`, ISO `country_code`, Cloudflare `colo`).
+- A `browser profile` resolves its effective proxy in priority order:
+  1. Per-session launch override (`StartBrowserSessionRequest.proxy`)
+  2. Profile inline `proxy` URI
+  3. Linked Pool record (`proxy_id -> proxies`)
+
+### 4.2 Local `ProxyForwarder` (Transparent Upstream Auth)
+Standard Chromium does not accept `username:password` on `--proxy-server` without raising interactive auth dialogs that block headless/CDP runs.
+- Whenever the resolved upstream proxy contains credentials, `BrowserManager` spawns a session-scoped async TCP bridge on `127.0.0.1:0` (`ProxyForwarder`):
+  - **Upstream HTTP/HTTPS:** Exposes a local unauthenticated HTTP proxy to Chromium (`--proxy-server=http://127.0.0.1:<local_port>`) and injects `Proxy-Authorization: Basic <b64>` on upstream `CONNECT` tunnels and plain requests.
+  - **Upstream SOCKS5 / SOCKS5H:** Exposes local unauthenticated SOCKS5 (`METHOD 0x00`) to Chromium (`--proxy-server=socks5://127.0.0.1:<local_port>`) and authenticates upstream via RFC 1928 / RFC 1929 (`0x02` username/password), preserving hostname ATYP `0x03` for `socks5h://`.
+- **Lifecycle & Security:** `ProxyForwarder` shuts down immediately when the `browser session` closes or reaps; credentials are redacted in all logs and Chromium CLI argument lists.
+
+---
+
+## 5. CDP `browser session` Contract (External Client Interface)
+
+### 5.1 Launch & Idempotency
+- **`POST /api/v1/browsers/{id}/start`** accepts optional overrides: `mode` (`"cdp"` or `"extension"`), `headless`, `debuggingPort` (`0` = auto-allocate in CDP mode), `proxy`, `startupUrls`, `viewport`, `args`.
+- **Per-profile mutex (`get_browser_launcher_lock`):** Serializes concurrent starts on the same profile. If an OS PID tracked in `browser_registry` is still alive, returns the existing `{ browserId, pid, debuggingPort, wsUrl, userDataDir }` idempotently.
+- **CLI machine contract (`opn browser launch <id> --cdp --json`):** Emits a single clean JSON object on stdout containing `{ browserId, pid, debuggingPort, wsUrl, userDataDir }` suitable for `playwright.chromium.connectOverCDP(wsUrl)` or `puppeteer.connect({ browserWSEndpoint: wsUrl })`.
+- **Process Tree Isolation:** Processes spawn via `command-group` (`Drop` + explicit teardown) and orphan processes are reaped cleanly on exit/crash.
+
+### 5.2 Quick Stealth Inspection
+- **`POST /api/v1/browsers/{id}/inspect`** (and `opn browser profile inspect <id> [--target iphey|sannysoft|browserscan]`) launches the profile straight to a selectable anti-bot verification target so operators can verify fingerprint & proxy integrity with one action.
+
+---
+
+## 6. Portable Cookie Import / Export
+
+Chromium encrypts local SQLite `Default/Network/Cookies` with OS keys (Windows DPAPI / macOS Keychain). Therefore, Operon performs all cookie interchange through Chromium's runtime CDP `Network` domain:
+- **Formats:** Chrome/Playwright-compatible JSON array and Netscape `cookies.txt`.
+- **Live session:** Connects over the running session's `wsUrl` (`Network.getAllCookies` / `Network.setCookies`).
+- **Offline profile (`Ephemeral Headless CDP Bootstrap`):** Under the profile lock, briefly spawns headless Chromium on the profile's `user_data_dir` at `about:blank`, executes `Network.getAllCookies` or `Network.setCookies`, gracefully exits, and sanitizes transient lock files — guaranteeing native Chromium cookie encryption on disk without user intervention.
+- **API & CLI:**
+  - `GET /api/v1/browsers/{id}/cookies?format=json|netscape`
+  - `POST /api/v1/browsers/{id}/cookies/import`
+  - `opn browser cookies export|import <id>`
+
+---
+
+## 7. Profile Lifecycle: Clone, Trash & Purge
+
+### 7.1 Workspace Isolation
+- Linked `task.workspace_id` must match `browser.workspace_id` (`409 Conflict` otherwise).
+- `POST /api/v1/browsers/{id}/move` unlinks tasks in other workspaces (`tasks.browser_id = NULL`, `TASKS-001`).
+
+### 7.2 Soft Delete (Trash) & Restore
+- **`DELETE /api/v1/browsers/{id}`** defaults to **Soft Delete**: sets `deleted_at = now()`, hides the profile from default lists/queries, and preserves the `~/.operon/browser/profiles/<id>` disk sandbox intact.
+- **`GET /api/v1/browsers/trash`** lists trashed profiles in the active workspace.
+- **`POST /api/v1/browsers/{id}/restore`** clears `deleted_at` cleanly with full local state intact.
+- **Permanent Purge (`DELETE /api/v1/browsers/{id}?permanent=true` or `DELETE /api/v1/browsers/trash`):** Removes DB record (triggering `ON DELETE SET NULL` on `tasks`/`jobs`), deletes local folder and `.tar.zst`/`.zip` archives (`cleanup_profile_disk`), and deletes remote snapshot object if present.
+- Deleting or moving an actively running profile returns `409 Conflict` unless `?force=true` stops the session first.
+
+---
+
+## 8. Cloud Workspace Run Lock & Snapshot Sync
+
+### 8.1 Distributed Device Run Lock
+- Applied when launching/stopping a profile belonging to a Cloud `workspace` while the `device` holds valid Cloud credentials.
+- **Start:** Calls `public.acquire_browser(p_browser_id, p_device_id, p_device_token)`. If another device currently holds the lock (`locked_by_device_id != self`), daemon rejects launch with `409 Conflict` including `{ lockedByDeviceId, lockedAt }`.
+- **Stop:** Graceful stop (`force != true`) releases the lock via `public.release_browser(...)` after optional snapshot upload.
+- **Force Unlock (`POST /api/v1/browsers/{id}/unlock`):** Calls `public.force_unlock_browser` (requires `operon:browser_profiles:manage` permission in Supabase) to recover profiles stuck locked after another machine crashed.
+
+### 8.2 Compressed Snapshot Sync (`ProfilePacker` + `browser-profiles`)
+- Uses `ProfilePacker` (Zstd `.tar.zst` + `DEFAULT_PROFILE_IGNORE` stripping volatile Chromium caches + `SHA-256` digest).
+- Storage object path in private Supabase bucket `browser-profiles`: `<workspace_id>/<profile_id>.tar.zst`, enforced by Storage RLS (`public.is_workspace_member`).
+- **Hash-deduplicated Sync:** Before pulling remote archive on start or `POST /api/v1/browsers/{id}/sync`, daemon compares local `storage_hash` against Cloud `storage_hash` and skips download on exact match.
+- In [`20261101000002_operon.sql`](../../../supabase/migrations/20261101000002_operon.sql), `public.list_browsers` and `public.acquire_browser` exclude `deleted_at IS NOT NULL` rows and preserve proxy `username:password` credentials when resolving linked `operon.proxies` records for authorized devices.
+
+---
+
+## 9. Interfaces, Events & Verification
+
+- **Daemon REST API (`:8765`, mirrored in [`openapi.json`](../../../crates/cli/openapi.json)):**
+  - Profiles: `/api/v1/browsers`, `/api/v1/browsers/trash`, `/{id}/clone`, `/{id}/move`, `/{id}/restore`, `/{id}/start`, `/{id}/session`, `/{id}/inspect`, `/{id}/cookies`, `/{id}/cookies/import`, `/{id}/sync`, `/{id}/unlock`, `/{id}/probe-proxy`, `/batch-delete`, `/import-csv`
+  - Proxy Pool: `/api/v1/proxies`, `/api/v1/proxies/batch-import`, `/api/v1/proxies/{id}`, `/api/v1/proxies/{id}/probe`
+  - Drivers: `/api/v1/browsers/drivers*`
+- **SSE Events (`/api/v1/events`):** `browser_changed`, `browser_online`, `browser_offline`, `proxy_changed`, `driver_download_progress`, `workspace_switched`.
+- **Console UI (`/browsers/index`):** Tabs for `Profiles`, `Proxy Pool`, `Live Sessions`, `Drivers`, and `Trash`, with full `en-US` & `vi-VN` localization in [`console/apps/browsers/`](../../../console/apps/browsers/package.json).
+- **Required Verification Gates:**
+  - `node scripts/local-ci.mjs glossary --no-cache`
+  - `node scripts/local-ci.mjs core --no-cache` (`fmt`, `clippy -D warnings`, `cargo test` including `ProxyForwarder`, Cookie codec, Preset & API route tests)
+  - `node scripts/local-ci.mjs console --no-cache` + `pnpm --dir console test:e2e`

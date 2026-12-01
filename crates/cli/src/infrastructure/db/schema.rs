@@ -30,6 +30,26 @@ pub fn init_db(conn: &Connection) -> Result<()> {
         CREATE INDEX IF NOT EXISTS idx_jobs_status ON jobs(status);
         CREATE INDEX IF NOT EXISTS idx_logs_job_id ON logs(job_id);
 
+        CREATE TABLE IF NOT EXISTS proxies (
+            id TEXT PRIMARY KEY,
+            workspace_id TEXT NOT NULL DEFAULT 'local-default',
+            name TEXT,
+            protocol TEXT NOT NULL DEFAULT 'socks5',
+            host TEXT NOT NULL,
+            port INTEGER NOT NULL,
+            username TEXT,
+            password TEXT,
+            country_code TEXT,
+            latency_ms INTEGER,
+            status TEXT NOT NULL DEFAULT 'idle',
+            is_active INTEGER NOT NULL DEFAULT 1,
+            tags TEXT DEFAULT '[]',
+            created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+            updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_proxies_workspace ON proxies(workspace_id);
+
         CREATE TABLE IF NOT EXISTS browsers (
             id TEXT PRIMARY KEY,
             workspace_id TEXT NOT NULL DEFAULT 'local-default',
@@ -39,10 +59,15 @@ pub fn init_db(conn: &Connection) -> Result<()> {
             user_agent TEXT,
             timezone TEXT,
             proxy TEXT,
+            proxy_id TEXT REFERENCES proxies(id) ON DELETE SET NULL,
             browser_type TEXT DEFAULT 'Chromium',
             extensions TEXT DEFAULT '[]',
             fingerprint_config TEXT DEFAULT '{}',
             startup_flags TEXT DEFAULT '[]',
+            startup_urls TEXT DEFAULT '[]',
+            deleted_at DATETIME,
+            storage_hash TEXT,
+            cloud_synced_at DATETIME,
             created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
             updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
         );
@@ -114,6 +139,26 @@ pub fn init_db(conn: &Connection) -> Result<()> {
             "startup_flags",
             "ALTER TABLE browsers ADD COLUMN startup_flags TEXT DEFAULT '[]'",
         ),
+        (
+            "proxy_id",
+            "ALTER TABLE browsers ADD COLUMN proxy_id TEXT REFERENCES proxies(id) ON DELETE SET NULL",
+        ),
+        (
+            "startup_urls",
+            "ALTER TABLE browsers ADD COLUMN startup_urls TEXT DEFAULT '[]'",
+        ),
+        (
+            "deleted_at",
+            "ALTER TABLE browsers ADD COLUMN deleted_at DATETIME",
+        ),
+        (
+            "storage_hash",
+            "ALTER TABLE browsers ADD COLUMN storage_hash TEXT",
+        ),
+        (
+            "cloud_synced_at",
+            "ALTER TABLE browsers ADD COLUMN cloud_synced_at DATETIME",
+        ),
     ];
 
     for (col, ddl) in browser_migrations {
@@ -124,6 +169,10 @@ pub fn init_db(conn: &Connection) -> Result<()> {
 
     conn.execute(
         "CREATE INDEX IF NOT EXISTS idx_browsers_workspace ON browsers(workspace_id)",
+        [],
+    )?;
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_browsers_deleted ON browsers(workspace_id, deleted_at)",
         [],
     )?;
 

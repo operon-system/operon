@@ -1,18 +1,24 @@
 pub mod constants;
+pub mod cookies;
 pub mod coordinator;
 pub mod extension;
-pub mod geoip;
 pub mod launcher;
 pub mod manager;
 pub mod manifest;
 pub mod packer;
 pub mod profile;
 pub mod proxy;
+pub mod proxy_forwarder;
 pub mod resolver;
 
-pub use geoip::{GeoIpMetadata, GeoIpResolver};
+pub use cookies::{
+    CookieFormat, PortableCookie, export_cookies_via_cdp, format_cookies, format_cookies_json,
+    format_netscape_cookies, import_cookies_via_cdp, parse_cookies, parse_cookies_json,
+    parse_netscape_cookies,
+};
 pub use packer::{DEFAULT_PROFILE_IGNORE, PackReport, ProfilePacker, UnpackReport};
 pub use proxy::{ProxyProbe, ProxyProbeResult};
+pub use proxy_forwarder::{ProxyEndpoint, ProxyForwarder, browser_forwarders, redact_proxy_url};
 
 pub use coordinator::{connected_browsers, get_browser_launcher_lock};
 pub use extension::{
@@ -25,7 +31,7 @@ pub use manager::{
     browser_sessions, graceful_stop_browser, kill_browser_processes, sanitize_browser_profile,
 };
 pub use manifest::{BrowserManifest, PlatformAsset, ReleaseEntry, fetch_manifest};
-pub use profile::BrowserProfile;
+pub use profile::{BrowserPreset, BrowserPresetSpec, BrowserProfile};
 pub use resolver::{
     BrowserConfigFile, DetectedHostBrowser, DownloadProgressEvent, InstalledRuntimeInfo,
     PINNED_CHROMIUM_REVISION, PINNED_CHROMIUM_VERSION, PINNED_STEALTH_CHROMIUM_VERSION,

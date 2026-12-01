@@ -23,7 +23,7 @@ Contracts, glossary, ADRs, and delivery specs for `operon-system/operon`.
 | **Kernel** | [`001-kernel/001-shell.md`](specs/001-kernel/001-shell.md) | `implemented` | `@operon/kernel`, `host shell` boundaries & code route SSOT pointers |
 | **Auth** | [`002-auth/001-session.md`](specs/002-auth/001-session.md) | `draft` | Desktop loopback pairing implemented; offline session cache & revocation planned |
 | **Workspace** | [`003-workspace/001-management.md`](specs/003-workspace/001-management.md) | `implemented` | Multi-workspace CRUD, `WorkspaceSelector` & daemon switching |
-| **Sync & Cloud** | [`004-data-sync/001-erd-sync.md`](specs/004-data-sync/001-erd-sync.md) | `implemented` | Local SQLite, 3 Supabase migrations, `public.*` RPCs & Secret Store (next: `supabase db reset` runtime check) |
+| **Sync & Cloud** | [`004-data-sync/001-erd-sync.md`](specs/004-data-sync/001-erd-sync.md) | `implemented` | Local SQLite, Supabase migrations, `public.*` RPCs & Secret Store (next: `supabase db reset` runtime check) |
 | **CLI** | [`005-cli/001-overview.md`](specs/005-cli/001-overview.md) | `implemented` | `operon` / `opn` CLI, `daemon :8765`, install scripts, `desk` & `update` |
-| **Browsers** | [`006-browsers/001-browsers.md`](specs/006-browsers/001-browsers.md) | `implemented` | `browser profile` lifecycle, `browser driver` runtime & `/browsers/index` UI |
+| **Browsers** | [`006-browsers/001-browsers.md`](specs/006-browsers/001-browsers.md) | `implemented` | Antidetect engine, `ProxyForwarder`, Proxy Pool, CDP contract, Cookie I/O, Trash & Cloud sync |
 | **Tasks** | [`007-tasks/001-tasks-and-jobs.md`](specs/007-tasks/001-tasks-and-jobs.md) | `implemented` | `task` ↔ `browser profile` ↔ `job` rules (next: run `job` from `/tasks/index`, 1 active `job` per profile) |

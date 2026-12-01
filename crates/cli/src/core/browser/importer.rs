@@ -245,6 +245,7 @@ pub fn import_csv_into_db_with_workspace(
             extensions: Some(&default_exts),
             fingerprint_config: Some(&fp),
             startup_flags: None,
+            ..Default::default()
         }) {
             Ok(()) => imported += 1,
             Err(e) => {

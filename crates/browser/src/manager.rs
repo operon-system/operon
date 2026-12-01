@@ -5,6 +5,7 @@ use sysinfo::System;
 use tokio::sync::RwLock;
 
 use crate::launcher::{BrowserLauncher, BrowserLauncherOptions};
+use crate::proxy_forwarder::{ProxyEndpoint, ProxyForwarder, browser_forwarders};
 
 #[derive(Debug, Clone)]
 pub struct BrowserSession {
@@ -12,6 +13,7 @@ pub struct BrowserSession {
     pub debugging_port: u16,
     pub ws_url: String,
     pub user_data_dir: String,
+    pub proxy_forward_port: Option<u16>,
 }
 
 pub fn browser_registry() -> &'static Arc<RwLock<std::collections::HashMap<String, u32>>> {
@@ -57,6 +59,9 @@ pub async fn reap_exited_browsers() -> Vec<String> {
     let mut sessions = browser_sessions().write().await;
     for id in candidates {
         let was_tracked = registry.remove(&id).is_some() | sessions.remove(&id).is_some();
+        if let Some(fwd) = browser_forwarders().write().await.remove(&id) {
+            fwd.shutdown();
+        }
         if was_tracked {
             reaped.push(id);
         }
@@ -148,9 +153,26 @@ impl BrowserManager {
             }
         }
 
+        // Replace authenticated --proxy-server= with session-scoped local forwarder
+        let mut active_forwarder: Option<std::sync::Arc<ProxyForwarder>> = None;
+        let mut proxy_forward_port: Option<u16> = None;
+        for arg in &mut custom_args {
+            if let Some(raw_proxy) = arg.strip_prefix("--proxy-server=")
+                && let Ok(ep) = ProxyEndpoint::parse(raw_proxy)
+                && ep.has_credentials()
+            {
+                let fwd = std::sync::Arc::new(ProxyForwarder::start(raw_proxy).await?);
+                let local_url = fwd.local_proxy_url();
+                proxy_forward_port = Some(fwd.local_port());
+                *arg = format!("--proxy-server={}", local_url);
+                active_forwarder = Some(fwd);
+                break;
+            }
+        }
+
         let mut launcher = BrowserLauncher::new(BrowserLauncherOptions {
             executable_path,
-            user_data_dir,
+            user_data_dir: user_data_dir.clone(),
             debugging_port,
             extension_paths: final_ext_paths,
             custom_args,
@@ -159,6 +181,14 @@ impl BrowserManager {
         let ws_url = launcher.launch().await?;
         let pid_opt = launcher.get_pid();
         self.pid = pid_opt;
+
+        if let Some(fwd) = active_forwarder {
+            let mut forwarders = browser_forwarders().write().await;
+            if let Some(old_fwd) = forwarders.remove(&self.options.browser_id) {
+                old_fwd.shutdown();
+            }
+            forwarders.insert(self.options.browser_id.clone(), fwd);
+        }
 
         if let Some(pid) = pid_opt {
             let mut registry = browser_registry().write().await;
@@ -171,7 +201,8 @@ impl BrowserManager {
                     pid,
                     debugging_port,
                     ws_url: ws_url.clone(),
-                    user_data_dir: self.options.user_data_dir.clone().unwrap_or_default(),
+                    user_data_dir,
+                    proxy_forward_port,
                 },
             );
         }
@@ -212,11 +243,19 @@ impl BrowserManager {
             sessions.remove(&self.options.browser_id);
         }
 
+        if let Some(fwd) = browser_forwarders()
+            .write()
+            .await
+            .remove(&self.options.browser_id)
+        {
+            fwd.shutdown();
+        }
+
         self.pid = None;
 
         // If user_data_dir was ephemeral (created in Temp with operon_browser_), clean it up
         if let Some(ref dir) = self.resolved_user_data_dir
-            && (dir.contains("operon_browser_") || dir.contains("automa_browser_"))
+            && dir.contains("operon_browser_")
         {
             let p = std::path::Path::new(dir);
             if p.exists() {
@@ -234,6 +273,14 @@ impl BrowserManager {
             let mut launchers = browser_launchers().write().await;
             for (_, mut launcher) in launchers.drain() {
                 let _ = launcher.close().await;
+            }
+        }
+
+        // 1b. Shutdown all active session proxy forwarders
+        {
+            let mut forwarders = browser_forwarders().write().await;
+            for (_, fwd) in forwarders.drain() {
+                fwd.shutdown();
             }
         }
 
@@ -278,16 +325,12 @@ impl BrowserManager {
         #[cfg(target_os = "windows")]
         tokio::time::sleep(tokio::time::Duration::from_millis(250)).await;
 
-        // Clean up ephemeral temp folders (operon_browser_* plus legacy automa_* leftovers)
+        // Clean up ephemeral temp folders (operon_browser_*)
         let temp_dir = get_temp_dir();
         if let Ok(mut entries) = tokio::fs::read_dir(&temp_dir).await {
             while let Ok(Some(entry)) = entries.next_entry().await {
                 let name = entry.file_name().to_string_lossy().to_string();
-                if name.starts_with("operon_browser_")
-                    || name.starts_with("automa_ext_")
-                    || name.starts_with("automa_browser_")
-                    || name.starts_with("automa_run_")
-                {
+                if name.starts_with("operon_browser_") {
                     let p = entry.path();
                     remove_dir_all_with_retry(&p).await;
                 }
@@ -323,6 +366,10 @@ pub async fn kill_browser_processes(browser_id: &str, _direct_pid: Option<u32>) 
 
     if let Some(mut launcher) = launcher {
         let _ = launcher.close().await;
+    }
+
+    if let Some(fwd) = browser_forwarders().write().await.remove(browser_id) {
+        fwd.shutdown();
     }
 
     {

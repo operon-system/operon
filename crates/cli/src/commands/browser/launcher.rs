@@ -14,6 +14,7 @@ pub async fn launch_browser(
     no_cdp: bool,
     force: bool,
     skip_proxy_check: bool,
+    json: bool,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let base_dir = crate::core::browser::resolve_data_dir();
     let profiles_dir = base_dir.join(crate::constants::DIR_PROFILES);
@@ -21,7 +22,7 @@ pub async fn launch_browser(
 
     let is_cdp_requested = !no_cdp && (cdp || port > 0 || mode.eq_ignore_ascii_case("driver"));
     let is_extension_mode = !is_cdp_requested;
-    let effective_detach = !foreground || detach;
+    let effective_detach = (!foreground || detach) && !foreground;
 
     // 1. Resolve or auto-generate profile
     #[allow(unused_mut)]
@@ -151,6 +152,24 @@ pub async fn launch_browser(
         .map(|p| p.display().to_string())
         .collect::<Vec<_>>();
 
+    // Foreground or authenticated proxy bridge setup
+    let _cli_forwarder = if !effective_detach
+        && let Some(ref pxy) = profile.proxy
+        && let Ok(ep) = browser::ProxyEndpoint::parse(pxy)
+        && ep.has_credentials()
+    {
+        let fwd = browser::ProxyForwarder::start(pxy).await?;
+        let local = fwd.local_proxy_url();
+        for arg in &mut custom_args {
+            if arg.starts_with("--proxy-server=") {
+                *arg = format!("--proxy-server={}", local);
+            }
+        }
+        Some(fwd)
+    } else {
+        None
+    };
+
     let mut launcher =
         crate::core::browser::BrowserLauncher::new(crate::core::browser::BrowserLauncherOptions {
             executable_path: exe_path.clone(),
@@ -225,7 +244,18 @@ pub async fn launch_browser(
         );
         let _ = crate::core::browser::pid_tracker::save_session(&session, &base_dir);
 
-        if effective_port > 0 {
+        if json {
+            println!(
+                "{}",
+                serde_json::to_string(&serde_json::json!({
+                    "browserId": profile.id,
+                    "pid": pid,
+                    "debuggingPort": effective_port,
+                    "wsUrl": if ws_url.is_empty() { serde_json::Value::Null } else { serde_json::Value::String(ws_url) },
+                    "userDataDir": user_data_dir,
+                }))?
+            );
+        } else if effective_port > 0 {
             println!(
                 "Started browser [{}] (pid: {}, cdp: http://127.0.0.1:{}).",
                 profile.id, pid, effective_port
@@ -267,6 +297,23 @@ pub async fn launch_browser(
             profile.proxy.clone(),
         );
         let _ = crate::core::browser::pid_tracker::save_session(&session, &base_dir);
+    }
+
+    if json {
+        println!(
+            "{}",
+            serde_json::to_string(&serde_json::json!({
+                "browserId": profile.id,
+                "pid": pid_num,
+                "debuggingPort": effective_port,
+                "wsUrl": if ws_url.starts_with("ws://") || ws_url.starts_with("wss://") {
+                    serde_json::Value::String(ws_url.clone())
+                } else {
+                    serde_json::Value::Null
+                },
+                "userDataDir": user_data_dir,
+            }))?
+        );
     }
 
     let title = if is_extension_mode {

@@ -1,3 +1,4 @@
+pub mod browser_sync;
 pub mod client;
 pub mod credential_store;
 pub mod fingerprint;

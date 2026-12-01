@@ -1,6 +1,8 @@
+pub mod browser_ops;
 pub mod browsers;
 pub mod drivers;
 pub mod health;
+pub mod proxies;
 pub mod secrets;
 pub mod settings;
 pub mod sse;

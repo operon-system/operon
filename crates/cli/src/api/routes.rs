@@ -1,3 +1,7 @@
+use crate::api::handlers::browser_ops::{
+    export_browser_cookies, import_browser_cookies, inspect_browser_stealth, list_browser_presets,
+    list_trashed_browsers, restore_browser, sync_browser, unlock_browser,
+};
 use crate::api::handlers::browsers::{
     auto_detect_browsers, batch_delete_browsers, clone_browser, create_browser, delete_browser,
     get_browser_detail, get_browsers, import_csv, move_browser, patch_browser, probe_browser_proxy,
@@ -6,6 +10,9 @@ use crate::api::handlers::browsers::{
 };
 use crate::api::handlers::drivers::{delete_driver, install_driver, list_drivers, use_driver};
 use crate::api::handlers::health::health;
+use crate::api::handlers::proxies::{
+    batch_import_proxies, create_proxy, delete_proxy, list_proxies, patch_proxy, probe_pool_proxy,
+};
 use crate::api::handlers::secrets::{
     delete_secret, get_secrets, list_credentials, pull_secrets, push_secrets, rotate_secrets,
     set_secret,
@@ -67,6 +74,20 @@ use utoipa_swagger_ui::SwaggerUi;
         crate::api::handlers::browsers::batch_delete_browsers,
         crate::api::handlers::browsers::start_browser,
         crate::api::handlers::browsers::stop_browser,
+        crate::api::handlers::browser_ops::list_browser_presets,
+        crate::api::handlers::browser_ops::list_trashed_browsers,
+        crate::api::handlers::browser_ops::restore_browser,
+        crate::api::handlers::browser_ops::export_browser_cookies,
+        crate::api::handlers::browser_ops::import_browser_cookies,
+        crate::api::handlers::browser_ops::inspect_browser_stealth,
+        crate::api::handlers::browser_ops::sync_browser,
+        crate::api::handlers::browser_ops::unlock_browser,
+        crate::api::handlers::proxies::list_proxies,
+        crate::api::handlers::proxies::create_proxy,
+        crate::api::handlers::proxies::patch_proxy,
+        crate::api::handlers::proxies::delete_proxy,
+        crate::api::handlers::proxies::batch_import_proxies,
+        crate::api::handlers::proxies::probe_pool_proxy,
         crate::api::handlers::settings::get_settings,
         crate::api::handlers::settings::update_settings,
         crate::api::handlers::settings::patch_settings,
@@ -152,6 +173,19 @@ use utoipa_swagger_ui::SwaggerUi;
             crate::api::handlers::browsers::ImportCsvResponse,
             crate::api::handlers::browsers::SideloadExtensionPayload,
             crate::api::handlers::browsers::SideloadExtensionResponse,
+            crate::api::handlers::browser_ops::BrowserPresetItem,
+            crate::api::handlers::browser_ops::ExportCookiesResponse,
+            crate::api::handlers::browser_ops::ImportCookiesRequest,
+            crate::api::handlers::browser_ops::ImportCookiesResponse,
+            crate::api::handlers::browser_ops::InspectBrowserRequest,
+            crate::api::handlers::browser_ops::SyncBrowserRequest,
+            crate::api::handlers::browser_ops::SyncBrowserResponse,
+            browser::PortableCookie,
+            crate::api::handlers::proxies::ProxyResponse,
+            crate::api::handlers::proxies::CreateProxyRequest,
+            crate::api::handlers::proxies::PatchProxyRequest,
+            crate::api::handlers::proxies::BatchImportProxiesRequest,
+            crate::api::handlers::proxies::BatchImportProxiesResponse,
             crate::api::handlers::secrets::SecretRow,
         crate::api::handlers::secrets::SecretStoreStatus,
         crate::api::handlers::secrets::CredentialList,
@@ -224,6 +258,8 @@ pub fn create_router(state: crate::AppState) -> Router {
         .route("/secrets/credentials/pull", post(pull_secrets))
         .route("/secrets/workspace-keys/rotate", post(rotate_secrets))
         .route("/browsers", get(get_browsers).post(create_browser))
+        .route("/browsers/presets", get(list_browser_presets))
+        .route("/browsers/trash", get(list_trashed_browsers))
         .route("/browsers/auto-detect", post(auto_detect_browsers))
         .route("/browsers/proxy/probe", post(probe_browser_proxy))
         .route("/browsers/batch/delete", post(batch_delete_browsers))
@@ -235,6 +271,7 @@ pub fn create_router(state: crate::AppState) -> Router {
                 .patch(patch_browser)
                 .delete(delete_browser),
         )
+        .route("/browsers/{id}/restore", post(restore_browser))
         .route("/browsers/{id}/clone", post(clone_browser))
         .route("/browsers/{id}/move", post(move_browser))
         .route("/browsers/{id}/unbind", post(unbind_browser))
@@ -242,12 +279,25 @@ pub fn create_router(state: crate::AppState) -> Router {
             "/browsers/{id}/session",
             post(start_browser).delete(stop_browser),
         )
+        .route("/browsers/{id}/start", post(start_browser))
+        .route("/browsers/{id}/inspect", post(inspect_browser_stealth))
+        .route("/browsers/{id}/cookies", get(export_browser_cookies))
+        .route(
+            "/browsers/{id}/cookies/import",
+            post(import_browser_cookies),
+        )
+        .route("/browsers/{id}/sync", post(sync_browser))
+        .route("/browsers/{id}/unlock", post(unlock_browser))
         .route("/browsers/{id}/set-default", post(set_default_browser))
         .route(
             "/browsers/{id}/extensions",
             post(sideload_extension).put(update_browser_extensions),
         )
         .route("/browsers/import-csv", post(import_csv))
+        .route("/proxies", get(list_proxies).post(create_proxy))
+        .route("/proxies/batch-import", post(batch_import_proxies))
+        .route("/proxies/{id}", patch(patch_proxy).delete(delete_proxy))
+        .route("/proxies/{id}/probe", post(probe_pool_proxy))
         .route("/browsers/drivers", get(list_drivers))
         .route("/browsers/drivers/{version}/install", post(install_driver))
         .route("/browsers/drivers/{version}/use", post(use_driver))

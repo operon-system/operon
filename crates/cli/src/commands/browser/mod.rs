@@ -1,4 +1,5 @@
 pub mod cloud;
+pub mod cookies;
 pub mod extension;
 pub mod launcher;
 pub mod profile;
@@ -9,6 +10,7 @@ pub mod stop;
 pub mod verify;
 
 pub use cloud::{handle_profile_cloud, handle_profile_pull, handle_profile_push};
+pub use cookies::handle_cookies;
 pub use extension::{handle_ext, setup_extension};
 pub use launcher::launch_browser;
 pub use profile::handle_profile;
@@ -40,6 +42,7 @@ pub async fn handle(command: BrowserCommands) -> Result<(), Box<dyn std::error::
             no_cdp,
             force,
             skip_proxy_check,
+            json,
         } => {
             let (effective_profile, effective_url) = match (target, url) {
                 (Some(t), Some(u)) => (t, Some(u)),
@@ -72,9 +75,11 @@ pub async fn handle(command: BrowserCommands) -> Result<(), Box<dyn std::error::
                 no_cdp,
                 force,
                 skip_proxy_check,
+                json,
             )
             .await
         }
+        BrowserCommands::Cookies { command } => handle_cookies(command).await,
         BrowserCommands::Ps { format } => handle_ps(format.resolve()).await,
         BrowserCommands::Stop {
             profile,
@@ -161,6 +166,7 @@ pub async fn handle_interactive() -> Result<(), Box<dyn std::error::Error>> {
                 no_cdp: false,
                 force: false,
                 skip_proxy_check: false,
+                json: false,
             })
             .await
         }

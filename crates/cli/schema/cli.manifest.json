@@ -351,6 +351,80 @@
           "type": "boolean",
           "default": false,
           "description": "Bypass pre-flight proxy healthcheck and launch immediately."
+        },
+        {
+          "name": "json",
+          "type": "boolean",
+          "default": false,
+          "description": "Emit machine-readable JSON connection descriptor (browserId, pid, debuggingPort, wsUrl)."
+        }
+      ]
+    },
+    {
+      "id": "operon.browser.cookies.export",
+      "route": [
+        "browser",
+        "cookies",
+        "export"
+      ],
+      "pillar": "browser",
+      "title": "Export Profile Cookies",
+      "description": "Export profile cookies as JSON or Netscape cookies.txt via CDP.",
+      "arguments": [
+        {
+          "name": "id",
+          "type": "string",
+          "required": true,
+          "description": "Target profile ID or name."
+        }
+      ],
+      "options": [
+        {
+          "name": "format",
+          "short": "f",
+          "type": "string",
+          "default": "json",
+          "description": "Format ('json' | 'netscape')."
+        },
+        {
+          "name": "output",
+          "short": "o",
+          "type": "path",
+          "description": "Output file path (writes to stdout if omitted)."
+        }
+      ]
+    },
+    {
+      "id": "operon.browser.cookies.import",
+      "route": [
+        "browser",
+        "cookies",
+        "import"
+      ],
+      "pillar": "browser",
+      "title": "Import Profile Cookies",
+      "description": "Import JSON or Netscape cookies into a browser profile via CDP.",
+      "arguments": [
+        {
+          "name": "id",
+          "type": "string",
+          "required": true,
+          "description": "Target profile ID or name."
+        },
+        {
+          "name": "file",
+          "type": "path",
+          "required": true,
+          "description": "Input cookies file path."
+        }
+      ],
+      "options": [
+        {
+          "name": "format",
+          "short": "f",
+          "type": "string",
+          "default": "json",
+          "description": "Format ('json' | 'netscape')."
         }
       ]
     },

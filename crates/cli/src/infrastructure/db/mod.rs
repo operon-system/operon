@@ -3,6 +3,7 @@ use std::path::{Path, PathBuf};
 
 pub mod browsers;
 pub mod jobs;
+pub mod proxies;
 pub mod schema;
 pub mod seed;
 pub mod settings;
@@ -13,6 +14,9 @@ pub use browsers::{
     SqliteBrowserRepository,
 };
 pub use jobs::{JobDetails, JobHistoryItem, JobInfo, LogItem, SqliteJobRepository};
+pub use proxies::{
+    CreateProxyRecord, PatchProxyRecord, ProxyRecord, SqliteProxyRepository, parse_bulk_proxy_lines,
+};
 pub use seed::{SeedSummary, reset_and_seed};
 pub use settings::SqliteSettingsRepository;
 pub use tasks::{
@@ -63,7 +67,7 @@ pub fn reconcile_orphan_browser_dirs(db: &OperonDb, data_dir: &str, browsers_rel
             {
                 continue;
             }
-            if let Ok(None) = db.browsers().get_browser(name)
+            if let Ok(None) = db.browsers().get_browser_including_trashed(name)
                 && db
                     .browsers()
                     .create_browser(name, name, None, None, None, None)
@@ -117,6 +121,10 @@ impl OperonDb {
 
     pub fn tasks(&self) -> SqliteTaskRepository<'_> {
         SqliteTaskRepository::new(&self.conn)
+    }
+
+    pub fn proxies(&self) -> SqliteProxyRepository<'_> {
+        SqliteProxyRepository::new(&self.conn)
     }
 }
 

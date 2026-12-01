@@ -5,12 +5,16 @@ use crate::core::browser::archive::{
 use crate::core::browser::importer::{CsvImportError, import_csv_into_db_with_workspace};
 use crate::core::browser::manager::{BrowserManager, BrowserManagerOptions, browser_registry};
 use crate::core::browser::profile_config::{
-    generate_fingerprint_defaults, is_valid_id, normalize_extensions, normalize_tags,
-    push_antidetect_args, resolve_workspace_id, sanitize_startup_flags, validate_name,
-    validate_proxy_uri,
+    apply_preset_config, generate_fingerprint_defaults, is_valid_id, normalize_extensions,
+    normalize_tags, push_antidetect_args, resolve_workspace_id, sanitize_startup_flags,
+    validate_name, validate_proxy_uri,
 };
 use crate::core::error::ApiError;
 use crate::core::models::settings::AppSettings;
+use crate::infrastructure::cloud::browser_sync::{
+    acquire_remote_browser_lock, download_snapshot_archive, release_remote_browser_lock,
+    resolve_cloud_storage_key, upload_snapshot_archive,
+};
 use crate::infrastructure::db::{
     Browser, CreateBrowserRecord, DEFAULT_WORKSPACE_ID, FingerprintConfig, PatchBrowserRecord,
 };
@@ -30,7 +34,7 @@ where
     Deserialize::deserialize(deserializer).map(Some)
 }
 
-async fn is_browser_running(id: &str) -> bool {
+pub(crate) async fn is_browser_running(id: &str) -> bool {
     if connected_browsers().read().await.contains(id) {
         return true;
     }
@@ -86,7 +90,7 @@ async fn cleanup_profile_disk(id: &str, data_dir: &str) {
     }
 }
 
-fn build_browser_response(
+pub(crate) fn build_browser_response(
     p: Browser,
     settings: &AppSettings,
     is_online: bool,
@@ -116,9 +120,14 @@ fn build_browser_response(
         user_agent: p.user_agent,
         timezone: p.timezone,
         proxy: p.proxy,
+        proxy_id: p.proxy_id,
         extensions,
         fingerprint_config: p.fingerprint_config,
         startup_flags: p.startup_flags,
+        startup_urls: p.startup_urls,
+        deleted_at: p.deleted_at,
+        storage_hash: p.storage_hash,
+        cloud_synced_at: p.cloud_synced_at,
         is_default,
         created_at: p.created_at,
         updated_at: p.updated_at,
@@ -126,11 +135,12 @@ fn build_browser_response(
         pid: session.map(|s| s.pid),
         debugging_port: session.map(|s| s.debugging_port),
         ws_url: session.map(|s| s.ws_url.clone()),
+        proxy_forward_port: session.and_then(|s| s.proxy_forward_port),
         disk_size_bytes,
     }
 }
 
-fn emit_browser_event(
+pub(crate) fn emit_browser_event(
     state: &AppState,
     action: &str,
     id: &str,
@@ -188,12 +198,22 @@ pub struct BrowserResponse {
     pub timezone: Option<String>,
     /// Proxy server string
     pub proxy: Option<String>,
+    /// Optional linked Proxy Pool ID
+    pub proxy_id: Option<String>,
     /// Active extension identifiers configured for this profile
     pub extensions: Vec<String>,
     /// Deterministic antidetect fingerprint configuration
     pub fingerprint_config: FingerprintConfig,
     /// Extra startup Chromium CLI flags
     pub startup_flags: Vec<String>,
+    /// Initial URLs opened on profile launch
+    pub startup_urls: Vec<String>,
+    /// Soft-delete timestamp (NULL if active)
+    pub deleted_at: Option<String>,
+    /// SHA-256 digest of last packed Cloud snapshot
+    pub storage_hash: Option<String>,
+    /// Timestamp of last Cloud snapshot sync
+    pub cloud_synced_at: Option<String>,
     /// Whether this profile is currently configured as the workspace default
     pub is_default: bool,
     /// Creation timestamp (ISO 8601)
@@ -208,6 +228,8 @@ pub struct BrowserResponse {
     pub debugging_port: Option<u16>,
     /// Live CDP WebSocket URL while running
     pub ws_url: Option<String>,
+    /// Ephemeral local port of authenticated proxy forwarder if active
+    pub proxy_forward_port: Option<u16>,
     /// Profile disk footprint in bytes (populated on detail inspect)
     pub disk_size_bytes: Option<u64>,
 }
@@ -246,6 +268,12 @@ pub struct CreateBrowserRequest {
     pub timezone: Option<String>,
     /// Optional proxy server URL
     pub proxy: Option<String>,
+    /// Optional Proxy Pool ID
+    #[serde(default)]
+    pub proxy_id: Option<String>,
+    /// Optional coherent hardware/OS preset ID (e.g. win11_chrome_148, macos_arm_chrome_148)
+    #[serde(default)]
+    pub preset: Option<String>,
     /// Optional extension identifiers
     pub extensions: Option<Vec<String>>,
     /// Optional antidetect fingerprint overrides
@@ -254,6 +282,9 @@ pub struct CreateBrowserRequest {
     /// Optional extra Chromium startup flags
     #[serde(default)]
     pub startup_flags: Option<Vec<String>>,
+    /// Optional startup URLs opened at launch
+    #[serde(default)]
+    pub startup_urls: Option<Vec<String>>,
 }
 
 #[derive(Deserialize, ToSchema, Default)]
@@ -281,6 +312,12 @@ pub struct UpdateBrowserRequest {
     pub timezone: Option<String>,
     /// New proxy server URL
     pub proxy: Option<String>,
+    /// Optional Proxy Pool ID
+    #[serde(default)]
+    pub proxy_id: Option<String>,
+    /// Optional coherent preset ID
+    #[serde(default)]
+    pub preset: Option<String>,
     /// Optional updated list of extension identifiers
     pub extensions: Option<Vec<String>>,
     /// Optional antidetect fingerprint config
@@ -289,6 +326,9 @@ pub struct UpdateBrowserRequest {
     /// Optional extra Chromium startup flags
     #[serde(default)]
     pub startup_flags: Option<Vec<String>>,
+    /// Optional startup URLs
+    #[serde(default)]
+    pub startup_urls: Option<Vec<String>>,
 }
 
 #[derive(Deserialize, ToSchema, Default)]
@@ -305,9 +345,13 @@ pub struct PatchBrowserRequest {
     pub timezone: Option<Option<String>>,
     #[serde(default, deserialize_with = "deserialize_some")]
     pub proxy: Option<Option<String>>,
+    #[serde(default, deserialize_with = "deserialize_some")]
+    pub proxy_id: Option<Option<String>>,
+    pub preset: Option<String>,
     pub extensions: Option<Vec<String>>,
     pub fingerprint_config: Option<FingerprintConfig>,
     pub startup_flags: Option<Vec<String>>,
+    pub startup_urls: Option<Vec<String>>,
 }
 
 #[derive(Debug, Serialize, Deserialize, ToSchema)]
@@ -552,18 +596,34 @@ pub async fn create_browser(
     let tags = normalize_tags(req.tags.as_deref().unwrap_or(&[]));
     let extensions = normalize_extensions(req.extensions.as_deref().unwrap_or(&[]));
     let startup_flags = sanitize_startup_flags(req.startup_flags.as_deref().unwrap_or(&[]))?;
-    let fp = generate_fingerprint_defaults(
-        &name,
-        req.fingerprint_config,
-        proxy.as_deref(),
-        timezone.as_deref(),
-    );
+    let startup_urls: Vec<String> = req
+        .startup_urls
+        .unwrap_or_default()
+        .into_iter()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .collect();
+    let proxy_id = req
+        .proxy_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string);
+    if let Some(ref pid) = proxy_id
+        && !is_valid_id(pid)
+    {
+        return Err(ApiError::BadRequest("Invalid proxyId".to_string()));
+    }
+    let (user_agent, fp_override) =
+        apply_preset_config(req.preset.as_deref(), user_agent, req.fingerprint_config)?;
+    let fp =
+        generate_fingerprint_defaults(&name, fp_override, proxy.as_deref(), timezone.as_deref());
 
     let (created_browser, settings) = {
         let db = state.db.lock().await;
         if db
             .browsers()
-            .get_browser(&final_id)
+            .get_browser_including_trashed(&final_id)
             .map_err(|e| ApiError::DatabaseError(e.to_string()))?
             .is_some()
         {
@@ -583,9 +643,11 @@ pub async fn create_browser(
                 user_agent: user_agent.as_deref(),
                 timezone: timezone.as_deref(),
                 proxy: proxy.as_deref(),
+                proxy_id: proxy_id.as_deref(),
                 extensions: Some(&extensions),
                 fingerprint_config: Some(&fp),
                 startup_flags: Some(&startup_flags),
+                startup_urls: Some(&startup_urls),
             })
             .map_err(|e| ApiError::DatabaseError(e.to_string()))?;
 
@@ -659,6 +721,19 @@ pub async fn update_browser(
         Some(f) => Some(sanitize_startup_flags(f)?),
         None => None,
     };
+    let urls_opt: Option<Vec<String>> = req.startup_urls.map(|v| {
+        v.into_iter()
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .collect()
+    });
+    let proxy_id = req
+        .proxy_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string);
+    let (ua, fp_opt) = apply_preset_config(req.preset.as_deref(), ua, req.fingerprint_config)?;
 
     let (updated, settings) = {
         let db = state.db.lock().await;
@@ -681,9 +756,11 @@ pub async fn update_browser(
                     user_agent: Some(ua.as_deref()),
                     timezone: Some(tz.as_deref()),
                     proxy: Some(proxy.as_deref()),
+                    proxy_id: Some(proxy_id.as_deref()),
                     extensions: exts_opt.as_deref(),
-                    fingerprint_config: req.fingerprint_config.as_ref(),
+                    fingerprint_config: fp_opt.as_ref(),
                     startup_flags: flags_opt.as_deref(),
+                    startup_urls: urls_opt.as_deref(),
                 },
             )
             .map_err(|e| ApiError::DatabaseError(e.to_string()))?;
@@ -768,6 +845,27 @@ pub async fn patch_browser(
             .map(|s| s.trim().to_string())
             .filter(|s| !s.is_empty())
     });
+    let proxy_id_owned = req.proxy_id.map(|inner| {
+        inner
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+    });
+    let urls_opt: Option<Vec<String>> = req.startup_urls.map(|v| {
+        v.into_iter()
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .collect()
+    });
+    let (preset_ua, preset_fp) = apply_preset_config(
+        req.preset.as_deref(),
+        ua_owned.clone().flatten(),
+        req.fingerprint_config,
+    )?;
+    let final_ua_owned = if req.preset.is_some() {
+        Some(preset_ua)
+    } else {
+        ua_owned
+    };
 
     let (updated, settings) = {
         let db = state.db.lock().await;
@@ -787,12 +885,14 @@ pub async fn patch_browser(
                     name: name_opt.as_deref(),
                     group_name: grp_owned.as_ref().map(|o| o.as_deref()),
                     tags: tags_opt.as_deref(),
-                    user_agent: ua_owned.as_ref().map(|o| o.as_deref()),
+                    user_agent: final_ua_owned.as_ref().map(|o| o.as_deref()),
                     timezone: tz_owned.as_ref().map(|o| o.as_deref()),
                     proxy: proxy_opt.as_ref().map(|o| o.as_deref()),
+                    proxy_id: proxy_id_owned.as_ref().map(|o| o.as_deref()),
                     extensions: exts_opt.as_deref(),
-                    fingerprint_config: req.fingerprint_config.as_ref(),
+                    fingerprint_config: preset_fp.as_ref(),
                     startup_flags: flags_opt.as_deref(),
+                    startup_urls: urls_opt.as_deref(),
                 },
             )
             .map_err(|e| ApiError::DatabaseError(e.to_string()))?;
@@ -827,12 +927,15 @@ pub async fn patch_browser(
 pub struct DeleteBrowserQuery {
     /// If true, forcefully stops running session before deleting the profile
     pub force: Option<bool>,
+    /// If true, permanently removes profile and disk sandbox instead of moving to Trash
+    pub permanent: Option<bool>,
 }
 
 async fn perform_delete_browser(
     state: &AppState,
     id: &str,
     force: bool,
+    permanent: bool,
 ) -> Result<String, ApiError> {
     if !is_valid_id(id) {
         return Err(ApiError::BadRequest("Invalid browser ID".to_string()));
@@ -841,7 +944,7 @@ async fn perform_delete_browser(
     let existing = {
         let db = state.db.lock().await;
         db.browsers()
-            .get_browser(id)
+            .get_browser_including_trashed(id)
             .map_err(|e| ApiError::DatabaseError(e.to_string()))?
     };
 
@@ -869,11 +972,18 @@ async fn perform_delete_browser(
             .send(json!({ "type": "browser_offline", "id": id }).to_string());
     }
 
+    let effectively_permanent = permanent || profile.deleted_at.is_some();
     {
         let db = state.db.lock().await;
-        db.browsers()
-            .delete_browser_checked(id)
-            .map_err(|e| ApiError::DatabaseError(e.to_string()))?;
+        if effectively_permanent {
+            db.browsers()
+                .delete_browser_checked(id)
+                .map_err(|e| ApiError::DatabaseError(e.to_string()))?;
+        } else {
+            db.browsers()
+                .soft_delete_browser(id)
+                .map_err(|e| ApiError::DatabaseError(e.to_string()))?;
+        }
 
         if let Ok(mut settings) = db.settings().get_settings()
             && settings
@@ -896,8 +1006,20 @@ async fn perform_delete_browser(
         }
     }
 
-    cleanup_profile_disk(id, &state.config.data_dir).await;
-    emit_browser_event(state, "delete", id, &profile.workspace_id, None);
+    if effectively_permanent {
+        cleanup_profile_disk(id, &state.config.data_dir).await;
+    }
+    emit_browser_event(
+        state,
+        if effectively_permanent {
+            "delete"
+        } else {
+            "trash"
+        },
+        id,
+        &profile.workspace_id,
+        None,
+    );
     Ok(profile.workspace_id)
 }
 
@@ -906,14 +1028,14 @@ async fn perform_delete_browser(
     delete,
     path = "/api/v1/browsers/{id}",
     operation_id = "delete_browser",
-    summary = "Delete a browser profile",
-    description = "Permanently removes a browser profile from SQLite storage and cleans up disk directories and archives.",
+    summary = "Delete a browser profile (soft-delete to Trash by default)",
+    description = "Moves a browser profile to Trash by default; pass permanent=true to permanently erase SQLite rows and disk sandboxes.",
     params(
         ("id" = String, Path, description = "Unique browser profile identifier"),
         DeleteBrowserQuery
     ),
     responses(
-        (status = 200, description = "Browser profile deleted successfully", body = DeleteBrowserResponse),
+        (status = 200, description = "Browser profile deleted or moved to Trash", body = DeleteBrowserResponse),
         (status = 400, description = "Invalid browser ID", body = crate::core::error::ApiErrorResponse),
         (status = 404, description = "Browser profile not found", body = crate::core::error::ApiErrorResponse),
         (status = 409, description = "Browser session is currently active", body = crate::core::error::ApiErrorResponse)
@@ -924,10 +1046,15 @@ pub async fn delete_browser(
     Path(id): Path<String>,
     Query(query): Query<DeleteBrowserQuery>,
 ) -> Result<Json<DeleteBrowserResponse>, ApiError> {
-    perform_delete_browser(&state, &id, query.force.unwrap_or(false)).await?;
+    let permanent = query.permanent.unwrap_or(false);
+    perform_delete_browser(&state, &id, query.force.unwrap_or(false), permanent).await?;
     Ok(Json(DeleteBrowserResponse {
         success: true,
-        message: "Browser deleted".to_string(),
+        message: if permanent {
+            "Browser deleted permanently".to_string()
+        } else {
+            "Browser moved to Trash".to_string()
+        },
     }))
 }
 
@@ -1108,9 +1235,11 @@ pub async fn clone_browser(
                 user_agent: source.user_agent.as_deref(),
                 timezone: source.timezone.as_deref(),
                 proxy: source.proxy.as_deref(),
+                proxy_id: source.proxy_id.as_deref(),
                 extensions: Some(&exts),
                 fingerprint_config: Some(&fp),
                 startup_flags: Some(&source.startup_flags),
+                startup_urls: Some(&source.startup_urls),
             })
             .map_err(|e| ApiError::DatabaseError(e.to_string()))?;
 
@@ -1471,6 +1600,8 @@ pub struct BatchDeleteBrowsersRequest {
     pub ids: Vec<String>,
     #[serde(default)]
     pub force: Option<bool>,
+    #[serde(default)]
+    pub permanent: Option<bool>,
 }
 
 #[derive(Serialize, Deserialize, ToSchema)]
@@ -1505,12 +1636,13 @@ pub async fn batch_delete_browsers(
     Json(req): Json<BatchDeleteBrowsersRequest>,
 ) -> Json<BatchDeleteBrowsersResponse> {
     let force = req.force.unwrap_or(false);
+    let permanent = req.permanent.unwrap_or(false);
     let mut deleted = Vec::new();
     let mut skipped = Vec::new();
     let mut errors = Vec::new();
 
     for id in req.ids {
-        match perform_delete_browser(&state, &id, force).await {
+        match perform_delete_browser(&state, &id, force, permanent).await {
             Ok(_) => deleted.push(id),
             Err(ApiError::Conflict(reason)) => skipped.push(BatchDeleteFailure { id, reason }),
             Err(ApiError::NotFound(reason)) => skipped.push(BatchDeleteFailure { id, reason }),
@@ -1608,8 +1740,10 @@ pub async fn update_browser_extensions(
 pub struct StartBrowserSessionRequest {
     pub headless: Option<bool>,
     pub start_url: Option<String>,
+    pub startup_urls: Option<Vec<String>>,
     pub proxy: Option<String>,
     pub args: Option<Vec<String>>,
+    pub viewport: Option<Vec<u32>>,
 }
 
 #[derive(Debug, Serialize, Deserialize, ToSchema, Clone)]
@@ -1623,6 +1757,7 @@ pub struct StartBrowserSessionResponse {
     pub debugging_port: Option<u16>,
     pub ws_url: Option<String>,
     pub user_data_dir: Option<String>,
+    pub proxy_forward_port: Option<u16>,
 }
 
 #[utoipa::path(
@@ -1631,7 +1766,7 @@ pub struct StartBrowserSessionResponse {
     path = "/api/v1/browsers/{id}/session",
     operation_id = "start_browser",
     summary = "Launch isolated browser profile instance",
-    description = "Spawns a Chromium process with deterministic antidetect fingerprint args, proxy shield, and extensions.",
+    description = "Spawns a Chromium process with deterministic antidetect fingerprint args, proxy auth forwarding, Cloud lock verification, and extensions.",
     params(
         ("id" = String, Path, description = "Unique browser profile identifier")
     ),
@@ -1639,23 +1774,33 @@ pub struct StartBrowserSessionResponse {
     responses(
         (status = 200, description = "Browser session started", body = StartBrowserSessionResponse),
         (status = 400, description = "Invalid browser ID or configuration error", body = crate::core::error::ApiErrorResponse),
+        (status = 409, description = "Profile is currently locked on Cloud by another device", body = crate::core::error::ApiErrorResponse),
         (status = 500, description = "Process spawn failure", body = crate::core::error::ApiErrorResponse)
     )
 )]
 pub async fn start_browser(
-    State(state): State<crate::AppState>,
+    State(state): State<AppState>,
     Path(browser_id): Path<String>,
     body: Bytes,
 ) -> Result<Json<StartBrowserSessionResponse>, ApiError> {
-    if !is_valid_id(&browser_id) {
-        return Err(ApiError::BadRequest("Invalid browser ID".to_string()));
-    }
-
     let req: StartBrowserSessionRequest = if body.is_empty() {
         StartBrowserSessionRequest::default()
     } else {
         serde_json::from_slice(&body).unwrap_or_default()
     };
+    let resp = launch_browser_session(&state, &browser_id, req).await?;
+    Ok(Json(resp))
+}
+
+pub(crate) async fn launch_browser_session(
+    state: &AppState,
+    browser_id: &str,
+    req: StartBrowserSessionRequest,
+) -> Result<StartBrowserSessionResponse, ApiError> {
+    if !is_valid_id(browser_id) {
+        return Err(ApiError::BadRequest("Invalid browser ID".to_string()));
+    }
+    let browser_id = browser_id.to_string();
 
     let _lock =
         crate::core::browser::worker_coordinator::get_browser_launcher_lock(&browser_id).await;
@@ -1681,7 +1826,7 @@ pub async fn start_browser(
     };
 
     if let Some(sess) = existing_session {
-        return Ok(Json(StartBrowserSessionResponse {
+        return Ok(StartBrowserSessionResponse {
             status: "success".to_string(),
             message: "Browser session already running".to_string(),
             browser_id,
@@ -1689,7 +1834,8 @@ pub async fn start_browser(
             debugging_port: Some(sess.debugging_port),
             ws_url: Some(sess.ws_url),
             user_data_dir: Some(sess.user_data_dir),
-        }));
+            proxy_forward_port: sess.proxy_forward_port,
+        });
     }
 
     {
@@ -1714,34 +1860,81 @@ pub async fn start_browser(
         )));
     }
 
-    let (profile_opt, app_settings) = {
+    let (profile_opt, pool_proxy_uri, app_settings) = {
         let db = state.db.lock().await;
         let prof = db.browsers().get_browser(&browser_id).ok().flatten();
+        let pool_uri = prof
+            .as_ref()
+            .and_then(|p| p.proxy_id.as_deref())
+            .and_then(|pid| db.proxies().get_proxy(pid).ok().flatten())
+            .map(|px| px.to_uri());
         let settings = db.settings().get_settings().unwrap_or_default();
-        (prof, settings)
+        (prof, pool_uri, settings)
     };
 
-    let (workspace_id, db_user_agent, db_timezone, db_proxy, db_extensions, db_fp, db_flags) =
-        match profile_opt {
-            Some(p) => (
-                p.workspace_id,
-                p.user_agent,
-                p.timezone,
-                p.proxy,
-                p.extensions,
-                p.fingerprint_config,
-                p.startup_flags,
-            ),
-            None => (
-                DEFAULT_WORKSPACE_ID.to_string(),
-                None,
-                None,
-                None,
-                None,
-                FingerprintConfig::default(),
-                Vec::new(),
-            ),
-        };
+    let (
+        workspace_id,
+        db_user_agent,
+        db_timezone,
+        db_proxy,
+        db_extensions,
+        db_fp,
+        db_flags,
+        db_urls,
+        local_hash,
+    ) = match profile_opt {
+        Some(p) => (
+            p.workspace_id,
+            p.user_agent,
+            p.timezone,
+            p.proxy,
+            p.extensions,
+            p.fingerprint_config,
+            p.startup_flags,
+            p.startup_urls,
+            p.storage_hash,
+        ),
+        None => (
+            DEFAULT_WORKSPACE_ID.to_string(),
+            None,
+            None,
+            None,
+            None,
+            FingerprintConfig::default(),
+            Vec::new(),
+            Vec::new(),
+            None,
+        ),
+    };
+
+    // Cloud run lock + hash-deduplicated snapshot pull when operating in a Cloud workspace
+    if !workspace_id.starts_with("local-")
+        && let Some(creds) = crate::infrastructure::cloud_reporter::CloudReporter::load_credentials(
+            &state.config.data_dir,
+        )
+        .await
+    {
+        let acquired = acquire_remote_browser_lock(&creds, &browser_id).await?;
+        let remote_hash = acquired
+            .pointer("/browser/storage_hash")
+            .and_then(|v| v.as_str())
+            .filter(|s| !s.is_empty());
+        let remote_path = acquired
+            .pointer("/browser/storage_path")
+            .and_then(|v| v.as_str())
+            .filter(|s| !s.is_empty());
+        if let (Some(r_hash), Some(r_path)) = (remote_hash, remote_path)
+            && local_hash.as_deref() != Some(r_hash)
+        {
+            let archive_path = browser::BrowserProfile::default_profiles_dir()
+                .join(format!("{}.tar.zst", browser_id));
+            download_snapshot_archive(&creds, r_path, &archive_path).await?;
+            let _ = browser::ProfilePacker::unpack(&archive_path, &target_dir, Some(r_hash))
+                .map_err(|e| ApiError::Internal(format!("Snapshot unpack failed: {}", e)))?;
+            let db = state.db.lock().await;
+            let _ = db.browsers().update_sync_state(&browser_id, Some(r_hash));
+        }
+    }
 
     let mut custom_args = Vec::new();
     if app_settings.grid.enabled {
@@ -1766,14 +1959,14 @@ pub async fn start_browser(
         custom_args.push(format!("--timezone={}", tz));
     }
 
-    let effective_proxy = req.proxy.or(db_proxy);
+    let effective_proxy = req.proxy.or(db_proxy).or(pool_proxy_uri);
     let has_proxy = effective_proxy
         .as_deref()
         .is_some_and(|p| !p.trim().is_empty());
     if let Some(ref proxy) = effective_proxy
-        && !proxy.is_empty()
+        && !proxy.trim().is_empty()
     {
-        custom_args.push(format!("--proxy-server={}", proxy));
+        custom_args.push(format!("--proxy-server={}", proxy.trim()));
     }
 
     push_antidetect_args(
@@ -1782,6 +1975,13 @@ pub async fn start_browser(
         has_proxy,
         app_settings.grid.enabled,
     );
+
+    if let Some(ref vp) = req.viewport
+        && vp.len() >= 2
+    {
+        custom_args.retain(|a| !a.starts_with("--window-size="));
+        custom_args.push(format!("--window-size={},{}", vp[0], vp[1]));
+    }
 
     for flag in db_flags {
         if !custom_args.contains(&flag) {
@@ -1793,10 +1993,18 @@ pub async fn start_browser(
         custom_args.extend(extra_args.clone());
     }
 
+    for url in req.startup_urls.unwrap_or(db_urls) {
+        let clean = url.trim();
+        if !clean.is_empty() && !custom_args.iter().any(|a| a == clean) {
+            custom_args.push(clean.to_string());
+        }
+    }
+
     if let Some(ref start_url) = req.start_url
-        && !start_url.is_empty()
+        && !start_url.trim().is_empty()
+        && !custom_args.iter().any(|a| a == start_url.trim())
     {
-        custom_args.push(start_url.clone());
+        custom_args.push(start_url.trim().to_string());
     }
 
     let headless = req.headless.unwrap_or(app_settings.browser.headless);
@@ -1828,14 +2036,18 @@ pub async fn start_browser(
         .map_err(|e| ApiError::Internal(format!("Failed to launch browser: {}", e)))?;
 
     let pid = manager.get_pid();
-    let (debugging_port, actual_user_data_dir) = {
+    let (debugging_port, actual_user_data_dir, proxy_forward_port) = {
         let sessions = crate::core::browser::manager::browser_sessions()
             .read()
             .await;
         if let Some(sess) = sessions.get(&browser_id) {
-            (Some(sess.debugging_port), Some(sess.user_data_dir.clone()))
+            (
+                Some(sess.debugging_port),
+                Some(sess.user_data_dir.clone()),
+                sess.proxy_forward_port,
+            )
         } else {
-            (None, Some(target_dir.to_string_lossy().to_string()))
+            (None, Some(target_dir.to_string_lossy().to_string()), None)
         }
     };
 
@@ -1847,11 +2059,12 @@ pub async fn start_browser(
             "pid": pid,
             "debuggingPort": debugging_port,
             "wsUrl": ws_url,
+            "proxyForwardPort": proxy_forward_port,
         })
         .to_string(),
     );
 
-    Ok(Json(StartBrowserSessionResponse {
+    Ok(StartBrowserSessionResponse {
         status: "success".to_string(),
         message: "Browser session launched successfully".to_string(),
         browser_id,
@@ -1859,7 +2072,8 @@ pub async fn start_browser(
         debugging_port,
         ws_url: Some(ws_url),
         user_data_dir: actual_user_data_dir,
-    }))
+        proxy_forward_port,
+    })
 }
 
 #[derive(Debug, Deserialize, IntoParams)]
@@ -1924,6 +2138,52 @@ pub async fn stop_browser(
 
     if !is_force && let Err(e) = zip_browser_folder(&browser_id, &state.config.data_dir).await {
         tracing::warn!("Browser folder zip skipped or error: {}", e);
+    }
+
+    if !is_force {
+        let ws_opt = {
+            let db = state.db.lock().await;
+            db.browsers()
+                .get_browser(&browser_id)
+                .ok()
+                .flatten()
+                .map(|b| b.workspace_id)
+        };
+        if let Some(workspace_id) = ws_opt
+            && !workspace_id.starts_with("local-")
+            && let Some(creds) =
+                crate::infrastructure::cloud_reporter::CloudReporter::load_credentials(
+                    &state.config.data_dir,
+                )
+                .await
+        {
+            let archive_path = browser::BrowserProfile::default_profiles_dir()
+                .join(format!("{}.tar.zst", browser_id));
+            if target_dir.exists()
+                && let Ok(report) =
+                    browser::ProfilePacker::pack(&target_dir, &archive_path, Some(3))
+            {
+                let storage_rel = resolve_cloud_storage_key(
+                    creds.workspace_id.as_deref().unwrap_or(&workspace_id),
+                    &browser_id,
+                );
+                let _ = upload_snapshot_archive(&creds, &storage_rel, &archive_path).await;
+                let _ = release_remote_browser_lock(
+                    &creds,
+                    &browser_id,
+                    Some(&storage_rel),
+                    Some(report.compressed_bytes),
+                    Some(&report.sha256_hash),
+                )
+                .await;
+                let db = state.db.lock().await;
+                let _ = db
+                    .browsers()
+                    .update_sync_state(&browser_id, Some(&report.sha256_hash));
+            } else {
+                let _ = release_remote_browser_lock(&creds, &browser_id, None, None, None).await;
+            }
+        }
     }
 
     let msg = if is_force {
@@ -2323,7 +2583,7 @@ mod tests {
             vec!["cookie-injector".to_string()]
         );
 
-        // Batch delete missing + existing
+        // Batch soft-delete missing + existing (moves to Trash)
         let batch = batch_delete_browsers(
             State(state.clone()),
             Json(BatchDeleteBrowsersRequest {
@@ -2333,11 +2593,44 @@ mod tests {
                     "cloned_1".to_string(),
                 ],
                 force: Some(false),
+                permanent: None,
             }),
         )
         .await;
         assert_eq!(batch.0.deleted.len(), 2);
         assert_eq!(batch.0.skipped.len(), 1);
+
+        // Verify Trash listing & Restore, then permanent purge
+        let trash_list = crate::api::handlers::browser_ops::list_trashed_browsers(
+            State(state.clone()),
+            Query(crate::api::handlers::browser_ops::ListTrashQuery {
+                scope: Some("all".to_string()),
+                ..Default::default()
+            }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(trash_list.0.len(), 2);
+
+        let restored = crate::api::handlers::browser_ops::restore_browser(
+            State(state.clone()),
+            Path("cloned_1".to_string()),
+        )
+        .await
+        .unwrap();
+        assert!(restored.0.deleted_at.is_none());
+
+        let purged = delete_browser(
+            State(state.clone()),
+            Path("cloned_1".to_string()),
+            Query(DeleteBrowserQuery {
+                force: Some(false),
+                permanent: Some(true),
+            }),
+        )
+        .await
+        .unwrap();
+        assert!(purged.0.success);
     }
 
     #[tokio::test]
