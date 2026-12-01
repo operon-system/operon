@@ -27,3 +27,4 @@ Contracts, glossary, ADRs, and delivery specs for `operon-system/operon`.
 | **CLI** | [`005-cli/001-overview.md`](specs/005-cli/001-overview.md) | `implemented` | `operon` / `opn` CLI, `daemon :8765`, install scripts, Desktop app & self-update |
 | **Browsers** | [`006-browsers/001-browsers.md`](specs/006-browsers/001-browsers.md) | `implemented` | Antidetect browser core, `ProxyForwarder`, Proxy Pool, CDP contract, Cookie I/O, Trash & Cloud sync |
 | **Tasks** | [`007-tasks/001-tasks-and-jobs.md`](specs/007-tasks/001-tasks-and-jobs.md) | `implemented` | `Task` CRUD ↔ `browser profile` rules implemented; automated `job` execution deferred |
+| **Design UI** | [`008-design-ui/001-design-system.md`](specs/008-design-ui/001-design-system.md) | `implemented` | Core UI boundaries, typography scale & Shadcn-native z-index ladder (`0`–`85`) |
