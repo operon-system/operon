@@ -9,7 +9,7 @@ apps: [core, console]
 # ADR-0004: Single Local SQLite Ownership (`crates/cli`)
 
 ## Context
-Two SQLite schemas previously targeted `~/.operon/data/operon.sqlite`. The duplicate TypeScript package had zero callers in `console/apps/*`, creating split-brain schema risk.
+Two SQLite schemas previously targeted `~/.operon/data/operon.sqlite`. The duplicate TypeScript package had zero callers in `console/apps/*`, creating conflicting schema risk.
 
 ## Decision
 Keep **`crates/cli` (`rusqlite`) as the sole owner** of `~/.operon/data/operon.sqlite`:

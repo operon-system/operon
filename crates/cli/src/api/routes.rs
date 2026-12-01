@@ -20,9 +20,11 @@ use crate::api::handlers::secrets::{
 use crate::api::handlers::settings::{get_settings, patch_settings, update_settings};
 use crate::api::handlers::sse::sse;
 use crate::api::handlers::system::{
-    cloud_login, cloud_logout, desktop_auth_callback, desktop_auth_callback_post, get_ci_logs,
-    get_cloud_status, get_metrics, get_system_info, get_workspaces, kill_browsers, post_ci_run,
-    reset_db, start_desktop_auth, switch_workspace, trigger_cloud_sync,
+    clear_processes, cloud_login, cloud_logout, delete_all_ci_logs, delete_ci_log_by_id,
+    desktop_auth_callback, desktop_auth_callback_post, get_ci_log_by_id, get_ci_logs,
+    get_cloud_status, get_metrics, get_process_output, get_system_info, get_workspaces,
+    kill_browsers, list_processes, post_ci_run, reset_db, start_desktop_auth, stop_process,
+    switch_workspace, trigger_cloud_sync,
 };
 use crate::api::handlers::tasks::{
     batch_delete_tasks, bulk_update_tasks, create_task, delete_task, list_tasks, patch_task,
@@ -42,7 +44,14 @@ use utoipa_swagger_ui::SwaggerUi;
         crate::api::handlers::system::kill_browsers,
         crate::api::handlers::system::get_metrics,
         crate::api::handlers::system::get_ci_logs,
+        crate::api::handlers::system::get_ci_log_by_id,
+        crate::api::handlers::system::delete_all_ci_logs,
+        crate::api::handlers::system::delete_ci_log_by_id,
         crate::api::handlers::system::post_ci_run,
+        crate::api::handlers::system::list_processes,
+        crate::api::handlers::system::clear_processes,
+        crate::api::handlers::system::get_process_output,
+        crate::api::handlers::system::stop_process,
         crate::api::handlers::system::get_system_info,
         crate::api::handlers::system::get_cloud_status,
         crate::api::handlers::system::trigger_cloud_sync,
@@ -138,6 +147,7 @@ use utoipa_swagger_ui::SwaggerUi;
             crate::api::handlers::system::SystemMetricsResponse,
             crate::api::handlers::system::CiCacheEntry,
             crate::api::handlers::system::CiLogFileEntry,
+            crate::api::handlers::system::CiLogsDeleteResponse,
             crate::api::handlers::system::CiLogsResponse,
             crate::api::handlers::system::RunnerIdentityResponse,
             crate::api::handlers::system::SystemResponse,
@@ -228,8 +238,21 @@ pub fn create_router(state: crate::AppState) -> Router {
         .route("/health", get(health))
         .route("/events", get(sse))
         .route("/system/metrics", get(get_metrics))
-        .route("/system/ci-logs", get(get_ci_logs))
+        .route(
+            "/system/ci-logs",
+            get(get_ci_logs).delete(delete_all_ci_logs),
+        )
+        .route(
+            "/system/ci-logs/{run_id}",
+            get(get_ci_log_by_id).delete(delete_ci_log_by_id),
+        )
         .route("/system/ci-run", post(post_ci_run))
+        .route(
+            "/system/processes",
+            get(list_processes).delete(clear_processes),
+        )
+        .route("/system/processes/{run_id}", delete(stop_process))
+        .route("/system/processes/{run_id}/output", get(get_process_output))
         .route("/system/info", get(get_system_info))
         .route("/system/cloud/status", get(get_cloud_status))
         .route("/system/cloud/sync", post(trigger_cloud_sync))

@@ -2,6 +2,13 @@
   "version": "2.0.0",
   "tasks": [
     {
+      "label": "ci: glossary",
+      "type": "shell",
+      "command": "node scripts/local-ci.mjs glossary",
+      "group": "test",
+      "problemMatcher": []
+    },
+    {
       "label": "ci: core",
       "type": "shell",
       "command": "node scripts/local-ci.mjs core",
@@ -30,9 +37,9 @@
       "problemMatcher": []
     },
     {
-      "label": "dev: logs",
+      "label": "dev: actions",
       "type": "shell",
-      "command": "pnpm -F @operon/logs dev",
+      "command": "pnpm -F @operon/actions dev",
       "options": { "cwd": "${workspaceFolder}/console" },
       "isBackground": true,
       "presentation": { "panel": "dedicated" },
@@ -101,6 +108,20 @@
       "problemMatcher": []
     },
     {
+      "label": "core: fmt:check",
+      "type": "shell",
+      "command": "cargo fmt --all -- --check",
+      "group": "test",
+      "problemMatcher": []
+    },
+    {
+      "label": "core: clippy",
+      "type": "shell",
+      "command": "cargo clippy --workspace --all-targets -- -D warnings",
+      "group": "test",
+      "problemMatcher": []
+    },
+    {
       "label": "core: test",
       "type": "shell",
       "command": "cargo test --workspace --lib --bins --tests",
@@ -133,6 +154,30 @@
       "problemMatcher": []
     },
     {
+      "label": "console: release:check",
+      "type": "shell",
+      "command": "pnpm release:check",
+      "options": { "cwd": "${workspaceFolder}/console" },
+      "group": "test",
+      "problemMatcher": []
+    },
+    {
+      "label": "console: check:architecture",
+      "type": "shell",
+      "command": "pnpm check:architecture",
+      "options": { "cwd": "${workspaceFolder}/console" },
+      "group": "test",
+      "problemMatcher": []
+    },
+    {
+      "label": "console: check:circular",
+      "type": "shell",
+      "command": "pnpm check:circular",
+      "options": { "cwd": "${workspaceFolder}/console" },
+      "group": "test",
+      "problemMatcher": []
+    },
+    {
       "label": "console: check:type",
       "type": "shell",
       "command": "pnpm check:type",
@@ -147,9 +192,25 @@
       "problemMatcher": []
     },
     {
-      "label": "console: test",
+      "label": "console: check:i18n",
+      "type": "shell",
+      "command": "pnpm check:i18n",
+      "options": { "cwd": "${workspaceFolder}/console" },
+      "group": "test",
+      "problemMatcher": []
+    },
+    {
+      "label": "console: test:unit",
       "type": "shell",
       "command": "pnpm test:unit",
+      "options": { "cwd": "${workspaceFolder}/console" },
+      "group": "test",
+      "problemMatcher": []
+    },
+    {
+      "label": "console: check:dep",
+      "type": "shell",
+      "command": "pnpm check:dep",
       "options": { "cwd": "${workspaceFolder}/console" },
       "group": "test",
       "problemMatcher": []

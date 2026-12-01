@@ -2,7 +2,7 @@
 
 # Operon
 
-**Local-first antidetect browser core and CDP runtime in Rust**
+**Local-first antidetect browser manager and CDP server in Rust**
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Rust](https://img.shields.io/badge/Rust-2024%20Edition-orange?logo=rust)](https://www.rust-lang.org)
@@ -17,7 +17,7 @@
 
 ## Overview
 
-Operon is an execution runtime and browser orchestration platform built in Rust, coordinated by a Supabase control plane and managed via a Vue 3 / Tauri v2 Console (`host shell`, `kernel`, `micro-app`).
+Operon is a local-first antidetect browser manager and CDP server built in Rust, backed by a Supabase cloud control plane and a Vue 3 / Tauri v2 Console (`host shell`, `kernel`, `micro-app`).
 
 - **Docs & Specs:** [docs/README.md](docs/README.md)
 - **Standard Glossary:** [GLOSSARY.json](GLOSSARY.json)
@@ -27,7 +27,7 @@ Operon is an execution runtime and browser orchestration platform built in Rust,
 ```text
 operon/
 ├── .github/             # Centralized CI/CD workflows
-├── crates/              # Rust workspace (cli, daemon, browser)
+├── crates/              # Rust workspace (cli, browser)
 ├── supabase/            # Cloud control plane (migrations, config, seeds)
 ├── console/             # Submodule (operon-system/console) — Vue 3 host shell, micro-apps, Tauri v2
 ├── docs/                # Glossary, ADRs, specs, index (docs/README.md)

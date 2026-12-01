@@ -55,6 +55,7 @@
         "cli": "opn daemon"
       },
       "definition": "Device-local background service (`opn`, :8765) managing local execution, SQLite state, browser sessions, and schedules.",
+      "note": "Always write `daemon` (never `engine`, `supervisor`, or `bridge`) when referring to this :8765 service.",
       "forbiddenAliases": [
         "local-bridge",
         "localBridge",
@@ -82,6 +83,7 @@
         "sql": "browser_profiles"
       },
       "definition": "Saved antidetect browser configuration (fingerprint, proxy, extensions, data directory, local or cloud source).",
+      "note": "Profile directories live under `~/.operon/browser/profiles/<id>/`.",
       "forbiddenAliases": [
         "cloud fleet",
         "fleet profiles",
@@ -152,6 +154,7 @@
         "sql": "workflows"
       },
       "definition": "Declarative execution flow graph run externally against a browser session over CDP.",
+      "note": "Reserved for browser automation (`TASKS-001`, deferred); do not confuse with GitHub Actions CI workflows (`ci suite`).",
       "forbiddenAliases": []
     },
     {
@@ -163,6 +166,7 @@
         "sql": "jobs"
       },
       "definition": "Queued or active execution run triggered from a task or workflow.",
+      "note": "Schema exists in SQLite/Postgres; automated job execution is deferred (`TASKS-001`, `DATA-SYNC-001`).",
       "forbiddenAliases": []
     },
     {

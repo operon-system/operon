@@ -22,7 +22,7 @@ Requires **Git**, **Rust** (edition 2024), **Node 20+**, **pnpm 9+**, and option
   opn daemon start -H 127.0.0.1 -p 8765 -d
   pnpm --dir console dev          # Web (:5320) or dev:desktop
   ```
-  Use a temporary `DATA_DIR` / `OPERON_HOME` when testing install flows. Restore release binaries with `node scripts/switch.mjs release`. For standalone Console ports (`5320..5325`), `subsystem.json` checkout, and updater simulation, see [`console/docs/DEVELOPMENT.md`](console/docs/DEVELOPMENT.md).
+  Use `DATA_DIR` for a temporary runtime data folder and `OPERON_HOME` when testing installer scripts (`install.ps1` / `install.sh`). Restore release binaries with `node scripts/switch.mjs release`. For standalone Console ports (`5320..5325`), `subsystem.json` checkout, and updater simulation, see [`console/docs/DEVELOPMENT.md`](console/docs/DEVELOPMENT.md).
 - **Reset local SQLite (`~/.operon/data/operon.sqlite`):**
   ```bash
   node scripts/db-reset.mjs               # --workspace <id> | --all | --offline
