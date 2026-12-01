@@ -1,4 +1,4 @@
-use crate::drivers::cdp::stealth::StealthEngine;
+use crate::cdp::stealth::StealthEngine;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::sync::Arc;
@@ -101,10 +101,10 @@ impl ElementEngine {
     ) -> Result<ElementBoundingBox, String> {
         let start = std::time::Instant::now();
         loop {
-            if let Ok(Some(bbox)) = self.query_selector_at(selector, index).await {
-                if bbox.visible {
-                    return Ok(bbox);
-                }
+            if let Ok(Some(bbox)) = self.query_selector_at(selector, index).await
+                && bbox.visible
+            {
+                return Ok(bbox);
             }
             if start.elapsed() >= timeout {
                 break;

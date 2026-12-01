@@ -1,4 +1,4 @@
-use futures_util::{SinkExt, StreamExt};
+use futures::{SinkExt, StreamExt};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::HashMap;
@@ -255,7 +255,12 @@ mod tests {
 
     #[tokio::test]
     async fn test_read_devtools_active_port() {
-        let temp_dir = std::env::temp_dir().join(format!("test_profile_{}", uuid::Uuid::new_v4()));
+        let nonce = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let temp_dir =
+            std::env::temp_dir().join(format!("test_profile_{}_{}", std::process::id(), nonce));
         tokio::fs::create_dir_all(&temp_dir).await.unwrap();
 
         let active_port_file = temp_dir.join("DevToolsActivePort");

@@ -152,7 +152,7 @@ impl CredentialStore {
         let content = tokio::fs::read_to_string(&path).await.ok()?;
         // Encrypted envelope (default) or legacy plaintext identity file.
         let json = if content.contains("\"ciphertext\"") {
-            match daemon::core::secrets::decrypt_at_rest(&Self::key_path(), &content) {
+            match crate::core::secrets::decrypt_at_rest(&Self::key_path(), &content) {
                 Ok(j) => j,
                 Err(e) => {
                     tracing::warn!("Failed to decrypt identity file: {}", e);
@@ -175,7 +175,7 @@ impl CredentialStore {
         }
         let json = serde_json::to_string_pretty(creds)?;
         // Encrypt the identity (device_token + Supabase access/refresh tokens) at rest.
-        let envelope = daemon::core::secrets::encrypt_at_rest(&Self::key_path(), &json)?;
+        let envelope = crate::core::secrets::encrypt_at_rest(&Self::key_path(), &json)?;
         tokio::fs::write(&path, envelope).await?;
         #[cfg(unix)]
         {

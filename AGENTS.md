@@ -15,9 +15,8 @@ Two decoupled planes:
 
 | Subsystem | Path | Stack | Role |
 | :--- | :--- | :--- | :--- |
-| **CLI** | `./crates/cli` | Rust (Axum, Clap, Tokio) | `operon` binary (`opn` alias), `daemon` API (`:8765`). |
-| **Daemon** | `./crates/daemon` | Rust (Tokio, PostgREST) | Process supervisor & cloud `job` claim loop. |
-| **Browser** | `./crates/browser` | Rust (CDP, PRNG) | Stealth Chromium launcher & `browser profile` isolation. |
+| **CLI / Daemon** | `./crates/cli` | Rust (Axum, Clap, Tokio) | `operon` binary (`opn` alias), local `daemon` API (`:8765`), SQLite & cloud sync. |
+| **Browser** | `./crates/browser` | Rust (CDP, PRNG) | Stealth Chromium launcher, proxy bridge, cookies, & `browser profile` isolation. |
 | **Cloud** | `./supabase` | Supabase (Postgres, RLS, Vault) | Control plane migrations, `public.*` RPCs, seeds & SQL checks. |
 | **Console** | `./console` | Vue 3, Shadcn, Tauri v2 | `host shell`, `kernel`, `micro-app` modules (`operon-system/console`). |
 | **Docs** | `./docs` | Markdown, Kanban | Glossary, ADRs, specs, index (`docs/README.md`). |

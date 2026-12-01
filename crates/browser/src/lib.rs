@@ -1,3 +1,4 @@
+pub mod cdp;
 pub mod constants;
 pub mod cookies;
 pub mod coordinator;
@@ -11,6 +12,7 @@ pub mod proxy;
 pub mod proxy_forwarder;
 pub mod resolver;
 
+pub use cdp::{CdpConnection, CdpSession};
 pub use cookies::{
     CookieFormat, PortableCookie, export_cookies_via_cdp, format_cookies, format_cookies_json,
     format_netscape_cookies, import_cookies_via_cdp, parse_cookies, parse_cookies_json,

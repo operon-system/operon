@@ -1,4 +1,4 @@
-use crate::drivers::cdp::connection::CdpConnection;
+use crate::cdp::connection::CdpConnection;
 use serde_json::{Value, json};
 use std::sync::Arc;
 use tracing::{debug, warn};

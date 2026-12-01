@@ -1,4 +1,4 @@
-﻿use crate::core::browser::ExtensionRegistry;
+use crate::core::browser::ExtensionRegistry;
 use crate::ui::{Card, badge_online};
 
 pub async fn launch_browser(
@@ -19,6 +19,73 @@ pub async fn launch_browser(
     let base_dir = crate::core::browser::resolve_data_dir();
     let profiles_dir = base_dir.join(crate::constants::DIR_PROFILES);
     let _ = std::fs::create_dir_all(&profiles_dir);
+
+    // Single Daemon Singleton: when daemon (:8765) is online and CLI wasn't asked for foreground/--force,
+    // route launch through the daemon API so Console UI, SQLite state, proxy forwarder, and SSE stay unified.
+    if !foreground
+        && !force
+        && let Some(base_url) = super::active_daemon_base_url().await
+    {
+        let daemon_entries = super::fetch_daemon_browsers(&base_url)
+            .await
+            .unwrap_or_default();
+        let matched = super::resolve_daemon_browser(&daemon_entries, &profile_arg);
+        let has_local_json = profiles_dir.join(format!("{}.json", profile_arg)).exists();
+
+        if matched.is_some() || profile_arg == "default" || !has_local_json {
+            if matched.is_none() && profile_arg != "default" {
+                let err_msg = format!("Browser profile '{}' not found.", profile_arg);
+                crate::ui::Notify::error(&err_msg);
+                eprintln!(
+                    "Run 'opn browser profile list' to view available profiles, or 'profile create <name>'.\n"
+                );
+                return Err(err_msg.into());
+            }
+
+            let target_id = matched.map(|m| m.id.as_str()).unwrap_or("default");
+            let client = super::daemon_http_client(30)?;
+            let body = serde_json::json!({
+                "headless": headless,
+                "startUrl": url_opt,
+                "proxy": proxy_override,
+            });
+            let resp = client
+                .post(format!("{base_url}/api/v1/browsers/{target_id}/start"))
+                .json(&body)
+                .send()
+                .await?;
+            if !resp.status().is_success() {
+                let status = resp.status();
+                let detail = resp.text().await.unwrap_or_default();
+                return Err(format!(
+                    "Daemon failed to start profile '{target_id}' ({status}): {detail}"
+                )
+                .into());
+            }
+            let payload: serde_json::Value = resp.json().await?;
+            let bid = payload
+                .get("browserId")
+                .and_then(|v| v.as_str())
+                .unwrap_or(target_id);
+            let pid = payload.get("pid").and_then(|v| v.as_u64()).unwrap_or(0);
+            let dbg_port = payload
+                .get("debuggingPort")
+                .and_then(|v| v.as_u64())
+                .unwrap_or(0);
+
+            if json {
+                println!("{}", serde_json::to_string(&payload)?);
+            } else if dbg_port > 0 {
+                println!(
+                    "Started browser [{}] via daemon (pid: {}, cdp: http://127.0.0.1:{}).",
+                    bid, pid, dbg_port
+                );
+            } else {
+                println!("Started browser [{}] via daemon (pid: {}).", bid, pid);
+            }
+            return Ok(());
+        }
+    }
 
     let is_cdp_requested = !no_cdp && (cdp || port > 0 || mode.eq_ignore_ascii_case("driver"));
     let is_extension_mode = !is_cdp_requested;

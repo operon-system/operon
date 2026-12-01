@@ -1,7 +1,6 @@
 [workspace]
 members = [
     "crates/cli",
-    "crates/daemon",
     "crates/browser",
 ]
 exclude = [

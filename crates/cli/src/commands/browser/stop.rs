@@ -6,10 +6,35 @@ pub async fn handle_stop(
     force: bool,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let base_dir = crate::core::browser::resolve_data_dir();
+    let daemon_url = super::active_daemon_base_url().await;
 
     if all {
+        let mut terminated = Vec::new();
+
+        if let Some(ref base_url) = daemon_url
+            && let Ok(entries) = super::fetch_daemon_browsers(base_url).await
+        {
+            let online: Vec<_> = entries.into_iter().filter(|e| e.is_online).collect();
+            if !online.is_empty() {
+                let client = super::daemon_http_client(15)?;
+                let resp = client
+                    .delete(format!("{base_url}/api/v1/browsers/sessions"))
+                    .send()
+                    .await?;
+                if resp.status().is_success() {
+                    for e in online {
+                        terminated.push(format!(
+                            "{} (PID: {})",
+                            e.name,
+                            e.pid.map(|p| p.to_string()).unwrap_or_else(|| "-".into())
+                        ));
+                    }
+                }
+            }
+        }
+
         let sessions = crate::core::browser::pid_tracker::list_sessions(&base_dir, true);
-        if sessions.is_empty() {
+        if sessions.is_empty() && terminated.is_empty() {
             println!();
             let mut card = Card::new("STOP BROWSER PROFILES");
             card.with_badge(badge_offline("IDLE"));
@@ -20,7 +45,6 @@ pub async fn handle_stop(
             return Ok(());
         }
 
-        let mut terminated = Vec::new();
         for s in &sessions {
             if crate::core::browser::pid_tracker::terminate_session(s, &base_dir, force)
                 .await
@@ -36,28 +60,67 @@ pub async fn handle_stop(
         return Ok(());
     }
 
+    let daemon_entries = match daemon_url {
+        Some(ref base_url) => super::fetch_daemon_browsers(base_url)
+            .await
+            .unwrap_or_default(),
+        None => Vec::new(),
+    };
+
     let target = match profile_query {
         Some(t) => t,
         None => {
-            let sessions = crate::core::browser::pid_tracker::list_sessions(&base_dir, true);
-            if sessions.is_empty() {
+            let mut active_names: Vec<String> = daemon_entries
+                .iter()
+                .filter(|e| e.is_online)
+                .map(|e| e.name.clone())
+                .collect();
+            for s in crate::core::browser::pid_tracker::list_sessions(&base_dir, true) {
+                if !active_names.iter().any(|n| n == &s.profile_name) {
+                    active_names.push(s.profile_name);
+                }
+            }
+            if active_names.is_empty() {
                 crate::ui::Notify::info("No browser profiles are currently running.");
                 return Ok(());
             }
             eprintln!(
                 "Specify a profile to stop: opn browser stop <profile_name|profile_id>, or stop all with '--all'."
             );
-            eprintln!(
-                "Active profiles: {}",
-                sessions
-                    .iter()
-                    .map(|s| s.profile_name.as_str())
-                    .collect::<Vec<_>>()
-                    .join(", ")
-            );
+            eprintln!("Active profiles: {}", active_names.join(", "));
             return Ok(());
         }
     };
+
+    if let Some(ref base_url) = daemon_url
+        && let Some(entry) = super::resolve_daemon_browser(&daemon_entries, &target)
+        && entry.is_online
+    {
+        let client = super::daemon_http_client(15)?;
+        let resp = client
+            .delete(format!(
+                "{base_url}/api/v1/browsers/{}/session?force={force}",
+                entry.id
+            ))
+            .send()
+            .await?;
+        if !resp.status().is_success() {
+            let status = resp.status();
+            let detail = resp.text().await.unwrap_or_default();
+            return Err(
+                format!("Daemon failed to stop '{}' ({status}): {detail}", entry.id).into(),
+            );
+        }
+        println!(
+            "Stopped browser [{}] via daemon (pid: {}).",
+            entry.id,
+            entry
+                .pid
+                .map(|p| p.to_string())
+                .unwrap_or_else(|| "-".into())
+        );
+        return Ok(());
+    }
 
     if let Some(session) =
         crate::core::browser::pid_tracker::find_active_session(&target, &base_dir)

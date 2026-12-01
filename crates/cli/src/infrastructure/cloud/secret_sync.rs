@@ -13,7 +13,7 @@ use std::path::Path;
 
 use super::credential_store::{CredentialStore, resolve_supabase_anon_key, resolve_supabase_url};
 use crate::config::AppConfig;
-use daemon::core::secrets::{DeviceKeypair, aead_decrypt, aead_encrypt, unseal_box};
+use crate::core::secrets::{DeviceKeypair, aead_decrypt, aead_encrypt, unseal_box};
 
 fn decode_b64_clean(s: &str) -> Result<Vec<u8>, String> {
     B64.decode(s.replace(['\n', '\r', ' '], ""))

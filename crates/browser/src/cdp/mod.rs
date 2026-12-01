@@ -142,10 +142,10 @@ impl CdpSession {
     async fn wait_ready_state(&self, timeout: Duration) {
         let start = std::time::Instant::now();
         while start.elapsed() < timeout {
-            if let Ok(res) = self.stealth.evaluate_isolated("document.readyState").await {
-                if res.as_str() == Some("complete") {
-                    return;
-                }
+            if let Ok(res) = self.stealth.evaluate_isolated("document.readyState").await
+                && res.as_str() == Some("complete")
+            {
+                return;
             }
             tokio::time::sleep(Duration::from_millis(120)).await;
         }
@@ -268,15 +268,15 @@ impl CdpSession {
         domain: Option<&str>,
     ) -> Result<(), String> {
         let mut params = json!({ "name": name });
-        if let Some(u) = url {
-            if !u.is_empty() {
-                params["url"] = json!(u);
-            }
+        if let Some(u) = url
+            && !u.is_empty()
+        {
+            params["url"] = json!(u);
         }
-        if let Some(d) = domain {
-            if !d.is_empty() {
-                params["domain"] = json!(d);
-            }
+        if let Some(d) = domain
+            && !d.is_empty()
+        {
+            params["domain"] = json!(d);
         }
         self.connection
             .send_command("Network.deleteCookies", params)

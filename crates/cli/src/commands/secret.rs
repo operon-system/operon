@@ -9,9 +9,9 @@ use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as B64;
 
 use crate::cli::SecretSubcommands;
+use crate::core::secrets::{DeviceKeypair, SecretStore};
 use crate::infrastructure::cloud::SecretClient;
 use crate::ui::card::Card;
-use daemon::core::secrets::{DeviceKeypair, SecretStore};
 
 /// Reads a secret value from a file (`@path`) or stdin (`-`).
 ///

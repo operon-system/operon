@@ -20,8 +20,8 @@ use utoipa::ToSchema;
 
 use crate::AppState;
 use crate::core::error::ApiError;
+use crate::core::secrets::{DeviceKeypair, SecretStore};
 use crate::infrastructure::cloud::SecretClient;
-use daemon::core::secrets::{DeviceKeypair, SecretStore};
 
 #[derive(Debug, Serialize, ToSchema)]
 pub struct SecretRow {

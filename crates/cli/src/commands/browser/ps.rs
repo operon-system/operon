@@ -2,7 +2,28 @@ use crate::ui::{Column, OutputFormat, Table, respond_with};
 
 pub async fn handle_ps(format: OutputFormat) -> Result<(), Box<dyn std::error::Error>> {
     let base_dir = crate::core::browser::resolve_data_dir();
-    let sessions = crate::core::browser::pid_tracker::list_sessions(&base_dir, true);
+    let mut sessions = crate::core::browser::pid_tracker::list_sessions(&base_dir, true);
+
+    if let Some(base_url) = super::active_daemon_base_url().await
+        && let Ok(entries) = super::fetch_daemon_browsers(&base_url).await
+    {
+        for e in entries.into_iter().filter(|e| e.is_online) {
+            if !sessions.iter().any(|s| s.profile_id == e.id) {
+                let port = e.debugging_port.unwrap_or(0);
+                let sess = crate::core::browser::pid_tracker::BrowserSession::new(
+                    &e.id,
+                    &e.name,
+                    e.pid.unwrap_or(0),
+                    if port > 0 { "driver" } else { "extension" },
+                    port,
+                    e.ws_url,
+                    false,
+                    e.proxy,
+                );
+                sessions.push(sess);
+            }
+        }
+    }
 
     respond_with(format, &sessions, |s_list| {
         if s_list.is_empty() {
