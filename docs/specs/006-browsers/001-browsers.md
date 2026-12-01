@@ -76,13 +76,13 @@ Standard Chromium does not accept `username:password` on `--proxy-server` withou
 ## 5. CDP `browser session` Contract (External Client Interface)
 
 ### 5.1 Launch & Idempotency
-- **`POST /api/v1/browsers/{id}/start`** accepts optional overrides: `mode` (`"cdp"` or `"extension"`), `headless`, `debuggingPort` (`0` = auto-allocate in CDP mode), `proxy`, `startupUrls`, `viewport`, `args`.
-- **Per-profile mutex (`get_browser_launcher_lock`):** Serializes concurrent starts on the same profile. If an OS PID tracked in `browser_registry` is still alive, returns the existing `{ browserId, pid, debuggingPort, wsUrl, userDataDir }` idempotently.
+- **`POST /api/v1/browsers/{id}/start`** (and **`POST /api/v1/browsers/{id}/session`**) accepts optional `StartBrowserSessionRequest` overrides: `headless`, `startUrl`, `startupUrls`, `proxy`, `viewport`, `args`.
+- **Per-profile mutex (`get_browser_launcher_lock`):** Serializes concurrent starts on the same profile. If an OS PID tracked in `browser_registry` is still alive, returns the existing `{ browserId, pid, debuggingPort, wsUrl, userDataDir, proxyForwardPort }` idempotently.
 - **CLI machine contract (`opn browser launch <id> --cdp --json`):** Emits a single clean JSON object on stdout containing `{ browserId, pid, debuggingPort, wsUrl, userDataDir }` suitable for `playwright.chromium.connectOverCDP(wsUrl)` or `puppeteer.connect({ browserWSEndpoint: wsUrl })`.
 - **Process Tree Isolation:** Processes spawn via `command-group` (`Drop` + explicit teardown) and orphan processes are reaped cleanly on exit/crash.
 
 ### 5.2 Quick Stealth Inspection
-- **`POST /api/v1/browsers/{id}/inspect`** (and `opn browser profile inspect <id> [--target iphey|sannysoft|browserscan]`) launches the profile straight to a selectable anti-bot verification target so operators can verify fingerprint & proxy integrity with one action.
+- **`POST /api/v1/browsers/{id}/inspect`** (body `{ target: "iphey" | "sannysoft" | "browserscan" }`) launches the profile straight to a selectable anti-bot verification target so operators can verify fingerprint & proxy integrity with one action.
 
 ---
 
@@ -109,7 +109,7 @@ Chromium encrypts local SQLite `Default/Network/Cookies` with OS keys (Windows D
 - **`DELETE /api/v1/browsers/{id}`** defaults to **Soft Delete**: sets `deleted_at = now()`, hides the profile from default lists/queries, and preserves the `~/.operon/browser/profiles/<id>` disk sandbox intact.
 - **`GET /api/v1/browsers/trash`** lists trashed profiles in the active workspace.
 - **`POST /api/v1/browsers/{id}/restore`** clears `deleted_at` cleanly with full local state intact.
-- **Permanent Purge (`DELETE /api/v1/browsers/{id}?permanent=true` or `DELETE /api/v1/browsers/trash`):** Removes DB record (triggering `ON DELETE SET NULL` on `tasks`/`jobs`), deletes local folder and `.tar.zst`/`.zip` archives (`cleanup_profile_disk`), and deletes remote snapshot object if present.
+- **Permanent Purge (`DELETE /api/v1/browsers/{id}?permanent=true` or `POST /api/v1/browsers/batch/delete` with `permanent: true`):** Removes DB record (triggering `ON DELETE SET NULL` on `tasks`/`jobs`), deletes local folder and `.tar.zst`/`.zip` archives (`cleanup_profile_disk`), and deletes remote snapshot object if present.
 - Deleting or moving an actively running profile returns `409 Conflict` unless `?force=true` stops the session first.
 
 ---
@@ -133,7 +133,7 @@ Chromium encrypts local SQLite `Default/Network/Cookies` with OS keys (Windows D
 ## 9. Interfaces, Events & Verification
 
 - **Daemon REST API (`:8765`, mirrored in [`openapi.json`](../../../crates/cli/openapi.json)):**
-  - Profiles: `/api/v1/browsers`, `/api/v1/browsers/trash`, `/{id}/clone`, `/{id}/move`, `/{id}/restore`, `/{id}/start`, `/{id}/session`, `/{id}/inspect`, `/{id}/cookies`, `/{id}/cookies/import`, `/{id}/sync`, `/{id}/unlock`, `/{id}/probe-proxy`, `/batch-delete`, `/import-csv`
+  - Profiles: `/api/v1/browsers`, `/api/v1/browsers/presets`, `/api/v1/browsers/trash`, `/api/v1/browsers/auto-detect`, `/api/v1/browsers/proxy/probe`, `/api/v1/browsers/batch/delete`, `/api/v1/browsers/sessions` (`DELETE`), `/api/v1/browsers/import-csv`, plus per-profile `/{id}`, `/{id}/clone`, `/{id}/move`, `/{id}/unbind`, `/{id}/restore`, `/{id}/start`, `/{id}/session`, `/{id}/inspect`, `/{id}/cookies`, `/{id}/cookies/import`, `/{id}/sync`, `/{id}/unlock`, `/{id}/set-default`, `/{id}/extensions`
   - Proxy Pool: `/api/v1/proxies`, `/api/v1/proxies/batch-import`, `/api/v1/proxies/{id}`, `/api/v1/proxies/{id}/probe`
   - Drivers: `/api/v1/browsers/drivers*`
 - **SSE Events (`/api/v1/events`):** `browser_changed`, `browser_online`, `browser_offline`, `proxy_changed`, `driver_download_progress`, `workspace_switched`.
