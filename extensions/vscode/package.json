@@ -1,0 +1,170 @@
+{
+  "name": "operon-vscode",
+  "displayName": "Operon",
+  "description": "Manage local Operon browser sandboxes, tasks, background processes, and MCP integration directly inside VS Code.",
+  "version": "0.1.0",
+  "publisher": "operon-system",
+  "license": "MIT",
+  "private": true,
+  "engines": {
+    "vscode": "^1.93.0"
+  },
+  "categories": [
+    "Other",
+    "Testing"
+  ],
+  "main": "./dist/extension.cjs",
+  "activationEvents": [
+    "onStartupFinished"
+  ],
+  "contributes": {
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "operon",
+          "title": "Operon",
+          "icon": "media/operon.svg"
+        }
+      ]
+    },
+    "views": {
+      "operon": [
+        {
+          "id": "operon.profiles",
+          "name": "Browser Profiles"
+        },
+        {
+          "id": "operon.tasks",
+          "name": "Tasks"
+        },
+        {
+          "id": "operon.processes",
+          "name": "Processes"
+        }
+      ]
+    },
+    "commands": [
+      {
+        "command": "operon.refresh",
+        "title": "Operon: Refresh",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "operon.launchProfile",
+        "title": "Operon: Launch Browser Profile",
+        "icon": "$(play)"
+      },
+      {
+        "command": "operon.stopProfile",
+        "title": "Operon: Stop Browser Profile",
+        "icon": "$(debug-stop)"
+      },
+      {
+        "command": "operon.copyCdpUrl",
+        "title": "Operon: Copy CDP WebSocket URL",
+        "icon": "$(copy)"
+      },
+      {
+        "command": "operon.killAllSessions",
+        "title": "Operon: Stop All Browser Sessions",
+        "icon": "$(clear-all)"
+      },
+      {
+        "command": "operon.toggleTaskStatus",
+        "title": "Operon: Update Task Status",
+        "icon": "$(edit)"
+      },
+      {
+        "command": "operon.stopProcess",
+        "title": "Operon: Stop Background Process",
+        "icon": "$(stop-circle)"
+      },
+      {
+        "command": "operon.configureMcp",
+        "title": "Operon: Setup MCP Server"
+      },
+      {
+        "command": "operon.openConsole",
+        "title": "Operon: Open Web Console",
+        "icon": "$(globe)"
+      },
+      {
+        "command": "operon.checkConnection",
+        "title": "Operon: Check Daemon Connection"
+      }
+    ],
+    "menus": {
+      "view/title": [
+        {
+          "command": "operon.refresh",
+          "when": "view == operon.profiles",
+          "group": "navigation"
+        },
+        {
+          "command": "operon.killAllSessions",
+          "when": "view == operon.profiles",
+          "group": "navigation"
+        },
+        {
+          "command": "operon.openConsole",
+          "when": "view == operon.profiles",
+          "group": "navigation"
+        }
+      ],
+      "view/item/context": [
+        {
+          "command": "operon.launchProfile",
+          "when": "view == operon.profiles && viewItem == profile-offline",
+          "group": "inline"
+        },
+        {
+          "command": "operon.copyCdpUrl",
+          "when": "view == operon.profiles && viewItem == profile-online",
+          "group": "inline"
+        },
+        {
+          "command": "operon.stopProfile",
+          "when": "view == operon.profiles && viewItem == profile-online",
+          "group": "inline"
+        },
+        {
+          "command": "operon.toggleTaskStatus",
+          "when": "view == operon.tasks",
+          "group": "inline"
+        },
+        {
+          "command": "operon.stopProcess",
+          "when": "view == operon.processes && viewItem == process-running",
+          "group": "inline"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "Operon",
+      "properties": {
+        "operon.daemonUrl": {
+          "type": "string",
+          "default": "http://127.0.0.1:8765",
+          "description": "Local Operon daemon base URL."
+        },
+        "operon.consoleUrl": {
+          "type": "string",
+          "default": "http://localhost:5320",
+          "description": "Operon Web Console URL."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "build": "esbuild src/extension.ts --bundle --platform=node --format=cjs --outfile=dist/extension.cjs --external:vscode --sourcemap",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "@types/vscode": "^1.93.0",
+    "esbuild": "^0.25.0",
+    "typescript": "^5.8.0",
+    "vitest": "^3.1.0"
+  }
+}

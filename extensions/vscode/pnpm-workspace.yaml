@@ -1,0 +1,6 @@
+allowBuilds:
+  esbuild: true
+minimumReleaseAgeExclude:
+  - '@rollup/rollup-android-arm64@4.69.2'
+  - '@rollup/rollup-linux-arm-musleabihf@4.69.2'
+  - '@rollup/rollup-openharmony-arm64@4.69.2'

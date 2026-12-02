@@ -236,6 +236,13 @@
       "command": "pnpm test:e2e:ui",
       "options": { "cwd": "${workspaceFolder}/console" },
       "problemMatcher": []
+    },
+    {
+      "label": "vscode-extension: build",
+      "type": "shell",
+      "command": "pnpm --dir extensions/vscode build",
+      "group": "build",
+      "problemMatcher": []
     }
   ],
   "inputs": [
