@@ -2,8 +2,8 @@
 id: BROWSERS-001
 title: Antidetect Browser Core Engine, Proxy Pool, CDP Sandbox & Workspace Sync
 status: implemented
-updated: 2026-12-01
-depends_on: [KERNEL-001, WORKSPACE-001, DATA-SYNC-001]
+updated: 2026-12-02
+depends_on: [KERNEL-001, WORKSPACE-001, DATA-SYNC-001, DAEMON-001, SDK-001]
 related_adrs: [ADR-0001, ADR-0003, ADR-0004]
 ---
 
@@ -25,7 +25,7 @@ Provide a local-first antidetect **browser core** built around isolated `browser
 | Component | Ownership | Responsibilities |
 | :--- | :--- | :--- |
 | [`crates/browser`](../../../crates/browser/src/lib.rs) | Standalone OS, File & Process Library | `browser driver` resolution/download, `BrowserProfile` hardware presets, `ProxyProbe`, `ProxyForwarder`, `BrowserLauncher`, `BrowserManager`, portable `cookies` codec, `ProfilePacker` (`.tar.zst` + SHA-256). No SQLite, UI, or Cloud SDK dependencies. |
-| [`crates/cli`](../../../crates/cli/src/api/routes.rs) | Local `daemon` (`:8765`) & `opn` CLI | SQLite persistence ([ADR-0004](../../adr/0004-dual-local-db-boundary.md)), workspace isolation, REST & SSE API gateway, `opn browser` CLI, and Supabase Cloud lock/snapshot sync orchestration. |
+| [`crates/cli`](../../../crates/cli/src/api/routes.rs) | Local `daemon` (`:8765`) & `opn` CLI | SQLite WAL pool ([ADR-0004](../../adr/0004-dual-local-db-boundary.md)), `workspace` isolation, REST & SSE APIs guarded by `DAEMON-001` bearer auth ([`browsers/`](../../../crates/cli/src/api/handlers/browsers/mod.rs)), `opn browser` CLI, and Supabase lock/snapshot sync. |
 | [`supabase/`](../../../supabase/migrations/20261101000002_operon.sql) | Cloud Control Plane | Multi-`workspace` RLS tables (`operon.proxies`, `operon.browser_profiles`, `operon.active_sessions`, `operon.devices`), `public.*` RPCs, and `browser-profiles` private Storage bucket. |
 | [`console/apps/browsers`](../../../console/apps/browsers/package.json) | Micro-App UI (`/browsers/index`) | `host shell` micro-app scoped to active `kernel.workspace`, driving Profiles, Proxy Pool, Live Sessions, Drivers, and Trash views exclusively over `daemon :8765` + SSE. |
 
