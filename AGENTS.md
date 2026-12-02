@@ -1,12 +1,12 @@
 # Operon — Agent Directives
 
-> **Contracts:** [`./CONSTRAINTS.md`](./CONSTRAINTS.md) (invariants) · [`./GLOSSARY.json`](./GLOSSARY.json) (mandatory domain terms). Never weaken or bypass assertions.
+> **Contracts:** [`./CONSTRAINTS.md`](./CONSTRAINTS.md) (invariants) · [`./GLOSSARY.json`](./GLOSSARY.json) (domain terms & Simple English rules for code, UI, docs, and business content). Never weaken or bypass assertions.
 
 ## 1. Architecture
 
 Two decoupled planes:
-1. **Device-Local Execution Plane:** Local `daemon` (`opn`, `:8765`) handling Chromium hardware sandboxing, `browser profile` / `browser session` isolation, and offline runs.
-2. **Cloud Orchestration Plane:** Supabase Postgres handling multi-`workspace` state, `SKIP LOCKED` job leases, and Vault KEK/DEK encryption.
+1. **Device-Local Plane:** Local `daemon` (`opn`, `:8765`) handling Chromium hardware isolation, `browser profile` / `browser session` runs, and offline work.
+2. **Cloud Control Plane:** Supabase Postgres handling multi-`workspace` state, `SKIP LOCKED` job leases, and Vault KEK/DEK encryption.
 
 **Precedence:** `CONSTRAINTS.md` → `GLOSSARY.json` → DDL Schemas → `docs/specs/` & `docs/adr/` → Submodule `AGENTS.md` → Agent reasoning.
 - **Anti-Hallucination & Fail-Fast:** Never invent CLI flags, columns, or endpoints; never add shims or fallback chains to hide schema drift.

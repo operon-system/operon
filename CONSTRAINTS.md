@@ -37,7 +37,7 @@ This document defines the strict architecture boundaries, system rules, and qual
 - **Rule:** Do not use backward-compatibility shims, union types, or fallback chains to hide schema drift or missing configuration.
 - **Enforcement:**
   - If a required configuration or environment variable is missing, the system must fail fast with a clear error instead of guessing a default.
-  - Use the canonical terms in [`GLOSSARY.json`](GLOSSARY.json) across all code, docs, and UI; remove and replace legacy aliases directly.
+  - Use canonical terms and Simple English rules from [`GLOSSARY.json`](GLOSSARY.json) across code, UI copy, docs, and business content.
 
 ---
 

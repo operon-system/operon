@@ -1,107 +1,113 @@
 #!/usr/bin/env node
 
 import { execFileSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
-import { basename, resolve } from 'node:path';
+import { existsSync, readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 
 const rootDir = resolve(import.meta.dirname, '..');
 const glossary = JSON.parse(readFileSync(resolve(rootDir, 'GLOSSARY.json'), 'utf8'));
 
-function gitFiles(repoDir, pathFilters = []) {
-  return execFileSync('git', ['-C', repoDir, 'ls-files', ...(pathFilters.length ? ['--', ...pathFilters] : [])], { encoding: 'utf8' })
+const errors = [];
+
+// 1. Validate GLOSSARY.json core structure
+if (!Array.isArray(glossary.terms) || glossary.terms.length === 0) {
+  errors.push('[glossary:schema] GLOSSARY.json must define a non-empty terms[] array.');
+}
+for (const entry of glossary.terms ?? []) {
+  if (!entry.id || !entry.term || !entry.definition) {
+    errors.push(`[glossary:schema] Term entry missing id/term/definition: ${JSON.stringify(entry)}`);
+  }
+}
+
+const avoidWords = glossary.writingRules?.avoidWords ?? [];
+const preferPairs = glossary.writingRules?.preferPairs ?? {};
+if (!Array.isArray(avoidWords) || avoidWords.length === 0) {
+  errors.push('[glossary:schema] GLOSSARY.json must define writingRules.avoidWords.');
+}
+
+const avoidRegex = avoidWords.length
+  ? new RegExp(`\\b(${avoidWords.map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})\\b`, 'gi')
+  : null;
+
+function gitFiles(repoDir, pathFilters) {
+  return execFileSync('git', ['-C', repoDir, 'ls-files', '-co', '--exclude-standard', '--', ...pathFilters], { encoding: 'utf8' })
     .trim()
     .split(/\r?\n/)
     .filter(Boolean);
 }
 
-const errors = [];
-
-// 1. Validate console kebab-case file naming convention
-const consoleRule = glossary.namingConventions.console;
-const consoleFiles = gitFiles(resolve(rootDir, 'console'));
-for (const file of consoleFiles) {
-  if (!consoleRule.extensions.some((ext) => file.endsWith(ext))) continue;
-  if (consoleRule.exemptPaths.some((prefix) => file.includes(prefix))) continue;
-  const name = basename(file);
-  if (
-    consoleRule.exemptBasenames.some(
-      (exempt) => name === exempt || name.startsWith(`${exempt}.`),
-    )
-  ) {
-    continue;
-  }
-  const stem = name.replace(/(\.(test|spec|config|d))?\.[^.]+$/, '');
-  if (/[A-Z_]/.test(stem)) {
-    errors.push(`[naming:console] Expected kebab-case filename: console/${file}`);
-  }
+function formatSuggestion(word) {
+  const hint = preferPairs[word.toLowerCase()];
+  return hint ? ` (use "${hint}")` : '';
 }
 
-// 2. Validate core snake_case Rust file naming convention
-const coreRule = glossary.namingConventions.core;
-const coreFiles = gitFiles(rootDir, ['crates/']);
-for (const file of coreFiles) {
-  if (!coreRule.extensions.some((ext) => file.endsWith(ext))) continue;
-  const stem = basename(file).replace(/\.rs$/, '');
-  if (/[A-Z-]/.test(stem)) {
-    errors.push(`[naming:core] Expected snake_case filename: ${file}`);
-  }
+function stripCodeBlocksAndLinks(line) {
+  return line.replace(/`[^`]*`/g, ' ').replace(/\]\([^)]+\)/g, ']');
 }
 
-// 3. Validate forbidden domain aliases across tracked source files
-const forbiddenAliases = glossary.terms.flatMap((entry) =>
-  (entry.forbiddenAliases ?? []).map((alias) => ({ alias, canonical: entry.term })),
-);
-
-function scanRepoAliases(label, repoDir, pathFilters) {
-  for (const { alias, canonical } of forbiddenAliases) {
-    try {
-      const out = execFileSync(
-        'git',
-        ['-C', repoDir, 'grep', '-F', '-n', '--', alias, ...pathFilters],
-        { encoding: 'utf8' },
-      ).trim();
-      if (out) {
-        for (const line of out.split(/\r?\n/)) {
-          errors.push(
-            `[glossary:${label}] Forbidden alias "${alias}" (use "${canonical}") -> ${line}`,
-          );
-        }
+function scanMarkdown(label, repoDir, files) {
+  if (!avoidRegex) return;
+  for (const rel of files) {
+    const abs = resolve(repoDir, rel);
+    if (!existsSync(abs)) continue;
+    let inFence = false;
+    const lines = readFileSync(abs, 'utf8').split(/\r?\n/);
+    lines.forEach((rawLine, idx) => {
+      if (rawLine.trim().startsWith('```')) {
+        inFence = !inFence;
+        return;
       }
-    } catch {
-      // git grep exits 1 when no matches found
+      if (inFence) return;
+      const prose = stripCodeBlocksAndLinks(rawLine);
+      for (const match of prose.matchAll(avoidRegex)) {
+        const word = match[1];
+        errors.push(`[writing:${label}] Avoid ornate word "${word}"${formatSuggestion(word)} -> ${rel}:${idx + 1}`);
+      }
+    });
+  }
+}
+
+function scanLocaleJsonStrings(obj, pathPrefix, rel, hits) {
+  for (const [key, val] of Object.entries(obj)) {
+    const keyPath = pathPrefix ? `${pathPrefix}.${key}` : key;
+    if (typeof val === 'string') {
+      const text = val.replace(/`[^`]*`/g, ' ');
+      for (const match of text.matchAll(avoidRegex)) {
+        const word = match[1];
+        hits.push(`[writing:locale] Avoid ornate word "${word}"${formatSuggestion(word)} -> console/${rel} (${keyPath})`);
+      }
+    } else if (val && typeof val === 'object') {
+      scanLocaleJsonStrings(val, keyPath, rel, hits);
     }
   }
 }
 
-scanRepoAliases('console', resolve(rootDir, 'console'), [
-  'apps/',
-  'packages/',
-  'docs/',
-  'AGENTS.md',
+// 2. Scan project markdown & specs for Simple English compliance
+const docFiles = [
   'README.md',
-]);
-scanRepoAliases('core', rootDir, [
-  'crates/',
-  'supabase/migrations/',
-  'supabase/seed.sql',
-  'supabase/snippets/',
-]);
-scanRepoAliases('docs', rootDir, [
-  'docs/specs/',
-  'docs/adr/',
-  'docs/README.md',
-  'README.md',
-  'CONSTRAINTS.md',
   'CONTRIBUTING.md',
+  'CONSTRAINTS.md',
   'AGENTS.md',
-  'SECURITY.md',
-  'CODE_OF_CONDUCT.md',
-  '.github/',
-  '.vscode/',
-]);
+  ...gitFiles(rootDir, ['docs/specs/', 'docs/adr/', 'docs/README.md']),
+];
+scanMarkdown('docs', rootDir, docFiles);
+
+// 3. Scan English UI/business locales (skipping apps/chat until active)
+const consoleDir = resolve(rootDir, 'console');
+const localeFiles = gitFiles(consoleDir, ['apps/*/src/locales/langs/en-US/*.json', 'packages/locales/src/langs/en-US/*.json'])
+  .filter((f) => !f.startsWith('apps/chat/'));
+
+if (avoidRegex) {
+  for (const rel of localeFiles) {
+    const abs = resolve(consoleDir, rel);
+    if (!existsSync(abs)) continue;
+    const data = JSON.parse(readFileSync(abs, 'utf8'));
+    scanLocaleJsonStrings(data, '', rel, errors);
+  }
+}
 
 if (errors.length > 0) {
-  console.error('Glossary & naming convention check failed:\n');
+  console.error('Glossary & Simple English check failed:\n');
   for (const err of errors) {
     console.error(`  - ${err}`);
   }
@@ -109,5 +115,5 @@ if (errors.length > 0) {
 }
 
 console.log(
-  `Glossary & naming check passed (${glossary.terms.length} canonical terms, ${consoleFiles.length} console files, ${coreFiles.length} core files).`,
+  `Glossary & Simple English check passed (${glossary.terms.length} terms, ${docFiles.length} docs, ${localeFiles.length} en-US locale files).`,
 );

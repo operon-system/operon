@@ -13,8 +13,8 @@ related_adrs: [ADR-0001, ADR-0003, ADR-0004]
 
 Provide a local-first antidetect **browser core** built around isolated `browser profile`s, C++ patched `browser driver` binaries, authenticated `proxy` tunnels, portable Cookie I/O, and Chrome DevTools Protocol (CDP) `browser session` endpoints.
 
-> **Core Engine Contract (Explicit Non-Goals):**
-> - Operon owns **runtime provisioning, hardware fingerprint isolation, proxy transport, profile state persistence/sync, and CDP transport**.
+> **Browser Core Contract (Explicit Non-Goals):**
+> - Operon owns **driver setup, hardware fingerprint isolation, proxy transport, profile state persistence/sync, and CDP transport**.
 > - External clients (Playwright, Puppeteer, Selenium, Python, Node.js, Go, or AI agents) connect directly over Chromium CDP (`wsUrl`) and own all page interaction, DOM scripting, and scheduling.
 > - Visual DAG workflow builders, cron schedulers, high-level DOM automation DSLs, and mandatory built-in extensions remain **out of scope**.
 

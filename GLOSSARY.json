@@ -1,7 +1,79 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "version": "1.1.0",
-  "description": "Single Source of Truth (SSOT) for canonical domain terminology and file naming conventions across operon, console, and core.",
+  "version": "2.0.0",
+  "description": "Single Source of Truth (SSOT) for Operon domain terms and Simple English writing rules across code, UI, docs, specs, and business content.",
+  "writingRules": {
+    "style": "simpleEnglish",
+    "appliesTo": [
+      "Code comments and CLI/API error messages",
+      "UI copy and locale dictionaries",
+      "Docs, specs, README, and release notes",
+      "Business, product, onboarding, and marketing content"
+    ],
+    "rules": [
+      "Use the canonical term from terms[] everywhere instead of inventing synonyms.",
+      "Write short, direct sentences in active voice (for example: 'Start daemon' rather than 'Initiate daemon execution').",
+      "Use everyday verbs (run, start, stop, save, check, connect, share, use) and state plainly what the feature does.",
+      "Do not mix programming-language file naming rules here; Rust, TypeScript, and Vue each follow their own idioms.",
+      "Keep all content free of marketing hype, vague corporate jargon, and ornate adjectives."
+    ],
+    "avoidWords": [
+      "bespoke",
+      "comprehensive",
+      "cutting-edge",
+      "deliverables",
+      "effortless",
+      "elevate",
+      "empower",
+      "facilitate",
+      "granular",
+      "holistic",
+      "infrastructure",
+      "leverage",
+      "longevity",
+      "next-gen",
+      "orchestrate",
+      "orchestration",
+      "paradigm",
+      "provision",
+      "provisioning",
+      "remediate",
+      "resilient",
+      "seamless",
+      "seamlessly",
+      "state-of-the-art",
+      "streamline",
+      "synergy",
+      "telemetry",
+      "unleash",
+      "utilize"
+    ],
+    "preferPairs": {
+      "orchestrate": "run or manage",
+      "orchestration": "control or sync",
+      "leverage": "use",
+      "utilize": "use",
+      "provision": "set up or create",
+      "provisioning": "setup",
+      "infrastructure": "services or servers",
+      "telemetry": "stats or logs",
+      "deliverables": "tasks or work",
+      "longevity": "account health or lifetime",
+      "resilient": "stable or reliable",
+      "comprehensive": "full or complete",
+      "holistic": "full",
+      "seamless": "smooth (or omit)",
+      "seamlessly": "smoothly (or omit)",
+      "granular": "detailed",
+      "facilitate": "help or run",
+      "remediate": "fix",
+      "streamline": "simplify or speed up",
+      "elevate": "improve",
+      "empower": "help or let",
+      "bespoke": "custom",
+      "paradigm": "model"
+    }
+  },
   "terms": [
     {
       "id": "workspace",
@@ -11,11 +83,7 @@
         "rust": "workspace",
         "sql": "workspaces"
       },
-      "definition": "Primary isolation boundary for accounts, data, and resources.",
-      "forbiddenAliases": [
-        "tenant"
-      ],
-      "note": "Build tooling (`pnpm workspace`, `Cargo workspace`) uses the same word; domain scoping uses `workspace` uniformly across schemas, APIs, and UI."
+      "definition": "Main boundary that keeps accounts, browser profiles, proxies, and tasks separate."
     },
     {
       "id": "kernel",
@@ -24,8 +92,7 @@
         "ts": "kernel",
         "package": "@operon/kernel"
       },
-      "definition": "Host runtime bridge exposing shared reactive context (workspace, session, daemon API) to micro-apps.",
-      "forbiddenAliases": []
+      "definition": "Shared bridge that gives each micro-app access to active workspace, auth, and daemon APIs."
     },
     {
       "id": "host_shell",
@@ -34,8 +101,7 @@
         "ts": "shell",
         "package": "@operon/shell"
       },
-      "definition": "Top-level application frame hosting navigation, layouts, and micro-app modules.",
-      "forbiddenAliases": []
+      "definition": "Main web and Desktop app frame that renders navigation, layouts, and micro-apps."
     },
     {
       "id": "micro_app",
@@ -43,8 +109,7 @@
       "codeIdentifier": {
         "ts": "microApp"
       },
-      "definition": "Independently developed feature module consuming host capabilities via kernel.",
-      "forbiddenAliases": []
+      "definition": "Feature module mounted inside host shell that talks to host state through kernel."
     },
     {
       "id": "daemon",
@@ -54,25 +119,7 @@
         "rust": "daemon",
         "cli": "opn daemon"
       },
-      "definition": "Device-local background service (`opn`, :8765) managing local execution, SQLite state, browser sessions, and schedules.",
-      "note": "Always write `daemon` (never `engine`, `supervisor`, or `bridge`) when referring to this :8765 service.",
-      "forbiddenAliases": [
-        "local-bridge",
-        "localBridge",
-        "LocalBridge",
-        "Local Bridge",
-        "Fleet Bridge",
-        "Desktop Bridge",
-        "opn runner",
-        "Runner worker daemon",
-        "PILLAR_WORKER",
-        "is_valid_worker_name",
-        "run_cloud_worker",
-        "fleet",
-        "Fleet gateway",
-        "Sandbox Fleet",
-        "resolve_cli_runner_extension_path"
-      ]
+      "definition": "Local background service (opn, port 8765) that owns SQLite state, browser launches, and local APIs."
     },
     {
       "id": "browser_profile",
@@ -82,13 +129,7 @@
         "rust": "browser_profile",
         "sql": "browser_profiles"
       },
-      "definition": "Saved antidetect browser configuration (fingerprint, proxy, extensions, data directory, local or cloud source).",
-      "note": "Profile directories live under `~/.operon/browser/profiles/<id>/`.",
-      "forbiddenAliases": [
-        "cloud fleet",
-        "fleet profiles",
-        "CLOUD BROWSER FLEET"
-      ]
+      "definition": "Saved browser folder under ~/.operon/browser/profiles/<id>/ with its own fingerprint, proxy, and cookies."
     },
     {
       "id": "browser_session",
@@ -97,8 +138,7 @@
         "ts": "browserSession",
         "rust": "browser_session"
       },
-      "definition": "Live running browser process bound to a browser profile.",
-      "forbiddenAliases": []
+      "definition": "Running browser process attached to one browser profile and CDP WebSocket endpoint."
     },
     {
       "id": "browser_driver",
@@ -107,21 +147,7 @@
         "ts": "browserDriver",
         "rust": "browser_driver"
       },
-      "definition": "Downloadable antidetect Chromium binary version used to launch browser sessions.",
-      "note": "Internal directory `~/.operon/browser/runtimes/` holds downloaded binaries on disk; UI, REST APIs, and domain identifiers use `browser driver`.",
-      "forbiddenAliases": [
-        "BrowserRuntimesDialog",
-        "browser-runtimes-dialog",
-        "useBrowserRuntimesStore",
-        "runtimes_btn",
-        "runtimes_title",
-        "runtimes_desc",
-        "runtime_selected",
-        "runtime_install_btn",
-        "runtime_select_btn",
-        "runtime_selected_msg",
-        "runtime_deleted_msg"
-      ]
+      "definition": "Downloadable patched Chromium binary stored under ~/.operon/browser/runtimes/ to launch browser sessions."
     },
     {
       "id": "task",
@@ -131,8 +157,7 @@
         "rust": "task",
         "sql": "tasks"
       },
-      "definition": "Executable task record assigned to a browser profile and backed by SQLite.",
-      "forbiddenAliases": []
+      "definition": "Saved work item in SQLite linked to a workspace and optionally one browser profile."
     },
     {
       "id": "schedule",
@@ -142,8 +167,7 @@
         "rust": "schedule",
         "sql": "schedules"
       },
-      "definition": "Trigger plan defining when a browser profile runs assigned tasks.",
-      "forbiddenAliases": []
+      "definition": "Timed plan that defines when tasks run."
     },
     {
       "id": "workflow",
@@ -153,9 +177,7 @@
         "rust": "workflow",
         "sql": "workflows"
       },
-      "definition": "Declarative execution flow graph run externally against a browser session over CDP.",
-      "note": "Reserved for browser automation (`TASKS-001`, deferred); do not confuse with GitHub Actions CI workflows (`ci suite`).",
-      "forbiddenAliases": []
+      "definition": "Saved automation flow graph run against a browser session (separate from GitHub Actions CI)."
     },
     {
       "id": "job",
@@ -165,9 +187,7 @@
         "rust": "job",
         "sql": "jobs"
       },
-      "definition": "Queued or active execution run triggered from a task or workflow.",
-      "note": "Schema exists in SQLite/Postgres; automated job execution is deferred (`TASKS-001`, `DATA-SYNC-001`).",
-      "forbiddenAliases": []
+      "definition": "Single queued or active run created from a task or workflow."
     },
     {
       "id": "proxy",
@@ -177,8 +197,7 @@
         "rust": "proxy",
         "sql": "proxies"
       },
-      "definition": "Network egress endpoint (HTTP, HTTPS, SOCKS5) attached to a browser profile.",
-      "forbiddenAliases": []
+      "definition": "HTTP, HTTPS, or SOCKS5 network server assigned to a browser profile."
     },
     {
       "id": "device",
@@ -188,12 +207,7 @@
         "rust": "device",
         "sql": "devices"
       },
-      "definition": "Enrolled host machine running the Operon daemon.",
-      "forbiddenAliases": [
-        "device fleet",
-        "worker fleet",
-        "Cloud Fleet"
-      ]
+      "definition": "Registered machine running the Operon daemon."
     },
     {
       "id": "secret",
@@ -203,8 +217,7 @@
         "rust": "secret",
         "sql": "secrets"
       },
-      "definition": "Encrypted credential stored in Vault/device keystore and referenced via `{{secrets@name}}`.",
-      "forbiddenAliases": []
+      "definition": "Encrypted password, key, or token stored in Vault or the local secret store."
     },
     {
       "id": "plugin",
@@ -213,8 +226,7 @@
         "ts": "plugin",
         "sql": "system_plugins"
       },
-      "definition": "Platform feature module (`identity`, `operon`, `vault`) tracked in `public.system_plugins`.",
-      "forbiddenAliases": []
+      "definition": "Platform module (identity, operon, vault) listed in public.system_plugins."
     },
     {
       "id": "ci_suite",
@@ -222,8 +234,7 @@
       "codeIdentifier": {
         "ts": "ciSuite"
       },
-      "definition": "Local CI verification group (`core`, `console`, `docker`, `glossary`) orchestrated by `scripts/local-ci.mjs`.",
-      "forbiddenAliases": []
+      "definition": "Local check group (core, console, docker, glossary, vscode) run by scripts/local-ci.mjs."
     },
     {
       "id": "ci_step",
@@ -231,8 +242,7 @@
       "codeIdentifier": {
         "ts": "ciStep"
       },
-      "definition": "Single command stage within a `ci suite` delimited by `> [<step>] <command>` in local CI output.",
-      "forbiddenAliases": []
+      "definition": "Single command stage inside a ci suite run."
     },
     {
       "id": "ci_log",
@@ -240,35 +250,7 @@
       "codeIdentifier": {
         "ts": "ciLog"
       },
-      "definition": "UTF-8 output log `~/.operon/logs/ci/ci-<suite>.log` and `~/.operon/logs/ci/.ci-cache.json` produced by `scripts/local-ci.mjs`.",
-      "forbiddenAliases": []
+      "definition": "Saved output log under ~/.operon/logs/ci/ created by scripts/local-ci.mjs."
     }
-  ],
-  "namingConventions": {
-    "console": {
-      "sourceFiles": "kebab-case",
-      "extensions": [".ts", ".tsx", ".js", ".mjs", ".vue", ".css", ".scss", ".json"],
-      "exemptPaths": [
-        "/locales/langs/",
-        "/migrations/meta/",
-        "packages/@core/ui-kit/shadcn-ui/src/ui/"
-      ],
-      "exemptBasenames": [
-        "README.md",
-        "LICENSE",
-        "CHANGELOG.md",
-        "AGENTS.md",
-        "CONTRIBUTING.md",
-        "CONSTRAINTS.md",
-        "tsconfig",
-        "package.json",
-        "components.json",
-        "turbo.json"
-      ]
-    },
-    "core": {
-      "sourceFiles": "snake_case",
-      "extensions": [".rs"]
-    }
-  }
+  ]
 }
