@@ -251,6 +251,52 @@
         "ts": "ciLog"
       },
       "definition": "Saved output log under ~/.operon/logs/ci/ created by scripts/local-ci.mjs."
+    },
+    {
+      "id": "daemon_token",
+      "term": "daemon token",
+      "codeIdentifier": {
+        "ts": "daemonToken",
+        "rust": "daemon_token",
+        "file": "daemon.token"
+      },
+      "definition": "Per-boot bearer token stored at ~/.operon/daemon/daemon.token to guard local :8765 routes."
+    },
+    {
+      "id": "sdk",
+      "term": "sdk",
+      "codeIdentifier": {
+        "ts": "OperonClient",
+        "package": "@operon/sdk"
+      },
+      "definition": "Typed TypeScript client generated from crates/cli/openapi.json for console and extensions."
+    },
+    {
+      "id": "mcp_server",
+      "term": "mcp server",
+      "codeIdentifier": {
+        "cli": "opn mcp",
+        "rust": "mcp"
+      },
+      "definition": "Local JSON-RPC 2.0 stdio server that exposes status and log tools to IDEs and AI assistants."
+    },
+    {
+      "id": "cdp",
+      "term": "cdp",
+      "codeIdentifier": {
+        "ts": "wsUrl",
+        "rust": "cdp"
+      },
+      "definition": "Chrome DevTools Protocol WebSocket endpoint exposed by each running browser session."
+    },
+    {
+      "id": "proxy_pool",
+      "term": "proxy pool",
+      "codeIdentifier": {
+        "ts": "proxyPool",
+        "sql": "proxies"
+      },
+      "definition": "Saved list of workspace HTTP, HTTPS, and SOCKS5 proxies ready to assign to browser profiles."
     }
   ]
 }
