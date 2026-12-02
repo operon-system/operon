@@ -50,6 +50,7 @@ pub mod envs {
     pub const ENV_ENROLLMENT_TOKEN: &str = "ENROLLMENT_TOKEN";
     pub const ENV_DAEMON_HOST: &str = "DAEMON_HOST";
     pub const ENV_DAEMON_PORT: &str = "DAEMON_PORT";
+    pub const ENV_DAEMON_TOKEN: &str = "OPERON_DAEMON_TOKEN";
     pub const ENV_RUST_LOG: &str = "RUST_LOG";
     pub const ENV_CHROME_NO_SANDBOX: &str = "CHROME_NO_SANDBOX";
     pub const ENV_EXTENSION_PATH: &str = "EXTENSION_PATH";
@@ -80,6 +81,7 @@ pub mod paths {
     pub const FILE_ENVIRONMENTS_JSON: &str = "environments.json";
     pub const FILE_WORKER_PID: &str = "daemon.pid";
     pub const FILE_WORKER_LOG: &str = "daemon.log";
+    pub const FILE_WORKER_TOKEN: &str = "daemon.token";
 
     pub const DIR_DATA: &str = "data";
     pub const DIR_WORKER: &str = "daemon";

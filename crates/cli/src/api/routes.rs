@@ -328,7 +328,11 @@ pub fn create_router(state: crate::AppState) -> Router {
         .route("/tasks", get(list_tasks).post(create_task))
         .route("/tasks/bulk", post(bulk_update_tasks))
         .route("/tasks/batch/delete", post(batch_delete_tasks))
-        .route("/tasks/{id}", patch(patch_task).delete(delete_task));
+        .route("/tasks/{id}", patch(patch_task).delete(delete_task))
+        .route_layer(axum::middleware::from_fn_with_state(
+            state.clone(),
+            crate::api::middleware::require_daemon_auth,
+        ));
 
     let cors = CorsLayer::new()
         .allow_origin(tower_http::cors::AllowOrigin::predicate(
@@ -373,22 +377,100 @@ pub fn create_router(state: crate::AppState) -> Router {
 mod tests {
     use super::*;
     use crate::AppState;
-    use crate::infrastructure::db::OperonDb;
+    use crate::infrastructure::db::OperonDbPool;
     use std::sync::Arc;
-    use tokio::sync::{Mutex, broadcast};
+    use tokio::sync::broadcast;
 
     fn create_test_state() -> AppState {
         let (tx, _) = broadcast::channel(10);
         let (worker_tx, _) = broadcast::channel(10);
-        let db = OperonDb::new_in_memory().unwrap();
+        let db = OperonDbPool::new_in_memory().unwrap();
         let config = Arc::new(crate::config::AppConfig::load());
         AppState {
-            db: Arc::new(Mutex::new(db)),
+            db,
             config,
             tx,
             worker_tx,
             active_jobs: Arc::new(tokio::sync::RwLock::new(std::collections::HashMap::new())),
+            daemon_token: None,
         }
+    }
+
+    #[tokio::test]
+    async fn test_loopback_bearer_auth_enforced_when_token_configured() {
+        use axum::http::{Request, StatusCode};
+        use tower::ServiceExt;
+
+        let mut state = create_test_state();
+        state.daemon_token = Some("ephemeral-test-token-123".to_string());
+        let app = create_router(state);
+
+        // /api/v1/health stays accessible for liveness checks
+        let health_res = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/api/v1/health")
+                    .body(axum::body::Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(health_res.status(), StatusCode::OK);
+
+        // Protected route without token -> 401
+        let unauth_res = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/api/v1/browsers")
+                    .body(axum::body::Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(unauth_res.status(), StatusCode::UNAUTHORIZED);
+
+        // Protected route with wrong token -> 401
+        let bad_res = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/api/v1/system/db/reset")
+                    .method("POST")
+                    .header("Authorization", "Bearer wrong-token")
+                    .body(axum::body::Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(bad_res.status(), StatusCode::UNAUTHORIZED);
+
+        // Protected route with valid bearer token -> 200
+        let auth_res = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/api/v1/browsers")
+                    .header("Authorization", "Bearer ephemeral-test-token-123")
+                    .body(axum::body::Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(auth_res.status(), StatusCode::OK);
+
+        // SSE query token support for native EventSource -> 200
+        let sse_res = app
+            .oneshot(
+                Request::builder()
+                    .uri("/api/v1/events?token=ephemeral-test-token-123")
+                    .body(axum::body::Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(sse_res.status(), StatusCode::OK);
     }
 
     #[tokio::test]
@@ -479,20 +561,31 @@ mod tests {
     #[test]
     fn test_openapi_spec_generation() {
         let openapi = ApiDoc::openapi();
-        let json_result = openapi.to_pretty_json();
-        assert!(
-            json_result.is_ok(),
-            "OpenAPI spec serialization failed: {:?}",
-            json_result.err()
-        );
-        let json_str = json_result.unwrap();
+        let json_str = openapi
+            .to_pretty_json()
+            .expect("OpenAPI spec serialization failed");
         assert!(json_str.contains("CLI & Core Gateway API"));
         assert!(json_str.contains("/api/v1/system/workspaces"));
         assert!(json_str.contains("/api/v1/system/ci-logs"));
+        assert!(json_str.contains("/api/v1/system/processes"));
         assert!(json_str.contains("/api/v1/system/cloud/auth/start"));
         assert!(json_str.contains("/api/v1/auth/callback"));
         assert!(json_str.contains("/api/v1/browsers"));
         assert!(json_str.contains("/api/v1/tasks"));
+
+        let spec_path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("openapi.json");
+        if std::env::var("OPERON_UPDATE_OPENAPI").ok().as_deref() == Some("1") {
+            std::fs::write(&spec_path, &json_str)
+                .expect("Failed to update crates/cli/openapi.json");
+        } else {
+            let committed = std::fs::read_to_string(&spec_path)
+                .expect("crates/cli/openapi.json missing; run with OPERON_UPDATE_OPENAPI=1");
+            assert_eq!(
+                committed.replace("\r\n", "\n"),
+                json_str.replace("\r\n", "\n"),
+                "crates/cli/openapi.json is out of sync with ApiDoc; run `OPERON_UPDATE_OPENAPI=1 cargo test -p operon --lib test_openapi_spec_generation` (or `opn daemon export-openapi`)"
+            );
+        }
     }
 
     #[tokio::test]

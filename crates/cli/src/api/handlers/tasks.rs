@@ -145,16 +145,19 @@ pub async fn list_tasks(
     State(state): State<AppState>,
     Query(query): Query<GetTasksQuery>,
 ) -> Result<Json<Vec<TaskRecord>>, ApiError> {
-    let db = state.db.lock().await;
-    let items = db
-        .tasks()
-        .list_tasks(
-            query.workspace_id.as_deref(),
-            query.browser_id.as_deref(),
-            query.status.as_deref(),
-            query.search.as_deref(),
-        )
-        .map_err(|e| ApiError::DatabaseError(e.to_string()))?;
+    let items = state
+        .db
+        .read(move |db| {
+            db.tasks()
+                .list_tasks(
+                    query.workspace_id.as_deref(),
+                    query.browser_id.as_deref(),
+                    query.status.as_deref(),
+                    query.search.as_deref(),
+                )
+                .map_err(|e| ApiError::DatabaseError(e.to_string()))
+        })
+        .await?;
     Ok(Json(items))
 }
 
@@ -191,24 +194,26 @@ pub async fn create_task(
             )
         });
 
-    let created = {
-        let db = state.db.lock().await;
-        ensure_browser_in_workspace(&db, browser_id.as_deref(), &workspace_id)?;
-        db.tasks()
-            .create_task(&CreateTaskRecord {
-                id: &task_id,
-                workspace_id: &workspace_id,
-                browser_id: browser_id.as_deref(),
-                title: &title,
-                status: req.status.as_deref().unwrap_or("todo"),
-                label: req.label.as_deref().unwrap_or("feature"),
-                priority: req.priority.as_deref().unwrap_or("medium"),
-                assignee: req.assignee.as_deref().unwrap_or("linh"),
-                favorite: req.favorite.unwrap_or(false),
-                progress: req.progress.unwrap_or(0),
-            })
-            .map_err(|e| ApiError::DatabaseError(e.to_string()))?
-    };
+    let created = state
+        .db
+        .write(move |db| {
+            ensure_browser_in_workspace(db, browser_id.as_deref(), &workspace_id)?;
+            db.tasks()
+                .create_task(&CreateTaskRecord {
+                    id: &task_id,
+                    workspace_id: &workspace_id,
+                    browser_id: browser_id.as_deref(),
+                    title: &title,
+                    status: req.status.as_deref().unwrap_or("todo"),
+                    label: req.label.as_deref().unwrap_or("feature"),
+                    priority: req.priority.as_deref().unwrap_or("medium"),
+                    assignee: req.assignee.as_deref().unwrap_or("linh"),
+                    favorite: req.favorite.unwrap_or(false),
+                    progress: req.progress.unwrap_or(0),
+                })
+                .map_err(|e| ApiError::DatabaseError(e.to_string()))
+        })
+        .await?;
 
     emit_task_event(&state, "create", Some(&created.id));
     Ok(Json(created))
@@ -240,34 +245,36 @@ pub async fn patch_task(
         .browser_id
         .map(|opt| normalize_optional_browser_id(opt.as_deref()));
 
-    let updated = {
-        let db = state.db.lock().await;
-        let existing = db
-            .tasks()
-            .get_task(&id)
-            .map_err(|e| ApiError::DatabaseError(e.to_string()))?
-            .ok_or_else(|| ApiError::NotFound(format!("Task '{}' not found", id)))?;
-        if let Some(Some(ref bid)) = next_browser {
-            ensure_browser_in_workspace(&db, Some(bid.as_str()), &existing.workspace_id)?;
-        }
-        let browser_ref: Option<Option<&str>> = next_browser.as_ref().map(|o| o.as_deref());
-        db.tasks()
-            .update_task(
-                &id,
-                &UpdateTaskRecord {
-                    browser_id: browser_ref,
-                    title: title.as_deref(),
-                    status: req.status.as_deref(),
-                    label: req.label.as_deref(),
-                    priority: req.priority.as_deref(),
-                    assignee: req.assignee.as_deref(),
-                    favorite: req.favorite,
-                    progress: req.progress,
-                },
-            )
-            .map_err(|e| ApiError::DatabaseError(e.to_string()))?
-            .ok_or_else(|| ApiError::NotFound(format!("Task '{}' not found", id)))?
-    };
+    let updated = state
+        .db
+        .write(move |db| {
+            let existing = db
+                .tasks()
+                .get_task(&id)
+                .map_err(|e| ApiError::DatabaseError(e.to_string()))?
+                .ok_or_else(|| ApiError::NotFound(format!("Task '{}' not found", id)))?;
+            if let Some(Some(ref bid)) = next_browser {
+                ensure_browser_in_workspace(db, Some(bid.as_str()), &existing.workspace_id)?;
+            }
+            let browser_ref: Option<Option<&str>> = next_browser.as_ref().map(|o| o.as_deref());
+            db.tasks()
+                .update_task(
+                    &id,
+                    &UpdateTaskRecord {
+                        browser_id: browser_ref,
+                        title: title.as_deref(),
+                        status: req.status.as_deref(),
+                        label: req.label.as_deref(),
+                        priority: req.priority.as_deref(),
+                        assignee: req.assignee.as_deref(),
+                        favorite: req.favorite,
+                        progress: req.progress,
+                    },
+                )
+                .map_err(|e| ApiError::DatabaseError(e.to_string()))?
+                .ok_or_else(|| ApiError::NotFound(format!("Task '{}' not found", id)))
+        })
+        .await?;
 
     emit_task_event(&state, "patch", Some(&updated.id));
     Ok(Json(updated))
@@ -293,44 +300,46 @@ pub async fn bulk_update_tasks(
         .browser_id
         .map(|opt| normalize_optional_browser_id(opt.as_deref()));
 
-    let count = {
-        let db = state.db.lock().await;
-        if let Some(Some(ref bid)) = next_browser {
-            let browser = db
-                .browsers()
-                .get_browser(bid)
-                .map_err(|e| ApiError::DatabaseError(e.to_string()))?
-                .ok_or_else(|| {
-                    ApiError::NotFound(format!("Browser profile '{}' not found", bid))
-                })?;
-            for task_id in &req.ids {
-                if let Some(task) = db
-                    .tasks()
-                    .get_task(task_id)
+    let count = state
+        .db
+        .write(move |db| {
+            if let Some(Some(ref bid)) = next_browser {
+                let browser = db
+                    .browsers()
+                    .get_browser(bid)
                     .map_err(|e| ApiError::DatabaseError(e.to_string()))?
-                    && task.workspace_id != browser.workspace_id
-                {
-                    return Err(ApiError::Conflict(format!(
-                        "Task '{}' belongs to workspace '{}', cannot link to browser '{}' in workspace '{}'",
-                        task_id, task.workspace_id, bid, browser.workspace_id
-                    )));
+                    .ok_or_else(|| {
+                        ApiError::NotFound(format!("Browser profile '{}' not found", bid))
+                    })?;
+                for task_id in &req.ids {
+                    if let Some(task) = db
+                        .tasks()
+                        .get_task(task_id)
+                        .map_err(|e| ApiError::DatabaseError(e.to_string()))?
+                        && task.workspace_id != browser.workspace_id
+                    {
+                        return Err(ApiError::Conflict(format!(
+                            "Task '{}' belongs to workspace '{}', cannot link to browser '{}' in workspace '{}'",
+                            task_id, task.workspace_id, bid, browser.workspace_id
+                        )));
+                    }
                 }
             }
-        }
-        let browser_ref: Option<Option<&str>> = next_browser.as_ref().map(|o| o.as_deref());
-        db.tasks()
-            .bulk_update(
-                &req.ids,
-                &BulkUpdateTasksRecord {
-                    browser_id: browser_ref,
-                    status: req.status.as_deref(),
-                    label: req.label.as_deref(),
-                    priority: req.priority.as_deref(),
-                    assignee: req.assignee.as_deref(),
-                },
-            )
-            .map_err(|e| ApiError::DatabaseError(e.to_string()))?
-    };
+            let browser_ref: Option<Option<&str>> = next_browser.as_ref().map(|o| o.as_deref());
+            db.tasks()
+                .bulk_update(
+                    &req.ids,
+                    &BulkUpdateTasksRecord {
+                        browser_id: browser_ref,
+                        status: req.status.as_deref(),
+                        label: req.label.as_deref(),
+                        priority: req.priority.as_deref(),
+                        assignee: req.assignee.as_deref(),
+                    },
+                )
+                .map_err(|e| ApiError::DatabaseError(e.to_string()))
+        })
+        .await?;
 
     emit_task_event(&state, "bulk_update", None);
     Ok(Json(TaskMutationCountResponse { count }))
@@ -351,12 +360,14 @@ pub async fn batch_delete_tasks(
     State(state): State<AppState>,
     Json(req): Json<BatchDeleteTasksRequest>,
 ) -> Result<Json<TaskMutationCountResponse>, ApiError> {
-    let count = {
-        let db = state.db.lock().await;
-        db.tasks()
-            .delete_tasks(&req.ids)
-            .map_err(|e| ApiError::DatabaseError(e.to_string()))?
-    };
+    let count = state
+        .db
+        .write(move |db| {
+            db.tasks()
+                .delete_tasks(&req.ids)
+                .map_err(|e| ApiError::DatabaseError(e.to_string()))
+        })
+        .await?;
 
     emit_task_event(&state, "delete", None);
     Ok(Json(TaskMutationCountResponse { count }))
@@ -377,12 +388,15 @@ pub async fn delete_task(
     State(state): State<AppState>,
     Path(id): Path<String>,
 ) -> Result<Json<TaskMutationCountResponse>, ApiError> {
-    let count = {
-        let db = state.db.lock().await;
-        db.tasks()
-            .delete_tasks(std::slice::from_ref(&id))
-            .map_err(|e| ApiError::DatabaseError(e.to_string()))?
-    };
+    let id_clone = id.clone();
+    let count = state
+        .db
+        .write(move |db| {
+            db.tasks()
+                .delete_tasks(std::slice::from_ref(&id_clone))
+                .map_err(|e| ApiError::DatabaseError(e.to_string()))
+        })
+        .await?;
 
     emit_task_event(&state, "delete", Some(&id));
     Ok(Json(TaskMutationCountResponse { count }))

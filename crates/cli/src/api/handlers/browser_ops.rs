@@ -156,7 +156,7 @@ pub async fn list_trashed_browsers(
     State(state): State<AppState>,
     Query(query): Query<ListTrashQuery>,
 ) -> Result<Json<Vec<BrowserResponse>>, ApiError> {
-    let ws = if query.scope.as_deref() == Some("all") {
+    let ws_owned = if query.scope.as_deref() == Some("all") {
         None
     } else {
         query
@@ -164,16 +164,19 @@ pub async fn list_trashed_browsers(
             .as_deref()
             .map(str::trim)
             .filter(|s| !s.is_empty())
+            .map(str::to_string)
     };
-    let (items, settings) = {
-        let db = state.db.lock().await;
-        let rows = db
-            .browsers()
-            .list_trashed_browsers(ws)
-            .map_err(|e| ApiError::DatabaseError(e.to_string()))?;
-        let settings = db.settings().get_settings().unwrap_or_default();
-        (rows, settings)
-    };
+    let (items, settings) = state
+        .db
+        .read(move |db| {
+            let rows = db
+                .browsers()
+                .list_trashed_browsers(ws_owned.as_deref())
+                .map_err(|e| ApiError::DatabaseError(e.to_string()))?;
+            let settings = db.settings().get_settings().unwrap_or_default();
+            Ok((rows, settings))
+        })
+        .await?;
     Ok(Json(
         items
             .into_iter()
@@ -201,26 +204,29 @@ pub async fn restore_browser(
     if !is_valid_id(&id) {
         return Err(ApiError::BadRequest("Invalid browser ID".to_string()));
     }
-    let (restored, settings) = {
-        let db = state.db.lock().await;
-        let affected = db
-            .browsers()
-            .restore_browser(&id)
-            .map_err(|e| ApiError::DatabaseError(e.to_string()))?;
-        if affected == 0 {
-            return Err(ApiError::NotFound(format!(
-                "Browser '{}' not found in Trash",
-                id
-            )));
-        }
-        let rec = db
-            .browsers()
-            .get_browser(&id)
-            .map_err(|e| ApiError::DatabaseError(e.to_string()))?
-            .ok_or_else(|| ApiError::NotFound(format!("Browser '{}' missing", id)))?;
-        let settings = db.settings().get_settings().unwrap_or_default();
-        (rec, settings)
-    };
+    let id_clone = id.clone();
+    let (restored, settings) = state
+        .db
+        .write(move |db| {
+            let affected = db
+                .browsers()
+                .restore_browser(&id_clone)
+                .map_err(|e| ApiError::DatabaseError(e.to_string()))?;
+            if affected == 0 {
+                return Err(ApiError::NotFound(format!(
+                    "Browser '{}' not found in Trash",
+                    id_clone
+                )));
+            }
+            let rec = db
+                .browsers()
+                .get_browser(&id_clone)
+                .map_err(|e| ApiError::DatabaseError(e.to_string()))?
+                .ok_or_else(|| ApiError::NotFound(format!("Browser '{}' missing", id_clone)))?;
+            let settings = db.settings().get_settings().unwrap_or_default();
+            Ok((rec, settings))
+        })
+        .await?;
     emit_browser_event(&state, "restore", &id, &restored.workspace_id, None);
     Ok(Json(build_browser_response(
         restored, &settings, false, None, None,
@@ -265,17 +271,24 @@ pub async fn export_browser_cookies(
     }
     let fmt = browser::CookieFormat::parse_str(query.format.as_deref().unwrap_or("json"))
         .map_err(|e| ApiError::BadRequest(e.to_string()))?;
-    {
-        let db = state.db.lock().await;
-        if db
-            .browsers()
-            .get_browser(&id)
-            .map_err(|e| ApiError::DatabaseError(e.to_string()))?
-            .is_none()
-        {
-            return Err(ApiError::NotFound(format!("Browser '{}' not found", id)));
-        }
-    }
+    let id_clone = id.clone();
+    state
+        .db
+        .read(move |db| {
+            if db
+                .browsers()
+                .get_browser(&id_clone)
+                .map_err(|e| ApiError::DatabaseError(e.to_string()))?
+                .is_none()
+            {
+                return Err(ApiError::NotFound(format!(
+                    "Browser '{}' not found",
+                    id_clone
+                )));
+            }
+            Ok(())
+        })
+        .await?;
 
     let cookies = with_cdp_cookie_ws(&state, &id, |ws_url| async move {
         browser::export_cookies_via_cdp(&ws_url)
@@ -345,17 +358,24 @@ pub async fn import_browser_cookies(
         ));
     };
 
-    {
-        let db = state.db.lock().await;
-        if db
-            .browsers()
-            .get_browser(&id)
-            .map_err(|e| ApiError::DatabaseError(e.to_string()))?
-            .is_none()
-        {
-            return Err(ApiError::NotFound(format!("Browser '{}' not found", id)));
-        }
-    }
+    let id_clone = id.clone();
+    state
+        .db
+        .read(move |db| {
+            if db
+                .browsers()
+                .get_browser(&id_clone)
+                .map_err(|e| ApiError::DatabaseError(e.to_string()))?
+                .is_none()
+            {
+                return Err(ApiError::NotFound(format!(
+                    "Browser '{}' not found",
+                    id_clone
+                )));
+            }
+            Ok(())
+        })
+        .await?;
 
     let imported = with_cdp_cookie_ws(&state, &id, move |ws_url| async move {
         browser::import_cookies_via_cdp(&ws_url, &parsed)
@@ -470,13 +490,16 @@ pub async fn sync_browser(
         )
     })?;
 
-    let profile = {
-        let db = state.db.lock().await;
-        db.browsers()
-            .get_browser(&id)
-            .map_err(|e| ApiError::DatabaseError(e.to_string()))?
-            .ok_or_else(|| ApiError::NotFound(format!("Browser '{}' not found", id)))?
-    };
+    let id_clone = id.clone();
+    let profile = state
+        .db
+        .read(move |db| {
+            db.browsers()
+                .get_browser(&id_clone)
+                .map_err(|e| ApiError::DatabaseError(e.to_string()))?
+                .ok_or_else(|| ApiError::NotFound(format!("Browser '{}' not found", id_clone)))
+        })
+        .await?;
 
     let direction = req
         .direction
@@ -498,11 +521,17 @@ pub async fn sync_browser(
         download_snapshot_archive(&creds, &storage_rel, &archive_path).await?;
         let report = browser::ProfilePacker::unpack(&archive_path, &sandbox_dir, None)
             .map_err(|e| ApiError::Internal(format!("Snapshot unpack failed: {}", e)))?;
-        let db = state.db.lock().await;
-        let _ = db
-            .browsers()
-            .update_sync_state(&id, Some(&report.sha256_hash));
-        drop(db);
+        let id_clone = id.clone();
+        let hash_clone = report.sha256_hash.clone();
+        let _ = state
+            .db
+            .write(move |db| {
+                let _ = db
+                    .browsers()
+                    .update_sync_state(&id_clone, Some(&hash_clone));
+                Ok(())
+            })
+            .await;
         emit_browser_event(&state, "sync", &id, &profile.workspace_id, None);
         return Ok(Json(SyncBrowserResponse {
             success: true,
@@ -529,11 +558,17 @@ pub async fn sync_browser(
         )
         .await;
     }
-    let db = state.db.lock().await;
-    let _ = db
-        .browsers()
-        .update_sync_state(&id, Some(&report.sha256_hash));
-    drop(db);
+    let id_clone = id.clone();
+    let hash_clone = report.sha256_hash.clone();
+    let _ = state
+        .db
+        .write(move |db| {
+            let _ = db
+                .browsers()
+                .update_sync_state(&id_clone, Some(&hash_clone));
+            Ok(())
+        })
+        .await;
     emit_browser_event(&state, "sync", &id, &profile.workspace_id, None);
 
     Ok(Json(SyncBrowserResponse {

@@ -1,7 +1,6 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use tokio::sync::Mutex;
 use tracing::{Level, info};
 use tracing_subscriber::FmtSubscriber;
 
@@ -421,21 +420,34 @@ pub async fn run_server(
     let pid_file_path = get_pid_file_path(&config.data_dir);
     let _ = std::fs::write(&pid_file_path, pid.to_string());
 
-    let persistent_db = crate::infrastructure::db::open_persistent_db(&config.data_dir)?;
+    let daemon_token = crate::core::daemon_auth::generate_daemon_token();
+    let token_file_path =
+        crate::core::daemon_auth::write_daemon_token_file(&config.data_dir, &daemon_token)?;
+    info!(
+        "Loopback auth token written to {}",
+        token_file_path.display()
+    );
+
+    let db = crate::infrastructure::db::OperonDbPool::open_persistent(&config.data_dir)?;
     let browsers_rel =
         crate::core::browser::archive::get_browsers_base_path(&config.data_dir).await;
-    let recovered = crate::infrastructure::db::reconcile_orphan_browser_dirs(
-        &persistent_db,
-        &config.data_dir,
-        &browsers_rel,
-    );
+    let data_dir_clone = config.data_dir.clone();
+    let recovered = db
+        .write(move |conn| {
+            Ok(crate::infrastructure::db::reconcile_orphan_browser_dirs(
+                conn,
+                &data_dir_clone,
+                &browsers_rel,
+            ))
+        })
+        .await
+        .unwrap_or(0);
     if recovered > 0 {
         info!(
             "Recovered {} orphaned browser profile(s) from disk",
             recovered
         );
     }
-    let db = Arc::new(Mutex::new(persistent_db));
 
     let (tx, _) = tokio::sync::broadcast::channel(10000);
     let (worker_tx, _) = tokio::sync::broadcast::channel(10000);
@@ -446,6 +458,7 @@ pub async fn run_server(
         tx,
         worker_tx,
         active_jobs: Arc::new(tokio::sync::RwLock::new(HashMap::new())),
+        daemon_token: Some(daemon_token),
     };
 
     let app = crate::api::routes::create_router(state.clone());
@@ -540,6 +553,7 @@ pub async fn run_server(
     }));
 
     let pid_file_clone = pid_file_path.clone();
+    let token_file_clone = token_file_path.clone();
     let shutdown_signal = async move {
         #[cfg(windows)]
         {
@@ -557,6 +571,7 @@ pub async fn run_server(
         info!("Shutdown signal received. Cleaning up child processes...");
         crate::core::browser::manager::BrowserManager::destroy_all().await;
         let _ = std::fs::remove_file(&pid_file_clone);
+        let _ = std::fs::remove_file(&token_file_clone);
         info!("All browser processes cleaned up.");
     };
 
@@ -565,11 +580,13 @@ pub async fn run_server(
         .await
     {
         let _ = std::fs::remove_file(&pid_file_path);
+        let _ = std::fs::remove_file(&token_file_path);
         crate::ui::Notify::error(format!("Server execution error: {:?}", e));
         return Err(e.into());
     }
 
     let _ = std::fs::remove_file(&pid_file_path);
+    let _ = std::fs::remove_file(&token_file_path);
     crate::ui::Notify::shutdown_clean(crate::constants::MSG_SHUTDOWN_CLEAN);
     Ok(())
 }

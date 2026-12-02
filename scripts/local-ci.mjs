@@ -48,9 +48,17 @@ const SUITES = {
     cwd: ROOT,
     steps: [['check:glossary', 'node scripts/check-glossary.mjs']],
   },
+  vscode: {
+    cwd: path.join(ROOT, 'extensions', 'vscode'),
+    steps: [
+      ['vscode:typecheck', 'pnpm typecheck'],
+      ['vscode:build', 'pnpm build'],
+      ['vscode:test', 'pnpm test'],
+    ],
+  },
 };
 
-const HELP = `Usage: node scripts/local-ci.mjs <core|console|docker|glossary|all|logs|scan> [--workflow <id> [--job <id>]] [--install] [--no-cache] [-h|--help]`;
+const HELP = `Usage: node scripts/local-ci.mjs <core|console|docker|glossary|vscode|all|logs|scan> [--workflow <id> [--job <id>]] [--install] [--no-cache] [-h|--help]`;
 
 function readHistory() {
   try {
@@ -178,6 +186,9 @@ function suiteFingerprint(name, steps) {
         '.github',
         '.vscode',
       ]);
+    } else if (name === 'vscode') {
+      hashGitRepo(hash, ROOT, ['extensions/vscode']);
+      hashGitRepo(hash, path.join(ROOT, 'console'), ['packages/sdk']);
     }
     return hash.digest('hex');
   } catch {
@@ -334,7 +345,7 @@ async function main() {
       console.error(HELP);
       process.exit(2);
     }
-    const queue = target === 'all' ? ['glossary', 'core', 'console', 'docker'] : [target];
+    const queue = target === 'all' ? ['glossary', 'core', 'console', 'vscode', 'docker'] : [target];
     const matchedWf = target === 'all'
       ? null
       : SCANNED_WORKFLOWS.find((w) => w.id === target || w.jobs.some((j) => j.localSuite === target));

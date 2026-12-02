@@ -1,5 +1,6 @@
 pub mod browser;
 pub mod crypto;
+pub mod daemon_auth;
 pub mod error;
 pub mod models;
 pub mod network;

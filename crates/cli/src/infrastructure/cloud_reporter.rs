@@ -117,13 +117,17 @@ impl CloudReporter {
         )
         .await?;
 
-        // 1. Gather all local browser profiles from SQLite
-        let local_browsers = {
-            let db = state.db.lock().await;
-            db.browsers()
-                .get_browsers(None, None, None)
-                .unwrap_or_default()
-        };
+        // 1. Gather all local browser profiles from SQLite (non-blocking WAL read pool)
+        let local_browsers = state
+            .db
+            .read(|db| {
+                Ok(db
+                    .browsers()
+                    .get_browsers(None, None, None)
+                    .unwrap_or_default())
+            })
+            .await
+            .unwrap_or_default();
 
         let active_sessions = {
             crate::core::browser::manager::browser_sessions()

@@ -1,7 +1,8 @@
-import type { BrowserResponse, ProcessSummary, TaskRecord } from '../../../console/packages/sdk/src/index';
+import type { BrowserResponse, ProcessSummary, TaskRecord } from '@operon/sdk';
 import type { ProviderItem } from './providers';
 
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { join } from 'node:path';
 
 import * as vscode from 'vscode';
@@ -10,7 +11,7 @@ import {
   createOperonClient,
   DEFAULT_DAEMON_URL,
   subscribeOperonEvents,
-} from '../../../console/packages/sdk/src/index';
+} from '@operon/sdk';
 import { buildMcpConfigPatch } from './mcp';
 import {
   ProcessesTreeProvider,
@@ -28,9 +29,35 @@ function readConfig() {
   };
 }
 
+function readLocalDaemonToken(): string | undefined {
+  const explicit = process.env.OPERON_DAEMON_TOKEN?.trim();
+  if (explicit) return explicit;
+
+  const candidates: string[] = [];
+  const dataDir = process.env.DATA_DIR?.trim();
+  if (dataDir) {
+    candidates.push(join(dataDir, 'daemon', 'daemon.token'));
+  }
+  candidates.push(join(homedir(), '.operon', 'daemon', 'daemon.token'));
+
+  for (const file of candidates) {
+    try {
+      if (!existsSync(file)) continue;
+      const raw = readFileSync(file, 'utf8').trim();
+      if (raw) return raw;
+    } catch {
+      // ignore unreadable token path
+    }
+  }
+  return undefined;
+}
+
 export function activate(context: vscode.ExtensionContext): void {
   const { consoleUrl, daemonUrl } = readConfig();
-  const client = createOperonClient({ baseUrl: daemonUrl });
+  const client = createOperonClient({
+    baseUrl: daemonUrl,
+    token: readLocalDaemonToken,
+  });
 
   const profilesProvider = new ProfilesTreeProvider(client);
   const tasksProvider = new TasksTreeProvider(client);
@@ -82,6 +109,7 @@ export function activate(context: vscode.ExtensionContext): void {
   const sseAbort = new AbortController();
   const stopSse = subscribeOperonEvents({
     baseUrl: daemonUrl,
+    token: readLocalDaemonToken,
     onEvent: (event) => {
       const type = String(event.type || '');
       if (type.startsWith('browser_') || type.startsWith('driver_')) {

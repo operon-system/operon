@@ -1,0 +1,374 @@
+use crate::AppState;
+use crate::core::browser::archive::get_browsers_base_path;
+use crate::core::browser::manager::browser_registry;
+use crate::core::models::settings::AppSettings;
+use crate::infrastructure::db::{Browser, DEFAULT_WORKSPACE_ID, FingerprintConfig};
+use browser::connected_browsers;
+use serde::{Deserialize, Deserializer, Serialize};
+use serde_json::json;
+use utoipa::ToSchema;
+
+pub(crate) fn deserialize_some<'de, T, D>(deserializer: D) -> Result<Option<T>, D::Error>
+where
+    T: Deserialize<'de>,
+    D: Deserializer<'de>,
+{
+    Deserialize::deserialize(deserializer).map(Some)
+}
+
+pub(crate) async fn is_browser_running(id: &str) -> bool {
+    if connected_browsers().read().await.contains(id) {
+        return true;
+    }
+    let pid_opt = { browser_registry().read().await.get(id).copied() };
+    let Some(pid) = pid_opt else {
+        return false;
+    };
+    let mut sys = sysinfo::System::new();
+    sys.refresh_processes(sysinfo::ProcessesToUpdate::All, false);
+    sys.process(sysinfo::Pid::from_u32(pid)).is_some()
+}
+
+pub(crate) fn dir_size_bytes(path: &std::path::Path) -> u64 {
+    if !path.exists() {
+        return 0;
+    }
+    let Ok(entries) = std::fs::read_dir(path) else {
+        return 0;
+    };
+    let mut total = 0u64;
+    for entry in entries.flatten() {
+        let Ok(meta) = entry.metadata() else {
+            continue;
+        };
+        if meta.is_file() {
+            total = total.saturating_add(meta.len());
+        } else if meta.is_dir() && !meta.file_type().is_symlink() {
+            total = total.saturating_add(dir_size_bytes(&entry.path()));
+        }
+    }
+    total
+}
+
+pub(crate) async fn cleanup_profile_disk(id: &str, data_dir: &str) {
+    let base_rel = get_browsers_base_path(data_dir).await;
+    let legacy_dir = std::path::PathBuf::from(data_dir).join(&base_rel).join(id);
+    let legacy_zip = std::path::PathBuf::from(data_dir)
+        .join(&base_rel)
+        .join(format!("{}.zip", id));
+    let ssot_root = browser::BrowserProfile::default_profiles_dir();
+    let ssot_dir = ssot_root.join(id);
+    let ssot_snap = ssot_root.join(format!("{}.tar.zst", id));
+
+    for dir in [legacy_dir, ssot_dir] {
+        if dir.exists() {
+            let _ = tokio::fs::remove_dir_all(&dir).await;
+        }
+    }
+    for file in [legacy_zip, ssot_snap] {
+        if file.exists() {
+            let _ = tokio::fs::remove_file(&file).await;
+        }
+    }
+}
+
+pub(crate) fn build_browser_response(
+    p: Browser,
+    settings: &AppSettings,
+    is_online: bool,
+    session: Option<&browser::BrowserSession>,
+    disk_size_bytes: Option<u64>,
+) -> BrowserResponse {
+    let default_for_workspace = settings.browser.get_default_profile_for(&p.workspace_id);
+    let is_default = default_for_workspace == Some(p.id.as_str())
+        || (default_for_workspace.is_none()
+            && p.workspace_id == DEFAULT_WORKSPACE_ID
+            && p.id == "default");
+    let extensions = p.extensions.unwrap_or_default();
+    let source = if p.workspace_id.starts_with("local-") {
+        "local"
+    } else {
+        "cloud"
+    }
+    .to_string();
+
+    BrowserResponse {
+        id: p.id,
+        workspace_id: p.workspace_id,
+        source,
+        name: p.name,
+        group_name: p.group_name,
+        tags: p.tags,
+        user_agent: p.user_agent,
+        timezone: p.timezone,
+        proxy: p.proxy,
+        proxy_id: p.proxy_id,
+        extensions,
+        fingerprint_config: p.fingerprint_config,
+        startup_flags: p.startup_flags,
+        startup_urls: p.startup_urls,
+        deleted_at: p.deleted_at,
+        storage_hash: p.storage_hash,
+        cloud_synced_at: p.cloud_synced_at,
+        is_default,
+        created_at: p.created_at,
+        updated_at: p.updated_at,
+        is_online,
+        pid: session.map(|s| s.pid),
+        debugging_port: session.map(|s| s.debugging_port),
+        ws_url: session.map(|s| s.ws_url.clone()),
+        proxy_forward_port: session.and_then(|s| s.proxy_forward_port),
+        disk_size_bytes,
+    }
+}
+
+pub(crate) fn emit_browser_event(
+    state: &AppState,
+    action: &str,
+    id: &str,
+    workspace_id: &str,
+    extra: Option<serde_json::Value>,
+) {
+    let mut payload = json!({
+        "type": "browser_changed",
+        "action": action,
+        "id": id,
+        "workspaceId": workspace_id,
+    });
+    if let (Some(obj), Some(serde_json::Value::Object(ext))) = (payload.as_object_mut(), extra) {
+        for (k, v) in ext {
+            obj.insert(k, v);
+        }
+    }
+    let _ = state.tx.send(payload.to_string());
+}
+
+#[derive(Debug, Serialize, Deserialize, ToSchema, Clone)]
+#[serde(rename_all = "camelCase")]
+#[schema(example = json!({
+    "id": "profile_1",
+    "workspaceId": "local-default",
+    "name": "Personal Profile",
+    "groupName": "default",
+    "tags": ["vip"],
+    "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
+    "timezone": "Asia/Ho_Chi_Minh",
+    "proxy": "socks5://127.0.0.1:1080",
+    "extensions": ["ublock"],
+    "isDefault": true,
+    "createdAt": "2026-08-25T00:00:00Z",
+    "updatedAt": "2026-08-25T00:00:00Z",
+    "isOnline": false
+}))]
+/// Browser profile descriptor
+pub struct BrowserResponse {
+    /// Unique browser profile identifier
+    pub id: String,
+    /// Owning workspace identifier ('local-default', 'local-*', or Cloud workspace UUID)
+    pub workspace_id: String,
+    /// Profile origin classification ('local' | 'cloud')
+    pub source: String,
+    /// User-friendly profile label
+    pub name: String,
+    /// Logical group/folder name
+    pub group_name: Option<String>,
+    /// Profile tags
+    pub tags: Vec<String>,
+    /// Custom User-Agent header string
+    pub user_agent: Option<String>,
+    /// Emulated timezone ID
+    pub timezone: Option<String>,
+    /// Proxy server string
+    pub proxy: Option<String>,
+    /// Optional linked Proxy Pool ID
+    pub proxy_id: Option<String>,
+    /// Active extension identifiers configured for this profile
+    pub extensions: Vec<String>,
+    /// Deterministic antidetect fingerprint configuration
+    pub fingerprint_config: FingerprintConfig,
+    /// Extra startup Chromium CLI flags
+    pub startup_flags: Vec<String>,
+    /// Initial URLs opened on profile launch
+    pub startup_urls: Vec<String>,
+    /// Soft-delete timestamp (NULL if active)
+    pub deleted_at: Option<String>,
+    /// SHA-256 digest of last packed Cloud snapshot
+    pub storage_hash: Option<String>,
+    /// Timestamp of last Cloud snapshot sync
+    pub cloud_synced_at: Option<String>,
+    /// Whether this profile is currently configured as the workspace default
+    pub is_default: bool,
+    /// Creation timestamp (ISO 8601)
+    pub created_at: String,
+    /// Last update timestamp (ISO 8601)
+    pub updated_at: String,
+    /// Whether an active browser process is currently connected
+    pub is_online: bool,
+    /// Live OS PID while running
+    pub pid: Option<u32>,
+    /// Live CDP port while running
+    pub debugging_port: Option<u16>,
+    /// Live CDP WebSocket URL while running
+    pub ws_url: Option<String>,
+    /// Ephemeral local port of authenticated proxy forwarder if active
+    pub proxy_forward_port: Option<u16>,
+    /// Profile disk footprint in bytes (populated on detail inspect)
+    pub disk_size_bytes: Option<u64>,
+}
+
+#[derive(Deserialize, ToSchema, Default)]
+#[serde(rename_all = "camelCase")]
+#[schema(example = json!({
+    "id": "profile_1",
+    "workspaceId": "local-default",
+    "name": "Personal Profile",
+    "groupName": "marketing",
+    "tags": ["sea"],
+    "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
+    "timezone": "Asia/Ho_Chi_Minh",
+    "proxy": "socks5://127.0.0.1:1080",
+    "extensions": ["ublock"]
+}))]
+/// Request payload for creating a new browser profile
+pub struct CreateBrowserRequest {
+    /// Optional custom ID (auto-generated if omitted)
+    pub id: Option<String>,
+    /// Owning workspace ID (defaults to 'local-default')
+    #[serde(default)]
+    pub workspace_id: Option<String>,
+    /// User-friendly profile name
+    pub name: String,
+    /// Optional group name
+    #[serde(default)]
+    pub group_name: Option<String>,
+    /// Optional tags
+    #[serde(default)]
+    pub tags: Option<Vec<String>>,
+    /// Custom User-Agent header
+    pub user_agent: Option<String>,
+    /// Emulated timezone ID
+    pub timezone: Option<String>,
+    /// Optional proxy server URL
+    pub proxy: Option<String>,
+    /// Optional Proxy Pool ID
+    #[serde(default)]
+    pub proxy_id: Option<String>,
+    /// Optional coherent hardware/OS preset ID (e.g. win11_chrome_148, macos_arm_chrome_148)
+    #[serde(default)]
+    pub preset: Option<String>,
+    /// Optional extension identifiers
+    pub extensions: Option<Vec<String>>,
+    /// Optional antidetect fingerprint overrides
+    #[serde(default)]
+    pub fingerprint_config: Option<FingerprintConfig>,
+    /// Optional extra Chromium startup flags
+    #[serde(default)]
+    pub startup_flags: Option<Vec<String>>,
+    /// Optional startup URLs opened at launch
+    #[serde(default)]
+    pub startup_urls: Option<Vec<String>>,
+}
+
+#[derive(Deserialize, ToSchema, Default)]
+#[serde(rename_all = "camelCase")]
+#[schema(example = json!({
+    "name": "Updated Profile Name",
+    "userAgent": null,
+    "timezone": "UTC",
+    "proxy": "http://10.0.0.1:8080",
+    "extensions": ["ublock", "cookie-injector"]
+}))]
+/// Request payload for replacing an existing browser profile (PUT)
+pub struct UpdateBrowserRequest {
+    /// Profile display name (required non-empty on PUT)
+    pub name: Option<String>,
+    /// Group name
+    #[serde(default)]
+    pub group_name: Option<String>,
+    /// Profile tags
+    #[serde(default)]
+    pub tags: Option<Vec<String>>,
+    /// New custom User-Agent
+    pub user_agent: Option<String>,
+    /// New emulated timezone ID
+    pub timezone: Option<String>,
+    /// New proxy server URL
+    pub proxy: Option<String>,
+    /// Optional Proxy Pool ID
+    #[serde(default)]
+    pub proxy_id: Option<String>,
+    /// Optional coherent preset ID
+    #[serde(default)]
+    pub preset: Option<String>,
+    /// Optional updated list of extension identifiers
+    pub extensions: Option<Vec<String>>,
+    /// Optional antidetect fingerprint config
+    #[serde(default)]
+    pub fingerprint_config: Option<FingerprintConfig>,
+    /// Optional extra Chromium startup flags
+    #[serde(default)]
+    pub startup_flags: Option<Vec<String>>,
+    /// Optional startup URLs
+    #[serde(default)]
+    pub startup_urls: Option<Vec<String>>,
+}
+
+#[derive(Deserialize, ToSchema, Default)]
+#[serde(rename_all = "camelCase")]
+/// Partial update payload (PATCH) preserving omitted fields and clearing explicit null fields
+pub struct PatchBrowserRequest {
+    pub name: Option<String>,
+    #[serde(default, deserialize_with = "deserialize_some")]
+    pub group_name: Option<Option<String>>,
+    pub tags: Option<Vec<String>>,
+    #[serde(default, deserialize_with = "deserialize_some")]
+    pub user_agent: Option<Option<String>>,
+    #[serde(default, deserialize_with = "deserialize_some")]
+    pub timezone: Option<Option<String>>,
+    #[serde(default, deserialize_with = "deserialize_some")]
+    pub proxy: Option<Option<String>>,
+    #[serde(default, deserialize_with = "deserialize_some")]
+    pub proxy_id: Option<Option<String>>,
+    pub preset: Option<String>,
+    pub extensions: Option<Vec<String>>,
+    pub fingerprint_config: Option<FingerprintConfig>,
+    pub startup_flags: Option<Vec<String>>,
+    pub startup_urls: Option<Vec<String>>,
+}
+
+#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+/// Response payload when a browser process is terminated
+pub struct StopBrowserResponse {
+    pub status: String,
+    pub message: String,
+}
+
+#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+/// Response returned upon creating a new browser profile
+pub struct CreateBrowserResponse {
+    pub success: bool,
+    pub id: String,
+    pub message: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub browser: Option<BrowserResponse>,
+}
+
+#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+/// Confirmation returned upon updating a browser profile
+pub struct UpdateBrowserResponse {
+    pub success: bool,
+    pub message: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub browser: Option<BrowserResponse>,
+}
+
+#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+/// Confirmation returned upon deleting a browser profile
+pub struct DeleteBrowserResponse {
+    pub success: bool,
+    pub message: String,
+}

@@ -1,0 +1,1287 @@
+use super::types::{
+    BrowserResponse, CreateBrowserRequest, CreateBrowserResponse, DeleteBrowserResponse,
+    PatchBrowserRequest, UpdateBrowserRequest, UpdateBrowserResponse, build_browser_response,
+    cleanup_profile_disk, dir_size_bytes, emit_browser_event, is_browser_running,
+};
+use crate::AppState;
+use crate::core::browser::archive::get_browsers_base_path;
+use crate::core::browser::manager::browser_registry;
+use crate::core::browser::profile_config::{
+    apply_preset_config, generate_fingerprint_defaults, is_valid_id, normalize_extensions,
+    normalize_tags, resolve_workspace_id, sanitize_startup_flags, validate_name,
+    validate_proxy_uri,
+};
+use crate::core::error::ApiError;
+use crate::infrastructure::db::{CreateBrowserRecord, DEFAULT_WORKSPACE_ID, PatchBrowserRecord};
+use axum::extract::{Json, Path, Query, State};
+use browser::connected_browsers;
+use serde::{Deserialize, Serialize};
+use serde_json::json;
+use utoipa::{IntoParams, ToSchema};
+
+#[derive(Deserialize, IntoParams, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct GetBrowsersQuery {
+    /// Maximum number of browser profiles to return
+    #[param(example = 50)]
+    pub limit: Option<usize>,
+    /// Number of items to skip for pagination (default 0)
+    #[param(example = 0)]
+    pub offset: Option<usize>,
+    /// Optional search query to filter browsers by name, ID, group, or proxy
+    pub search: Option<String>,
+    /// Filter by owning workspace ID (pass scope=all to list across all workspaces)
+    pub workspace_id: Option<String>,
+    /// Optional scope ('workspace' | 'all')
+    pub scope: Option<String>,
+    /// Filter by runtime status ('online' | 'offline')
+    pub status: Option<String>,
+    /// Filter by proxy presence ('true' | 'false')
+    pub has_proxy: Option<bool>,
+    /// Filter by OS platform ('windows' | 'macos' | 'linux')
+    pub platform: Option<String>,
+    /// Filter by group_name
+    pub group: Option<String>,
+    /// Filter by origin source ('local' | 'cloud')
+    pub source: Option<String>,
+}
+
+#[utoipa::path(
+    tag = "Browsers",
+    get,
+    path = "/api/v1/browsers",
+    operation_id = "get_browsers",
+    summary = "List browser profiles",
+    description = "Retrieves persisted browser profiles filtered by optional workspace, search, status, proxy, group, or OS platform.",
+    params(GetBrowsersQuery),
+    responses(
+        (status = 200, description = "List of browser profiles", body = Vec<BrowserResponse>),
+        (status = 500, description = "Database read error", body = crate::core::error::ApiErrorResponse)
+    )
+)]
+pub async fn get_browsers(
+    State(state): State<AppState>,
+    Query(query): Query<GetBrowsersQuery>,
+) -> Result<Json<Vec<BrowserResponse>>, ApiError> {
+    let workspace_filter = if query.scope.as_deref() == Some("all") {
+        None
+    } else {
+        query
+            .workspace_id
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string)
+    };
+
+    let has_secondary_filter = query.status.is_some()
+        || query.has_proxy.is_some()
+        || query.platform.is_some()
+        || query.group.is_some()
+        || query.source.is_some();
+    let limit = if has_secondary_filter {
+        None
+    } else {
+        query.limit
+    };
+    let offset = if has_secondary_filter {
+        None
+    } else {
+        query.offset
+    };
+    let search = query.search.clone();
+
+    let (browsers, settings) = state
+        .db
+        .read(move |db| {
+            let rows = db
+                .browsers()
+                .list_browsers(
+                    workspace_filter.as_deref(),
+                    limit,
+                    offset,
+                    search.as_deref(),
+                )
+                .map_err(|e| ApiError::DatabaseError(e.to_string()))?;
+            let settings = db.settings().get_settings().unwrap_or_default();
+            Ok((rows, settings))
+        })
+        .await?;
+
+    let online_browsers = connected_browsers().read().await.clone();
+    let running_registry = browser_registry().read().await.clone();
+    let running_sessions = crate::core::browser::manager::browser_sessions()
+        .read()
+        .await
+        .clone();
+
+    let mut response: Vec<BrowserResponse> = browsers
+        .into_iter()
+        .filter_map(|p| {
+            let is_online = online_browsers.contains(&p.id) || running_registry.contains_key(&p.id);
+            if let Some(ref st) = query.status {
+                if st.eq_ignore_ascii_case("online") && !is_online {
+                    return None;
+                }
+                if st.eq_ignore_ascii_case("offline") && is_online {
+                    return None;
+                }
+            }
+            if let Some(has_px) = query.has_proxy {
+                let actual = p.proxy.as_deref().is_some_and(|s| !s.trim().is_empty());
+                if has_px != actual {
+                    return None;
+                }
+            }
+            if let Some(ref plat) = query.platform {
+                let actual = p
+                    .fingerprint_config
+                    .os_platform
+                    .as_deref()
+                    .unwrap_or("windows");
+                if !actual.eq_ignore_ascii_case(plat.trim()) {
+                    return None;
+                }
+            }
+            if let Some(ref grp) = query.group {
+                let actual = p.group_name.as_deref().unwrap_or("default");
+                if !actual.eq_ignore_ascii_case(grp.trim()) {
+                    return None;
+                }
+            }
+            if let Some(ref src) = query.source {
+                let actual = if p.workspace_id.starts_with("local-") {
+                    "local"
+                } else {
+                    "cloud"
+                };
+                if !actual.eq_ignore_ascii_case(src.trim()) {
+                    return None;
+                }
+            }
+            let sess = running_sessions.get(&p.id);
+            Some(build_browser_response(p, &settings, is_online, sess, None))
+        })
+        .collect();
+
+    if has_secondary_filter {
+        let start = query.offset.unwrap_or(0).min(response.len());
+        response = response.into_iter().skip(start).collect();
+        if let Some(lim) = query.limit {
+            response.truncate(lim);
+        }
+    }
+
+    Ok(Json(response))
+}
+
+#[utoipa::path(
+    tag = "Browsers",
+    post,
+    path = "/api/v1/browsers",
+    operation_id = "create_browser",
+    summary = "Create a new browser profile",
+    description = "Persists a new isolated workspace-scoped browser profile with deterministic antidetect fingerprint settings in SQLite.",
+    request_body = CreateBrowserRequest,
+    responses(
+        (status = 200, description = "Browser profile created successfully", body = CreateBrowserResponse),
+        (status = 400, description = "Invalid browser ID, empty name, or invalid proxy URI", body = crate::core::error::ApiErrorResponse),
+        (status = 409, description = "Browser ID already exists", body = crate::core::error::ApiErrorResponse),
+        (status = 500, description = "Failed to create browser profile in database", body = crate::core::error::ApiErrorResponse)
+    )
+)]
+pub async fn create_browser(
+    State(state): State<AppState>,
+    Json(req): Json<CreateBrowserRequest>,
+) -> Result<Json<CreateBrowserResponse>, ApiError> {
+    let final_id = match req.id.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        Some(custom) => custom.to_string(),
+        None => format!("prf_{}", &uuid::Uuid::new_v4().simple().to_string()[..12]),
+    };
+    if !is_valid_id(&final_id) {
+        return Err(ApiError::BadRequest("Invalid browser ID".to_string()));
+    }
+
+    let name = validate_name(&req.name)?;
+    let workspace_id = resolve_workspace_id(req.workspace_id.as_deref())?;
+    let proxy = validate_proxy_uri(req.proxy.as_deref())?;
+    let user_agent = req
+        .user_agent
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string);
+    let timezone = req
+        .timezone
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string);
+    let group_name = req
+        .group_name
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("default")
+        .to_string();
+    let tags = normalize_tags(req.tags.as_deref().unwrap_or(&[]));
+    let extensions = normalize_extensions(req.extensions.as_deref().unwrap_or(&[]));
+    let startup_flags = sanitize_startup_flags(req.startup_flags.as_deref().unwrap_or(&[]))?;
+    let startup_urls: Vec<String> = req
+        .startup_urls
+        .unwrap_or_default()
+        .into_iter()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .collect();
+    let proxy_id = req
+        .proxy_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string);
+    if let Some(ref pid) = proxy_id
+        && !is_valid_id(pid)
+    {
+        return Err(ApiError::BadRequest("Invalid proxyId".to_string()));
+    }
+    let (user_agent, fp_override) =
+        apply_preset_config(req.preset.as_deref(), user_agent, req.fingerprint_config)?;
+    let fp =
+        generate_fingerprint_defaults(&name, fp_override, proxy.as_deref(), timezone.as_deref());
+
+    let id_clone = final_id.clone();
+    let ws_clone = workspace_id.clone();
+    let (created_browser, settings) = state
+        .db
+        .write(move |db| {
+            if db
+                .browsers()
+                .get_browser_including_trashed(&id_clone)
+                .map_err(|e| ApiError::DatabaseError(e.to_string()))?
+                .is_some()
+            {
+                return Err(ApiError::Conflict(format!(
+                    "Browser profile '{}' already exists",
+                    id_clone
+                )));
+            }
+
+            db.browsers()
+                .create_browser_record(&CreateBrowserRecord {
+                    id: &id_clone,
+                    workspace_id: &ws_clone,
+                    name: &name,
+                    group_name: Some(&group_name),
+                    tags: Some(&tags),
+                    user_agent: user_agent.as_deref(),
+                    timezone: timezone.as_deref(),
+                    proxy: proxy.as_deref(),
+                    proxy_id: proxy_id.as_deref(),
+                    extensions: Some(&extensions),
+                    fingerprint_config: Some(&fp),
+                    startup_flags: Some(&startup_flags),
+                    startup_urls: Some(&startup_urls),
+                })
+                .map_err(|e| ApiError::DatabaseError(e.to_string()))?;
+
+            let record = db
+                .browsers()
+                .get_browser(&id_clone)
+                .map_err(|e| ApiError::DatabaseError(e.to_string()))?;
+            let settings = db.settings().get_settings().unwrap_or_default();
+            Ok((record, settings))
+        })
+        .await?;
+
+    emit_browser_event(&state, "create", &final_id, &workspace_id, None);
+
+    Ok(Json(CreateBrowserResponse {
+        success: true,
+        id: final_id,
+        message: "Browser created".to_string(),
+        browser: created_browser.map(|b| build_browser_response(b, &settings, false, None, None)),
+    }))
+}
+
+#[utoipa::path(
+    tag = "Browsers",
+    put,
+    path = "/api/v1/browsers/{id}",
+    operation_id = "update_browser",
+    summary = "Update a browser profile",
+    description = "Updates configuration and metadata of an existing browser profile by ID.",
+    params(
+        ("id" = String, Path, description = "Unique browser profile identifier")
+    ),
+    request_body = UpdateBrowserRequest,
+    responses(
+        (status = 200, description = "Browser profile updated successfully", body = UpdateBrowserResponse),
+        (status = 400, description = "Invalid browser ID, blank name, or invalid proxy", body = crate::core::error::ApiErrorResponse),
+        (status = 404, description = "Browser profile not found", body = crate::core::error::ApiErrorResponse),
+        (status = 500, description = "Database update error", body = crate::core::error::ApiErrorResponse)
+    )
+)]
+pub async fn update_browser(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    Json(req): Json<UpdateBrowserRequest>,
+) -> Result<Json<UpdateBrowserResponse>, ApiError> {
+    if !is_valid_id(&id) {
+        return Err(ApiError::BadRequest("Invalid browser ID".to_string()));
+    }
+    let name = validate_name(req.name.as_deref().unwrap_or(""))?;
+    let proxy = validate_proxy_uri(req.proxy.as_deref())?;
+    let ua = req
+        .user_agent
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string);
+    let tz = req
+        .timezone
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string);
+    let grp = req
+        .group_name
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string);
+    let tags_opt = req.tags.as_deref().map(normalize_tags);
+    let exts_opt = req.extensions.as_deref().map(normalize_extensions);
+    let flags_opt = match req.startup_flags.as_deref() {
+        Some(f) => Some(sanitize_startup_flags(f)?),
+        None => None,
+    };
+    let urls_opt: Option<Vec<String>> = req.startup_urls.map(|v| {
+        v.into_iter()
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .collect()
+    });
+    let proxy_id = req
+        .proxy_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string);
+    let (ua, fp_opt) = apply_preset_config(req.preset.as_deref(), ua, req.fingerprint_config)?;
+
+    let id_clone = id.clone();
+    let (updated, settings) = state
+        .db
+        .write(move |db| {
+            if db
+                .browsers()
+                .get_browser(&id_clone)
+                .map_err(|e| ApiError::DatabaseError(e.to_string()))?
+                .is_none()
+            {
+                return Err(ApiError::NotFound(format!(
+                    "Browser '{}' not found",
+                    id_clone
+                )));
+            }
+
+            db.browsers()
+                .patch_browser(
+                    &id_clone,
+                    &PatchBrowserRecord {
+                        name: Some(&name),
+                        group_name: grp.as_deref().map(Some),
+                        tags: tags_opt.as_deref(),
+                        user_agent: Some(ua.as_deref()),
+                        timezone: Some(tz.as_deref()),
+                        proxy: Some(proxy.as_deref()),
+                        proxy_id: Some(proxy_id.as_deref()),
+                        extensions: exts_opt.as_deref(),
+                        fingerprint_config: fp_opt.as_ref(),
+                        startup_flags: flags_opt.as_deref(),
+                        startup_urls: urls_opt.as_deref(),
+                    },
+                )
+                .map_err(|e| ApiError::DatabaseError(e.to_string()))?;
+
+            let record = db
+                .browsers()
+                .get_browser(&id_clone)
+                .map_err(|e| ApiError::DatabaseError(e.to_string()))?;
+            let settings = db.settings().get_settings().unwrap_or_default();
+            Ok((record, settings))
+        })
+        .await?;
+
+    let workspace_id = updated
+        .as_ref()
+        .map(|b| b.workspace_id.as_str())
+        .unwrap_or(DEFAULT_WORKSPACE_ID)
+        .to_string();
+    emit_browser_event(&state, "update", &id, &workspace_id, None);
+    let is_online = is_browser_running(&id).await;
+
+    Ok(Json(UpdateBrowserResponse {
+        success: true,
+        message: "Browser updated".to_string(),
+        browser: updated.map(|b| build_browser_response(b, &settings, is_online, None, None)),
+    }))
+}
+
+#[utoipa::path(
+    tag = "Browsers",
+    patch,
+    path = "/api/v1/browsers/{id}",
+    operation_id = "patch_browser",
+    summary = "Partially update a browser profile",
+    description = "Updates only provided fields while preserving omitted configuration.",
+    params(
+        ("id" = String, Path, description = "Unique browser profile identifier")
+    ),
+    request_body = PatchBrowserRequest,
+    responses(
+        (status = 200, description = "Browser profile patched successfully", body = BrowserResponse),
+        (status = 400, description = "Invalid browser ID, name, proxy, or startup flags", body = crate::core::error::ApiErrorResponse),
+        (status = 404, description = "Browser profile not found", body = crate::core::error::ApiErrorResponse)
+    )
+)]
+pub async fn patch_browser(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    Json(req): Json<PatchBrowserRequest>,
+) -> Result<Json<BrowserResponse>, ApiError> {
+    if !is_valid_id(&id) {
+        return Err(ApiError::BadRequest("Invalid browser ID".to_string()));
+    }
+
+    let name_opt = match req.name {
+        Some(ref raw) => Some(validate_name(raw)?),
+        None => None,
+    };
+    let proxy_opt = match req.proxy {
+        None => None,
+        Some(None) => Some(None),
+        Some(Some(ref raw)) => Some(validate_proxy_uri(Some(raw))?),
+    };
+    let flags_opt = match req.startup_flags {
+        Some(ref raw) => Some(sanitize_startup_flags(raw)?),
+        None => None,
+    };
+    let tags_opt = req.tags.as_deref().map(normalize_tags);
+    let exts_opt = req.extensions.as_deref().map(normalize_extensions);
+
+    let ua_owned = req.user_agent.map(|inner| {
+        inner
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+    });
+    let tz_owned = req.timezone.map(|inner| {
+        inner
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+    });
+    let grp_owned = req.group_name.map(|inner| {
+        inner
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+    });
+    let proxy_id_owned = req.proxy_id.map(|inner| {
+        inner
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+    });
+    let urls_opt: Option<Vec<String>> = req.startup_urls.map(|v| {
+        v.into_iter()
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .collect()
+    });
+    let (preset_ua, preset_fp) = apply_preset_config(
+        req.preset.as_deref(),
+        ua_owned.clone().flatten(),
+        req.fingerprint_config,
+    )?;
+    let final_ua_owned = if req.preset.is_some() {
+        Some(preset_ua)
+    } else {
+        ua_owned
+    };
+
+    let id_clone = id.clone();
+    let (updated, settings) = state
+        .db
+        .write(move |db| {
+            if db
+                .browsers()
+                .get_browser(&id_clone)
+                .map_err(|e| ApiError::DatabaseError(e.to_string()))?
+                .is_none()
+            {
+                return Err(ApiError::NotFound(format!(
+                    "Browser '{}' not found",
+                    id_clone
+                )));
+            }
+
+            db.browsers()
+                .patch_browser(
+                    &id_clone,
+                    &PatchBrowserRecord {
+                        name: name_opt.as_deref(),
+                        group_name: grp_owned.as_ref().map(|o| o.as_deref()),
+                        tags: tags_opt.as_deref(),
+                        user_agent: final_ua_owned.as_ref().map(|o| o.as_deref()),
+                        timezone: tz_owned.as_ref().map(|o| o.as_deref()),
+                        proxy: proxy_opt.as_ref().map(|o| o.as_deref()),
+                        proxy_id: proxy_id_owned.as_ref().map(|o| o.as_deref()),
+                        extensions: exts_opt.as_deref(),
+                        fingerprint_config: preset_fp.as_ref(),
+                        startup_flags: flags_opt.as_deref(),
+                        startup_urls: urls_opt.as_deref(),
+                    },
+                )
+                .map_err(|e| ApiError::DatabaseError(e.to_string()))?;
+
+            let record = db
+                .browsers()
+                .get_browser(&id_clone)
+                .map_err(|e| ApiError::DatabaseError(e.to_string()))?
+                .ok_or_else(|| ApiError::NotFound(format!("Browser '{}' not found", id_clone)))?;
+            let settings = db.settings().get_settings().unwrap_or_default();
+            Ok((record, settings))
+        })
+        .await?;
+
+    emit_browser_event(&state, "update", &updated.id, &updated.workspace_id, None);
+    let is_online = is_browser_running(&id).await;
+    let sess = crate::core::browser::manager::browser_sessions()
+        .read()
+        .await
+        .get(&id)
+        .cloned();
+
+    Ok(Json(build_browser_response(
+        updated,
+        &settings,
+        is_online,
+        sess.as_ref(),
+        None,
+    )))
+}
+
+#[derive(Deserialize, IntoParams, Default)]
+pub struct DeleteBrowserQuery {
+    /// If true, forcefully stops running session before deleting the profile
+    pub force: Option<bool>,
+    /// If true, permanently removes profile and disk sandbox instead of moving to Trash
+    pub permanent: Option<bool>,
+}
+
+async fn perform_delete_browser(
+    state: &AppState,
+    id: &str,
+    force: bool,
+    permanent: bool,
+) -> Result<String, ApiError> {
+    if !is_valid_id(id) {
+        return Err(ApiError::BadRequest("Invalid browser ID".to_string()));
+    }
+
+    let id_for_read = id.to_string();
+    let profile = state
+        .db
+        .read(move |db| {
+            db.browsers()
+                .get_browser_including_trashed(&id_for_read)
+                .map_err(|e| ApiError::DatabaseError(e.to_string()))?
+                .ok_or_else(|| ApiError::NotFound(format!("Browser '{}' not found", id_for_read)))
+        })
+        .await?;
+
+    if is_browser_running(id).await {
+        if !force {
+            return Err(ApiError::Conflict(format!(
+                "Browser '{}' is currently running. Stop it first or pass force=true",
+                id
+            )));
+        }
+        let pid = { browser_registry().read().await.get(id).copied() };
+        crate::core::browser::manager::kill_browser_processes(id, pid).await;
+        browser_registry().write().await.remove(id);
+        crate::core::browser::manager::browser_sessions()
+            .write()
+            .await
+            .remove(id);
+        connected_browsers().write().await.remove(id);
+        let _ = state
+            .tx
+            .send(json!({ "type": "browser_offline", "id": id }).to_string());
+    }
+
+    let effectively_permanent = permanent || profile.deleted_at.is_some();
+    let id_for_write = id.to_string();
+    let ws_for_write = profile.workspace_id.clone();
+    let settings_updated = state
+        .db
+        .write(move |db| {
+            if effectively_permanent {
+                db.browsers()
+                    .delete_browser_checked(&id_for_write)
+                    .map_err(|e| ApiError::DatabaseError(e.to_string()))?;
+            } else {
+                db.browsers()
+                    .soft_delete_browser(&id_for_write)
+                    .map_err(|e| ApiError::DatabaseError(e.to_string()))?;
+            }
+
+            let mut cleared_default = false;
+            if let Ok(mut settings) = db.settings().get_settings()
+                && settings.browser.get_default_profile_for(&ws_for_write)
+                    == Some(id_for_write.as_str())
+            {
+                settings
+                    .browser
+                    .set_default_profile_for(&ws_for_write, None);
+                let _ = db.settings().save_settings(&settings);
+                cleared_default = true;
+            }
+            Ok(cleared_default)
+        })
+        .await?;
+
+    if settings_updated {
+        let _ = state.tx.send(
+            json!({
+                "type": "settings_updated",
+                "workspaceId": profile.workspace_id,
+                "default_profile_id": serde_json::Value::Null
+            })
+            .to_string(),
+        );
+    }
+
+    if effectively_permanent {
+        cleanup_profile_disk(id, &state.config.data_dir).await;
+    }
+    emit_browser_event(
+        state,
+        if effectively_permanent {
+            "delete"
+        } else {
+            "trash"
+        },
+        id,
+        &profile.workspace_id,
+        None,
+    );
+    Ok(profile.workspace_id)
+}
+
+#[utoipa::path(
+    tag = "Browsers",
+    delete,
+    path = "/api/v1/browsers/{id}",
+    operation_id = "delete_browser",
+    summary = "Delete a browser profile (soft-delete to Trash by default)",
+    description = "Moves a browser profile to Trash by default; pass permanent=true to permanently erase SQLite rows and disk sandboxes.",
+    params(
+        ("id" = String, Path, description = "Unique browser profile identifier"),
+        DeleteBrowserQuery
+    ),
+    responses(
+        (status = 200, description = "Browser profile deleted or moved to Trash", body = DeleteBrowserResponse),
+        (status = 400, description = "Invalid browser ID", body = crate::core::error::ApiErrorResponse),
+        (status = 404, description = "Browser profile not found", body = crate::core::error::ApiErrorResponse),
+        (status = 409, description = "Browser session is currently active", body = crate::core::error::ApiErrorResponse)
+    )
+)]
+pub async fn delete_browser(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    Query(query): Query<DeleteBrowserQuery>,
+) -> Result<Json<DeleteBrowserResponse>, ApiError> {
+    let permanent = query.permanent.unwrap_or(false);
+    perform_delete_browser(&state, &id, query.force.unwrap_or(false), permanent).await?;
+    Ok(Json(DeleteBrowserResponse {
+        success: true,
+        message: if permanent {
+            "Browser deleted permanently".to_string()
+        } else {
+            "Browser moved to Trash".to_string()
+        },
+    }))
+}
+
+#[utoipa::path(
+    tag = "Browsers",
+    get,
+    path = "/api/v1/browsers/{id}",
+    operation_id = "get_browser_detail",
+    summary = "Get browser profile details",
+    description = "Retrieves full configuration details, live session info, and disk size for a specific browser profile.",
+    params(
+        ("id" = String, Path, description = "Unique browser profile identifier")
+    ),
+    responses(
+        (status = 200, description = "Browser profile details", body = BrowserResponse),
+        (status = 400, description = "Invalid browser ID", body = crate::core::error::ApiErrorResponse),
+        (status = 404, description = "Browser profile not found", body = crate::core::error::ApiErrorResponse),
+        (status = 500, description = "Database query error", body = crate::core::error::ApiErrorResponse)
+    )
+)]
+pub async fn get_browser_detail(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+) -> Result<Json<BrowserResponse>, ApiError> {
+    if !is_valid_id(&id) {
+        return Err(ApiError::BadRequest("Invalid browser ID".to_string()));
+    }
+
+    let id_clone = id.clone();
+    let (browser_opt, settings) = state
+        .db
+        .read(move |db| {
+            let b = db
+                .browsers()
+                .get_browser(&id_clone)
+                .map_err(|e| ApiError::DatabaseError(e.to_string()))?;
+            let settings = db.settings().get_settings().unwrap_or_default();
+            Ok((b, settings))
+        })
+        .await?;
+
+    let Some(p) = browser_opt else {
+        return Err(ApiError::NotFound(format!("Browser '{id}' not found")));
+    };
+
+    let is_online = is_browser_running(&p.id).await;
+    let sess = crate::core::browser::manager::browser_sessions()
+        .read()
+        .await
+        .get(&p.id)
+        .cloned();
+    let base_rel = get_browsers_base_path(&state.config.data_dir).await;
+    let legacy_dir = std::path::PathBuf::from(&state.config.data_dir)
+        .join(&base_rel)
+        .join(&p.id);
+    let ssot_dir = browser::BrowserProfile::default_profiles_dir().join(&p.id);
+    let disk_size = dir_size_bytes(&legacy_dir).saturating_add(dir_size_bytes(&ssot_dir));
+
+    Ok(Json(build_browser_response(
+        p,
+        &settings,
+        is_online,
+        sess.as_ref(),
+        Some(disk_size),
+    )))
+}
+
+#[derive(Deserialize, ToSchema, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct CloneBrowserRequest {
+    pub new_id: Option<String>,
+    pub name: Option<String>,
+    pub target_workspace_id: Option<String>,
+    pub preserve_seed: Option<bool>,
+    pub copy_storage: Option<bool>,
+}
+
+#[utoipa::path(
+    tag = "Browsers",
+    post,
+    path = "/api/v1/browsers/{id}/clone",
+    operation_id = "clone_browser",
+    summary = "Duplicate or copy browser profile",
+    description = "Clones profile metadata (with a fresh fingerprint seed by default) into the same or another workspace.",
+    params(
+        ("id" = String, Path, description = "Source browser profile identifier")
+    ),
+    request_body = CloneBrowserRequest,
+    responses(
+        (status = 200, description = "Cloned browser profile", body = BrowserResponse),
+        (status = 400, description = "Invalid browser ID or target workspace", body = crate::core::error::ApiErrorResponse),
+        (status = 404, description = "Source browser profile not found", body = crate::core::error::ApiErrorResponse),
+        (status = 409, description = "Target ID exists or source is running while copyStorage requested", body = crate::core::error::ApiErrorResponse)
+    )
+)]
+pub async fn clone_browser(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    Json(req): Json<CloneBrowserRequest>,
+) -> Result<Json<BrowserResponse>, ApiError> {
+    if !is_valid_id(&id) {
+        return Err(ApiError::BadRequest("Invalid browser ID".to_string()));
+    }
+
+    let id_clone = id.clone();
+    let source = state
+        .db
+        .read(move |db| {
+            db.browsers()
+                .get_browser(&id_clone)
+                .map_err(|e| ApiError::DatabaseError(e.to_string()))?
+                .ok_or_else(|| ApiError::NotFound(format!("Browser '{}' not found", id_clone)))
+        })
+        .await?;
+
+    if req.copy_storage.unwrap_or(false) && is_browser_running(&id).await {
+        return Err(ApiError::Conflict(format!(
+            "Stop browser '{}' before cloning its session storage",
+            id
+        )));
+    }
+
+    let target_workspace = match req.target_workspace_id.as_deref() {
+        Some(t) => resolve_workspace_id(Some(t))?,
+        None => source.workspace_id.clone(),
+    };
+    let clone_id = match req
+        .new_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        Some(custom) => custom.to_string(),
+        None => format!(
+            "{}_copy_{}",
+            id,
+            &uuid::Uuid::new_v4().simple().to_string()[..6]
+        ),
+    };
+    if !is_valid_id(&clone_id) {
+        return Err(ApiError::BadRequest(
+            "Invalid target browser ID".to_string(),
+        ));
+    }
+    let clone_name = match req.name {
+        Some(ref raw) => validate_name(raw)?,
+        None => format!("{} (Copy)", source.name),
+    };
+
+    let mut fp = source.fingerprint_config.clone();
+    if !req.preserve_seed.unwrap_or(false) {
+        fp.seed = Some(
+            u32::from_le_bytes(
+                uuid::Uuid::new_v4().as_bytes()[..4]
+                    .try_into()
+                    .unwrap_or([1, 2, 3, 4]),
+            )
+            .max(1000),
+        );
+    }
+
+    let clone_id_write = clone_id.clone();
+    let target_ws_write = target_workspace.clone();
+    let (cloned, settings) = state
+        .db
+        .write(move |db| {
+            if db
+                .browsers()
+                .get_browser(&clone_id_write)
+                .map_err(|e| ApiError::DatabaseError(e.to_string()))?
+                .is_some()
+            {
+                return Err(ApiError::Conflict(format!(
+                    "Browser '{}' already exists",
+                    clone_id_write
+                )));
+            }
+
+            let exts = source.extensions.unwrap_or_default();
+            db.browsers()
+                .create_browser_record(&CreateBrowserRecord {
+                    id: &clone_id_write,
+                    workspace_id: &target_ws_write,
+                    name: &clone_name,
+                    group_name: source.group_name.as_deref(),
+                    tags: Some(&source.tags),
+                    user_agent: source.user_agent.as_deref(),
+                    timezone: source.timezone.as_deref(),
+                    proxy: source.proxy.as_deref(),
+                    proxy_id: source.proxy_id.as_deref(),
+                    extensions: Some(&exts),
+                    fingerprint_config: Some(&fp),
+                    startup_flags: Some(&source.startup_flags),
+                    startup_urls: Some(&source.startup_urls),
+                })
+                .map_err(|e| ApiError::DatabaseError(e.to_string()))?;
+
+            let rec = db
+                .browsers()
+                .get_browser(&clone_id_write)
+                .map_err(|e| ApiError::DatabaseError(e.to_string()))?
+                .ok_or_else(|| ApiError::DatabaseError("Cloned row missing".to_string()))?;
+            let settings = db.settings().get_settings().unwrap_or_default();
+            Ok((rec, settings))
+        })
+        .await?;
+
+    emit_browser_event(&state, "create", &clone_id, &target_workspace, None);
+    Ok(Json(build_browser_response(
+        cloned, &settings, false, None, None,
+    )))
+}
+
+#[derive(Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct MoveBrowserRequest {
+    pub target_workspace_id: String,
+}
+
+#[utoipa::path(
+    tag = "Browsers",
+    post,
+    path = "/api/v1/browsers/{id}/move",
+    operation_id = "move_browser_workspace",
+    summary = "Move browser profile across workspaces",
+    description = "Reassigns an offline browser profile to another workspace.",
+    params(
+        ("id" = String, Path, description = "Unique browser profile identifier")
+    ),
+    request_body = MoveBrowserRequest,
+    responses(
+        (status = 200, description = "Browser moved to target workspace", body = BrowserResponse),
+        (status = 400, description = "Invalid browser ID or target workspaceId", body = crate::core::error::ApiErrorResponse),
+        (status = 404, description = "Browser profile not found", body = crate::core::error::ApiErrorResponse),
+        (status = 409, description = "Cannot move a running browser profile", body = crate::core::error::ApiErrorResponse)
+    )
+)]
+pub async fn move_browser(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    Json(req): Json<MoveBrowserRequest>,
+) -> Result<Json<BrowserResponse>, ApiError> {
+    if !is_valid_id(&id) {
+        return Err(ApiError::BadRequest("Invalid browser ID".to_string()));
+    }
+    if req.target_workspace_id.trim().is_empty() {
+        return Err(ApiError::BadRequest(
+            "targetWorkspaceId is required".to_string(),
+        ));
+    }
+    let target_workspace = resolve_workspace_id(Some(&req.target_workspace_id))?;
+
+    if is_browser_running(&id).await {
+        return Err(ApiError::Conflict(format!(
+            "Stop browser '{}' before moving it to another workspace",
+            id
+        )));
+    }
+
+    let id_clone = id.clone();
+    let target_ws_clone = target_workspace.clone();
+    let (moved, old_workspace, settings, unlinked_tasks) = state
+        .db
+        .write(move |db| {
+            let existing = db
+                .browsers()
+                .get_browser(&id_clone)
+                .map_err(|e| ApiError::DatabaseError(e.to_string()))?
+                .ok_or_else(|| ApiError::NotFound(format!("Browser '{}' not found", id_clone)))?;
+            let old_workspace = existing.workspace_id.clone();
+
+            db.browsers()
+                .move_browser_workspace(&id_clone, &target_ws_clone)
+                .map_err(|e| ApiError::DatabaseError(e.to_string()))?;
+
+            let unlinked_tasks = if old_workspace == target_ws_clone {
+                0
+            } else {
+                db.tasks()
+                    .unlink_browser_outside_workspace(&id_clone, &target_ws_clone)
+                    .map_err(|e| ApiError::DatabaseError(e.to_string()))?
+            };
+
+            let mut settings = db.settings().get_settings().unwrap_or_default();
+            if old_workspace != target_ws_clone
+                && settings.browser.get_default_profile_for(&old_workspace)
+                    == Some(id_clone.as_str())
+            {
+                settings
+                    .browser
+                    .set_default_profile_for(&old_workspace, None);
+                let _ = db.settings().save_settings(&settings);
+            }
+
+            let updated = db
+                .browsers()
+                .get_browser(&id_clone)
+                .map_err(|e| ApiError::DatabaseError(e.to_string()))?
+                .ok_or_else(|| ApiError::NotFound(format!("Browser '{}' not found", id_clone)))?;
+            Ok((updated, old_workspace, settings, unlinked_tasks))
+        })
+        .await?;
+
+    if unlinked_tasks > 0 {
+        let _ = state.tx.send(
+            json!({
+                "type": "task_changed",
+                "action": "unlink_on_move",
+                "browserId": id,
+            })
+            .to_string(),
+        );
+    }
+    emit_browser_event(
+        &state,
+        "move",
+        &id,
+        &target_workspace,
+        Some(json!({ "sourceWorkspaceId": old_workspace })),
+    );
+    Ok(Json(build_browser_response(
+        moved, &settings, false, None, None,
+    )))
+}
+
+#[derive(Serialize, Deserialize, ToSchema, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct UnbindBrowserResponse {
+    pub success: bool,
+    pub message: String,
+    pub id: String,
+    pub cloud_released: bool,
+}
+
+#[utoipa::path(
+    tag = "Browsers",
+    post,
+    path = "/api/v1/browsers/{id}/unbind",
+    operation_id = "unbind_browser",
+    summary = "Unbind Cloud lease / device lock for a browser profile",
+    description = "Releases remote Cloud device lease if enrolled and resets local lease metadata cleanly.",
+    params(
+        ("id" = String, Path, description = "Unique browser profile identifier")
+    ),
+    responses(
+        (status = 200, description = "Profile lease unbound", body = UnbindBrowserResponse),
+        (status = 400, description = "Invalid browser ID", body = crate::core::error::ApiErrorResponse),
+        (status = 404, description = "Browser profile not found", body = crate::core::error::ApiErrorResponse),
+        (status = 409, description = "Cannot unbind an actively running browser session", body = crate::core::error::ApiErrorResponse)
+    )
+)]
+pub async fn unbind_browser(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+) -> Result<Json<UnbindBrowserResponse>, ApiError> {
+    if !is_valid_id(&id) {
+        return Err(ApiError::BadRequest("Invalid browser ID".to_string()));
+    }
+
+    let id_clone = id.clone();
+    let profile = state
+        .db
+        .read(move |db| {
+            db.browsers()
+                .get_browser(&id_clone)
+                .map_err(|e| ApiError::DatabaseError(e.to_string()))?
+                .ok_or_else(|| ApiError::NotFound(format!("Browser '{}' not found", id_clone)))
+        })
+        .await?;
+
+    if is_browser_running(&id).await {
+        return Err(ApiError::Conflict(format!(
+            "Stop browser '{}' before unbinding its device lease",
+            id
+        )));
+    }
+
+    let mut cloud_released = false;
+    if let Some(creds) =
+        crate::infrastructure::cloud::CredentialStore::load(&state.config.data_dir).await
+        && let Ok(cloud_url) = crate::infrastructure::cloud::resolve_supabase_url(
+            state.config.cloud_url.as_deref(),
+            creds.cloud_url.as_deref(),
+        )
+        && let Ok(anon_key) =
+            crate::infrastructure::cloud::resolve_supabase_anon_key(creds.api_key.as_deref())
+    {
+        let client = reqwest::Client::new();
+        let rpc_url = format!(
+            "{}/rest/v1/rpc/release_browser",
+            cloud_url.trim_end_matches('/')
+        );
+        if let Ok(resp) = client
+            .post(&rpc_url)
+            .header("apikey", &anon_key)
+            .header("Authorization", format!("Bearer {}", anon_key))
+            .json(&json!({
+                "p_browser_id": id,
+                "p_device_id": creds.device_id,
+                "p_device_token": creds.device_token
+            }))
+            .send()
+            .await
+            && resp.status().is_success()
+        {
+            cloud_released = true;
+        }
+    }
+
+    emit_browser_event(
+        &state,
+        "unbind",
+        &id,
+        &profile.workspace_id,
+        Some(json!({ "cloudReleased": cloud_released })),
+    );
+
+    Ok(Json(UnbindBrowserResponse {
+        success: true,
+        message: if cloud_released {
+            format!("Released Cloud device lease for '{}'", id)
+        } else {
+            format!("Unbound local lease state for '{}'", id)
+        },
+        id,
+        cloud_released,
+    }))
+}
+
+#[derive(Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct SetDefaultBrowserResponse {
+    pub success: bool,
+    pub message: String,
+    pub workspace_id: String,
+    pub default_profile_id: String,
+}
+
+#[utoipa::path(
+    tag = "Browsers",
+    post,
+    path = "/api/v1/browsers/{id}/set-default",
+    operation_id = "set_default_browser",
+    summary = "Set default browser profile for its workspace",
+    description = "Updates per-workspace default browser profile in daemon settings.",
+    params(
+        ("id" = String, Path, description = "Unique browser profile identifier")
+    ),
+    responses(
+        (status = 200, description = "Default browser updated successfully", body = SetDefaultBrowserResponse),
+        (status = 400, description = "Invalid browser ID", body = crate::core::error::ApiErrorResponse),
+        (status = 404, description = "Browser profile not found", body = crate::core::error::ApiErrorResponse)
+    )
+)]
+pub async fn set_default_browser(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+) -> Result<Json<SetDefaultBrowserResponse>, ApiError> {
+    if !is_valid_id(&id) {
+        return Err(ApiError::BadRequest("Invalid browser ID".to_string()));
+    }
+
+    let id_clone = id.clone();
+    let workspace_id = state
+        .db
+        .write(move |db| {
+            let existing = db
+                .browsers()
+                .get_browser(&id_clone)
+                .map_err(|e| ApiError::DatabaseError(e.to_string()))?;
+
+            let workspace_id = match existing {
+                Some(b) => b.workspace_id,
+                None if id_clone == "default" => DEFAULT_WORKSPACE_ID.to_string(),
+                None => {
+                    return Err(ApiError::NotFound(format!(
+                        "Browser profile '{}' not found",
+                        id_clone
+                    )));
+                }
+            };
+
+            let mut settings = db.settings().get_settings().unwrap_or_default();
+            settings
+                .browser
+                .set_default_profile_for(&workspace_id, Some(id_clone));
+            db.settings()
+                .save_settings(&settings)
+                .map_err(|e| ApiError::DatabaseError(e.to_string()))?;
+            Ok(workspace_id)
+        })
+        .await?;
+
+    let _ = state.tx.send(
+        json!({
+            "type": "settings_updated",
+            "workspaceId": workspace_id,
+            "default_profile_id": id
+        })
+        .to_string(),
+    );
+
+    Ok(Json(SetDefaultBrowserResponse {
+        success: true,
+        message: format!("Profile '{}' set as default browser", id),
+        workspace_id,
+        default_profile_id: id,
+    }))
+}
+
+#[derive(Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct BatchDeleteBrowsersRequest {
+    pub ids: Vec<String>,
+    #[serde(default)]
+    pub force: Option<bool>,
+    #[serde(default)]
+    pub permanent: Option<bool>,
+}
+
+#[derive(Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct BatchDeleteFailure {
+    pub id: String,
+    pub reason: String,
+}
+
+#[derive(Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct BatchDeleteBrowsersResponse {
+    pub deleted: Vec<String>,
+    pub skipped: Vec<BatchDeleteFailure>,
+    pub errors: Vec<BatchDeleteFailure>,
+}
+
+#[utoipa::path(
+    tag = "Browsers",
+    post,
+    path = "/api/v1/browsers/batch/delete",
+    operation_id = "batch_delete_browsers",
+    summary = "Batch delete multiple browser profiles",
+    description = "Deletes multiple profiles with per-ID result reporting (skipping running profiles unless force=true).",
+    request_body = BatchDeleteBrowsersRequest,
+    responses(
+        (status = 200, description = "Batch delete summary", body = BatchDeleteBrowsersResponse)
+    )
+)]
+pub async fn batch_delete_browsers(
+    State(state): State<AppState>,
+    Json(req): Json<BatchDeleteBrowsersRequest>,
+) -> Json<BatchDeleteBrowsersResponse> {
+    let force = req.force.unwrap_or(false);
+    let permanent = req.permanent.unwrap_or(false);
+    let mut deleted = Vec::new();
+    let mut skipped = Vec::new();
+    let mut errors = Vec::new();
+
+    for id in req.ids {
+        match perform_delete_browser(&state, &id, force, permanent).await {
+            Ok(_) => deleted.push(id),
+            Err(ApiError::Conflict(reason)) => skipped.push(BatchDeleteFailure { id, reason }),
+            Err(ApiError::NotFound(reason)) => skipped.push(BatchDeleteFailure { id, reason }),
+            Err(e) => errors.push(BatchDeleteFailure {
+                id,
+                reason: e.to_string(),
+            }),
+        }
+    }
+
+    Json(BatchDeleteBrowsersResponse {
+        deleted,
+        skipped,
+        errors,
+    })
+}

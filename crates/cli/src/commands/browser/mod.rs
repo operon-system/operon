@@ -42,7 +42,14 @@ pub(super) async fn active_daemon_base_url() -> Option<String> {
 }
 
 pub(super) fn daemon_http_client(timeout_secs: u64) -> Result<reqwest::Client, reqwest::Error> {
+    let mut headers = reqwest::header::HeaderMap::new();
+    if let Some(token) = crate::core::daemon_auth::read_local_daemon_token()
+        && let Ok(val) = reqwest::header::HeaderValue::from_str(&format!("Bearer {token}"))
+    {
+        headers.insert(reqwest::header::AUTHORIZATION, val);
+    }
     reqwest::Client::builder()
+        .default_headers(headers)
         .timeout(std::time::Duration::from_secs(timeout_secs))
         .build()
 }

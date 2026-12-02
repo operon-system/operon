@@ -1,5 +1,8 @@
-use rusqlite::{Connection, Result};
+use crate::core::error::ApiError;
+use rusqlite::{Connection, OpenFlags, Result};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 
 pub mod browsers;
 pub mod jobs;
@@ -95,6 +98,16 @@ impl OperonDb {
         Ok(Self { conn })
     }
 
+    pub fn open_readonly<P: AsRef<Path>>(path: P) -> Result<Self> {
+        let conn = Connection::open_with_flags(
+            path.as_ref(),
+            OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_URI,
+        )?;
+        conn.pragma_update(None, "busy_timeout", 5000)?;
+        conn.pragma_update(None, "foreign_keys", "ON")?;
+        Ok(Self { conn })
+    }
+
     pub fn new_in_memory() -> Result<Self> {
         let conn = Connection::open_in_memory()?;
         schema::init_db(&conn)?;
@@ -125,6 +138,91 @@ impl OperonDb {
 
     pub fn proxies(&self) -> SqliteProxyRepository<'_> {
         SqliteProxyRepository::new(&self.conn)
+    }
+}
+
+/// Non-blocking SQLite WAL pool: serializes writes through one writer connection
+/// while spreading concurrent reads across multiple read-only WAL connections on
+/// Tokio's blocking thread pool (`spawn_blocking`).
+#[derive(Clone)]
+pub struct OperonDbPool {
+    writer: Arc<Mutex<OperonDb>>,
+    readers: Arc<Vec<Mutex<OperonDb>>>,
+    next_reader: Arc<AtomicUsize>,
+}
+
+impl OperonDbPool {
+    const READ_POOL_SIZE: usize = 4;
+
+    pub fn from_in_memory(db: OperonDb) -> Self {
+        Self {
+            writer: Arc::new(Mutex::new(db)),
+            readers: Arc::new(Vec::new()),
+            next_reader: Arc::new(AtomicUsize::new(0)),
+        }
+    }
+
+    pub fn new_in_memory() -> Result<Self> {
+        Ok(Self::from_in_memory(OperonDb::new_in_memory()?))
+    }
+
+    pub fn open_persistent(config_data_dir: &str) -> Result<Self> {
+        let db_path = resolve_db_path(config_data_dir);
+        let writer = OperonDb::new(&db_path)?;
+        let mut readers = Vec::with_capacity(Self::READ_POOL_SIZE);
+        for _ in 0..Self::READ_POOL_SIZE {
+            readers.push(Mutex::new(OperonDb::open_readonly(&db_path)?));
+        }
+        Ok(Self {
+            writer: Arc::new(Mutex::new(writer)),
+            readers: Arc::new(readers),
+            next_reader: Arc::new(AtomicUsize::new(0)),
+        })
+    }
+
+    pub async fn read<T, F>(&self, f: F) -> std::result::Result<T, ApiError>
+    where
+        F: FnOnce(&OperonDb) -> std::result::Result<T, ApiError> + Send + 'static,
+        T: Send + 'static,
+    {
+        if self.readers.is_empty() {
+            let writer = self.writer.clone();
+            return tokio::task::spawn_blocking(move || {
+                let db = writer
+                    .lock()
+                    .map_err(|_| ApiError::Internal("SQLite lock poisoned".to_string()))?;
+                f(&db)
+            })
+            .await
+            .map_err(|e| ApiError::Internal(format!("DB blocking read task failed: {e}")))?;
+        }
+
+        let readers = self.readers.clone();
+        let idx = self.next_reader.fetch_add(1, Ordering::Relaxed) % readers.len();
+        tokio::task::spawn_blocking(move || {
+            let db = readers[idx]
+                .lock()
+                .map_err(|_| ApiError::Internal("SQLite reader lock poisoned".to_string()))?;
+            f(&db)
+        })
+        .await
+        .map_err(|e| ApiError::Internal(format!("DB blocking read task failed: {e}")))?
+    }
+
+    pub async fn write<T, F>(&self, f: F) -> std::result::Result<T, ApiError>
+    where
+        F: FnOnce(&OperonDb) -> std::result::Result<T, ApiError> + Send + 'static,
+        T: Send + 'static,
+    {
+        let writer = self.writer.clone();
+        tokio::task::spawn_blocking(move || {
+            let db = writer
+                .lock()
+                .map_err(|_| ApiError::Internal("SQLite writer lock poisoned".to_string()))?;
+            f(&db)
+        })
+        .await
+        .map_err(|e| ApiError::Internal(format!("DB blocking write task failed: {e}")))?
     }
 }
 
@@ -159,6 +257,51 @@ mod tests {
         assert!(ids.contains(&"prf_manual999"));
         assert!(!ids.contains(&"not_a_prf_dir"));
 
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[tokio::test]
+    async fn test_wal_pool_concurrent_read_write() {
+        let tmp = std::env::temp_dir().join(format!("opn-pool-test-{}", uuid::Uuid::new_v4()));
+        let data_dir = tmp.to_string_lossy().to_string();
+        let pool = OperonDbPool::open_persistent(&data_dir).unwrap();
+
+        pool.write(|db| {
+            db.browsers()
+                .create_browser("prf_pool_1", "Pool Browser", None, None, None, None)
+                .map_err(|e| ApiError::DatabaseError(e.to_string()))
+        })
+        .await
+        .unwrap();
+
+        let (r1, r2, r3, r4) = tokio::join!(
+            pool.read(|db| {
+                db.browsers()
+                    .list_browsers(None, None, None, None)
+                    .map_err(|e| ApiError::DatabaseError(e.to_string()))
+            }),
+            pool.read(|db| {
+                db.browsers()
+                    .list_browsers(None, None, None, None)
+                    .map_err(|e| ApiError::DatabaseError(e.to_string()))
+            }),
+            pool.read(|db| {
+                db.browsers()
+                    .list_browsers(None, None, None, None)
+                    .map_err(|e| ApiError::DatabaseError(e.to_string()))
+            }),
+            pool.read(|db| {
+                db.browsers()
+                    .list_browsers(None, None, None, None)
+                    .map_err(|e| ApiError::DatabaseError(e.to_string()))
+            }),
+        );
+        assert_eq!(r1.unwrap().len(), 1);
+        assert_eq!(r2.unwrap().len(), 1);
+        assert_eq!(r3.unwrap().len(), 1);
+        assert_eq!(r4.unwrap().len(), 1);
+
+        drop(pool);
         let _ = std::fs::remove_dir_all(&tmp);
     }
 }

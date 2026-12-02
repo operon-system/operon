@@ -42,11 +42,14 @@ pub async fn reset_db(
     let workspace_id = resolve_workspace_id(req.workspace_id.as_deref())?;
     let clear_all = req.clear_all.unwrap_or(false);
 
-    let summary = {
-        let db = state.db.lock().await;
-        reset_and_seed(&db, &workspace_id, clear_all)
-            .map_err(|e| ApiError::DatabaseError(e.to_string()))?
-    };
+    let ws_clone = workspace_id.clone();
+    let summary = state
+        .db
+        .write(move |db| {
+            reset_and_seed(db, &ws_clone, clear_all)
+                .map_err(|e| ApiError::DatabaseError(e.to_string()))
+        })
+        .await?;
 
     let _ = state.tx.send(
         json!({ "type": "browser_changed", "action": "reset", "workspaceId": workspace_id })

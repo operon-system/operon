@@ -144,7 +144,7 @@ pub async fn list_proxies(
     State(state): State<AppState>,
     Query(query): Query<ListProxiesQuery>,
 ) -> Result<Json<Vec<ProxyResponse>>, ApiError> {
-    let ws = if query.scope.as_deref() == Some("all") {
+    let ws_owned = if query.scope.as_deref() == Some("all") {
         None
     } else {
         query
@@ -152,13 +152,17 @@ pub async fn list_proxies(
             .as_deref()
             .map(str::trim)
             .filter(|s| !s.is_empty())
+            .map(str::to_string)
     };
-    let rows = {
-        let db = state.db.lock().await;
-        db.proxies()
-            .list_proxies(ws, query.search.as_deref())
-            .map_err(|e| ApiError::DatabaseError(e.to_string()))?
-    };
+    let search_owned = query.search.clone();
+    let rows = state
+        .db
+        .read(move |db| {
+            db.proxies()
+                .list_proxies(ws_owned.as_deref(), search_owned.as_deref())
+                .map_err(|e| ApiError::DatabaseError(e.to_string()))
+        })
+        .await?;
     Ok(Json(rows.into_iter().map(ProxyResponse::from).collect()))
 }
 
@@ -220,27 +224,31 @@ pub async fn create_proxy(
     };
 
     let tags = req.tags.as_deref().map(normalize_tags).unwrap_or_default();
-    let created = {
-        let db = state.db.lock().await;
-        db.proxies()
-            .create_proxy(&CreateProxyRecord {
-                id: &id,
-                workspace_id: &workspace_id,
-                name: req.name.as_deref(),
-                protocol: &protocol,
-                host: &host,
-                port,
-                username: username.as_deref(),
-                password: password.as_deref(),
-                country_code: req.country_code.as_deref(),
-                tags: Some(&tags),
-            })
-            .map_err(|e| ApiError::DatabaseError(e.to_string()))?;
-        db.proxies()
-            .get_proxy(&id)
-            .map_err(|e| ApiError::DatabaseError(e.to_string()))?
-            .ok_or_else(|| ApiError::DatabaseError("Created proxy missing".to_string()))?
-    };
+    let id_clone = id.clone();
+    let ws_clone = workspace_id.clone();
+    let created = state
+        .db
+        .write(move |db| {
+            db.proxies()
+                .create_proxy(&CreateProxyRecord {
+                    id: &id_clone,
+                    workspace_id: &ws_clone,
+                    name: req.name.as_deref(),
+                    protocol: &protocol,
+                    host: &host,
+                    port,
+                    username: username.as_deref(),
+                    password: password.as_deref(),
+                    country_code: req.country_code.as_deref(),
+                    tags: Some(&tags),
+                })
+                .map_err(|e| ApiError::DatabaseError(e.to_string()))?;
+            db.proxies()
+                .get_proxy(&id_clone)
+                .map_err(|e| ApiError::DatabaseError(e.to_string()))?
+                .ok_or_else(|| ApiError::DatabaseError("Created proxy missing".to_string()))
+        })
+        .await?;
 
     emit_proxy_event(&state, "create", &id, &workspace_id);
     Ok(Json(ProxyResponse::from(created)))
@@ -277,32 +285,38 @@ pub async fn patch_proxy(
     }
 
     let tags_opt = req.tags.as_deref().map(normalize_tags);
-    let updated = {
-        let db = state.db.lock().await;
-        let affected = db
-            .proxies()
-            .patch_proxy(
-                &id,
-                &PatchProxyRecord {
-                    name: req.name.as_ref().map(|o| o.as_deref()),
-                    protocol: req.protocol.as_deref(),
-                    host: req.host.as_deref(),
-                    port: req.port,
-                    username: req.username.as_ref().map(|o| o.as_deref()),
-                    password: req.password.as_ref().map(|o| o.as_deref()),
-                    is_active: req.is_active,
-                    tags: tags_opt.as_deref(),
-                },
-            )
-            .map_err(|e| ApiError::DatabaseError(e.to_string()))?;
-        if affected == 0 {
-            return Err(ApiError::NotFound(format!("Proxy '{}' not found", id)));
-        }
-        db.proxies()
-            .get_proxy(&id)
-            .map_err(|e| ApiError::DatabaseError(e.to_string()))?
-            .ok_or_else(|| ApiError::NotFound(format!("Proxy '{}' not found", id)))?
-    };
+    let id_clone = id.clone();
+    let updated = state
+        .db
+        .write(move |db| {
+            let affected = db
+                .proxies()
+                .patch_proxy(
+                    &id_clone,
+                    &PatchProxyRecord {
+                        name: req.name.as_ref().map(|o| o.as_deref()),
+                        protocol: req.protocol.as_deref(),
+                        host: req.host.as_deref(),
+                        port: req.port,
+                        username: req.username.as_ref().map(|o| o.as_deref()),
+                        password: req.password.as_ref().map(|o| o.as_deref()),
+                        is_active: req.is_active,
+                        tags: tags_opt.as_deref(),
+                    },
+                )
+                .map_err(|e| ApiError::DatabaseError(e.to_string()))?;
+            if affected == 0 {
+                return Err(ApiError::NotFound(format!(
+                    "Proxy '{}' not found",
+                    id_clone
+                )));
+            }
+            db.proxies()
+                .get_proxy(&id_clone)
+                .map_err(|e| ApiError::DatabaseError(e.to_string()))?
+                .ok_or_else(|| ApiError::NotFound(format!("Proxy '{}' not found", id_clone)))
+        })
+        .await?;
 
     emit_proxy_event(&state, "update", &id, &updated.workspace_id);
     Ok(Json(ProxyResponse::from(updated)))
@@ -324,18 +338,21 @@ pub async fn delete_proxy(
     if !is_valid_id(&id) {
         return Err(ApiError::BadRequest("Invalid proxy ID".to_string()));
     }
-    let workspace_id = {
-        let db = state.db.lock().await;
-        let existing = db
-            .proxies()
-            .get_proxy(&id)
-            .map_err(|e| ApiError::DatabaseError(e.to_string()))?
-            .ok_or_else(|| ApiError::NotFound(format!("Proxy '{}' not found", id)))?;
-        db.proxies()
-            .delete_proxy(&id)
-            .map_err(|e| ApiError::DatabaseError(e.to_string()))?;
-        existing.workspace_id
-    };
+    let id_clone = id.clone();
+    let workspace_id = state
+        .db
+        .write(move |db| {
+            let existing = db
+                .proxies()
+                .get_proxy(&id_clone)
+                .map_err(|e| ApiError::DatabaseError(e.to_string()))?
+                .ok_or_else(|| ApiError::NotFound(format!("Proxy '{}' not found", id_clone)))?;
+            db.proxies()
+                .delete_proxy(&id_clone)
+                .map_err(|e| ApiError::DatabaseError(e.to_string()))?;
+            Ok(existing.workspace_id)
+        })
+        .await?;
     emit_proxy_event(&state, "delete", &id, &workspace_id);
     Ok(Json(crate::api::handlers::system::SystemResponse {
         success: true,
@@ -366,30 +383,33 @@ pub async fn batch_import_proxies(
         ));
     }
 
-    let items = {
-        let db = state.db.lock().await;
-        let mut created = Vec::with_capacity(endpoints.len());
-        for ep in endpoints {
-            let id = format!("px_{}", &uuid::Uuid::new_v4().simple().to_string()[..12]);
-            db.proxies()
-                .create_proxy(&CreateProxyRecord {
-                    id: &id,
-                    workspace_id: &workspace_id,
-                    name: Some(&format!("{}:{}", ep.host, ep.port)),
-                    protocol: &ep.scheme,
-                    host: &ep.host,
-                    port: ep.port,
-                    username: ep.username.as_deref(),
-                    password: ep.password.as_deref(),
-                    ..Default::default()
-                })
-                .map_err(|e| ApiError::DatabaseError(e.to_string()))?;
-            if let Ok(Some(rec)) = db.proxies().get_proxy(&id) {
-                created.push(ProxyResponse::from(rec));
+    let ws_clone = workspace_id.clone();
+    let items = state
+        .db
+        .write(move |db| {
+            let mut created = Vec::with_capacity(endpoints.len());
+            for ep in endpoints {
+                let id = format!("px_{}", &uuid::Uuid::new_v4().simple().to_string()[..12]);
+                db.proxies()
+                    .create_proxy(&CreateProxyRecord {
+                        id: &id,
+                        workspace_id: &ws_clone,
+                        name: Some(&format!("{}:{}", ep.host, ep.port)),
+                        protocol: &ep.scheme,
+                        host: &ep.host,
+                        port: ep.port,
+                        username: ep.username.as_deref(),
+                        password: ep.password.as_deref(),
+                        ..Default::default()
+                    })
+                    .map_err(|e| ApiError::DatabaseError(e.to_string()))?;
+                if let Ok(Some(rec)) = db.proxies().get_proxy(&id) {
+                    created.push(ProxyResponse::from(rec));
+                }
             }
-        }
-        created
-    };
+            Ok(created)
+        })
+        .await?;
 
     emit_proxy_event(&state, "batch_import", "batch", &workspace_id);
     Ok(Json(BatchImportProxiesResponse {
@@ -414,31 +434,37 @@ pub async fn probe_pool_proxy(
     if !is_valid_id(&id) {
         return Err(ApiError::BadRequest("Invalid proxy ID".to_string()));
     }
-    let rec = {
-        let db = state.db.lock().await;
-        db.proxies()
-            .get_proxy(&id)
-            .map_err(|e| ApiError::DatabaseError(e.to_string()))?
-            .ok_or_else(|| ApiError::NotFound(format!("Proxy '{}' not found", id)))?
-    };
+    let id_for_read = id.clone();
+    let rec = state
+        .db
+        .read(move |db| {
+            db.proxies()
+                .get_proxy(&id_for_read)
+                .map_err(|e| ApiError::DatabaseError(e.to_string()))?
+                .ok_or_else(|| ApiError::NotFound(format!("Proxy '{}' not found", id_for_read)))
+        })
+        .await?;
 
     let probe = browser::ProxyProbe::probe(&rec.to_uri(), 6).await;
-    let status_label = if probe.alive { "alive" } else { "dead" };
-    let updated = {
-        let db = state.db.lock().await;
-        db.proxies()
-            .update_probe_result(
-                &id,
-                probe.country.as_deref(),
-                probe.rtt_ms as i64,
-                status_label,
-            )
-            .map_err(|e| ApiError::DatabaseError(e.to_string()))?;
-        db.proxies()
-            .get_proxy(&id)
-            .map_err(|e| ApiError::DatabaseError(e.to_string()))?
-            .ok_or_else(|| ApiError::NotFound(format!("Proxy '{}' not found", id)))?
-    };
+    let status_label = if probe.alive { "alive" } else { "dead" }.to_string();
+    let id_for_write = id.clone();
+    let updated = state
+        .db
+        .write(move |db| {
+            db.proxies()
+                .update_probe_result(
+                    &id_for_write,
+                    probe.country.as_deref(),
+                    probe.rtt_ms as i64,
+                    &status_label,
+                )
+                .map_err(|e| ApiError::DatabaseError(e.to_string()))?;
+            db.proxies()
+                .get_proxy(&id_for_write)
+                .map_err(|e| ApiError::DatabaseError(e.to_string()))?
+                .ok_or_else(|| ApiError::NotFound(format!("Proxy '{}' not found", id_for_write)))
+        })
+        .await?;
 
     emit_proxy_event(&state, "update", &id, &updated.workspace_id);
     Ok(Json(ProxyResponse::from(updated)))

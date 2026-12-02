@@ -17,8 +17,10 @@ use axum::{Json, extract::State};
 pub async fn get_settings(
     State(state): State<AppState>,
 ) -> Result<Json<AppSettings>, crate::core::error::ApiError> {
-    let db = state.db.lock().await;
-    let settings = db.settings().get_settings()?;
+    let settings = state
+        .db
+        .read(|db| Ok(db.settings().get_settings()?))
+        .await?;
     Ok(Json(settings))
 }
 
@@ -40,8 +42,14 @@ pub async fn update_settings(
     State(state): State<AppState>,
     Json(payload): Json<AppSettings>,
 ) -> Result<Json<AppSettings>, crate::core::error::ApiError> {
-    let db = state.db.lock().await;
-    db.settings().save_settings(&payload)?;
+    let saved = payload.clone();
+    state
+        .db
+        .write(move |db| {
+            db.settings().save_settings(&saved)?;
+            Ok(())
+        })
+        .await?;
     Ok(Json(payload))
 }
 
@@ -63,10 +71,15 @@ pub async fn patch_settings(
     State(state): State<AppState>,
     Json(patch): Json<UpdateAppSettingsRequest>,
 ) -> Result<Json<AppSettings>, crate::core::error::ApiError> {
-    let db = state.db.lock().await;
-    let mut settings = db.settings().get_settings()?;
-    settings.apply_patch(patch);
-    db.settings().save_settings(&settings)?;
+    let settings = state
+        .db
+        .write(move |db| {
+            let mut settings = db.settings().get_settings()?;
+            settings.apply_patch(patch);
+            db.settings().save_settings(&settings)?;
+            Ok(settings)
+        })
+        .await?;
     Ok(Json(settings))
 }
 
@@ -74,22 +87,22 @@ pub async fn patch_settings(
 mod tests {
     use super::*;
     use crate::core::models::settings::*;
-    use crate::infrastructure::db::OperonDb;
+    use crate::infrastructure::db::OperonDbPool;
     use std::sync::Arc;
-    use tokio::sync::Mutex;
     use tokio::sync::broadcast;
 
     fn create_test_state() -> AppState {
         let (tx, _) = broadcast::channel(10);
         let (worker_tx, _) = broadcast::channel(10);
-        let db = OperonDb::new_in_memory().unwrap();
+        let db = OperonDbPool::new_in_memory().unwrap();
         let config = Arc::new(crate::config::AppConfig::load());
         AppState {
-            db: Arc::new(Mutex::new(db)),
+            db,
             config,
             tx,
             worker_tx,
             active_jobs: Arc::new(tokio::sync::RwLock::new(std::collections::HashMap::new())),
+            daemon_token: None,
         }
     }
 

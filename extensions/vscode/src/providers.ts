@@ -3,7 +3,7 @@ import type {
   OperonClient,
   ProcessSummary,
   TaskRecord,
-} from '../../../console/packages/sdk/src/index';
+} from '@operon/sdk';
 
 import * as vscode from 'vscode';
 

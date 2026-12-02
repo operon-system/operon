@@ -2387,6 +2387,19 @@
         ],
         "summary": "Read local CI logs and cache metadata",
         "operationId": "get_ci_logs",
+        "parameters": [
+          {
+            "name": "includeContent",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "boolean",
+                "null"
+              ]
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "Whitelisted ci-*.log files and .ci-cache.json",
@@ -2394,6 +2407,127 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/CiLogsResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "System"
+        ],
+        "summary": "Clear all local CI log files and run history",
+        "operationId": "delete_all_ci_logs",
+        "responses": {
+          "200": {
+            "description": "Cleared CI logs",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CiLogsDeleteResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "A CI run is currently active",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/system/ci-logs/{run_id}": {
+      "get": {
+        "tags": [
+          "System"
+        ],
+        "summary": "Read a single local CI run log with full content",
+        "operationId": "get_ci_log_by_id",
+        "parameters": [
+          {
+            "name": "run_id",
+            "in": "path",
+            "description": "Workflow run ID or legacy suite name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Single CI run entry with content",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CiRunHistoryEntry"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Workflow run not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "System"
+        ],
+        "summary": "Delete a specific local CI run log by runId",
+        "operationId": "delete_ci_log_by_id",
+        "parameters": [
+          {
+            "name": "run_id",
+            "in": "path",
+            "description": "Workflow run ID or legacy suite name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Deleted workflow run log",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CiLogsDeleteResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Workflow run not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Workflow run is currently active",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
                 }
               }
             }
@@ -2670,6 +2804,156 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/SystemMetricsResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/system/processes": {
+      "get": {
+        "tags": [
+          "System"
+        ],
+        "summary": "List active and recent managed processes",
+        "operationId": "list_processes",
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Managed process summaries",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ProcessSummary"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "System"
+        ],
+        "summary": "Clear all finished managed process records",
+        "operationId": "clear_processes",
+        "responses": {
+          "200": {
+            "description": "Finished process records cleared",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SystemResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/system/processes/{run_id}": {
+      "delete": {
+        "tags": [
+          "System"
+        ],
+        "summary": "Stop a running managed process",
+        "operationId": "stop_process",
+        "parameters": [
+          {
+            "name": "run_id",
+            "in": "path",
+            "description": "Process run UUID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Process cancellation requested",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProcessSummary"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Process run not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/system/processes/{run_id}/output": {
+      "get": {
+        "tags": [
+          "System"
+        ],
+        "summary": "Read incremental or full stdout/stderr lines for a process run",
+        "operationId": "get_process_output",
+        "parameters": [
+          {
+            "name": "run_id",
+            "in": "path",
+            "description": "Process run UUID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "afterSeq",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Process output slice",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProcessOutputPage"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Process run not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
                 }
               }
             }
@@ -3778,6 +4062,18 @@
           }
         }
       },
+      "CiLogsDeleteResponse": {
+        "type": "object",
+        "required": [
+          "deleted"
+        ],
+        "properties": {
+          "deleted": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
       "CiLogsResponse": {
         "type": "object",
         "required": [
@@ -3811,18 +4107,138 @@
           "runnerAvailable": {
             "type": "boolean"
           },
+          "runningRunIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
           "runningSuites": {
             "type": "array",
             "items": {
               "type": "string"
             }
+          },
+          "runsHistory": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CiRunHistoryEntry"
+            }
+          },
+          "workflows": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WorkflowSchema"
+            }
+          }
+        }
+      },
+      "CiRunHistoryEntry": {
+        "type": "object",
+        "required": [
+          "runNumber",
+          "runId",
+          "target",
+          "title",
+          "gitRef",
+          "status",
+          "startedAt",
+          "logFile"
+        ],
+        "properties": {
+          "content": {
+            "type": "string"
+          },
+          "durationSeconds": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "errorCount": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0
+          },
+          "finishedAt": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "gitRef": {
+            "type": "string"
+          },
+          "jobId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "jobsCount": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0
+          },
+          "logFile": {
+            "type": "string"
+          },
+          "runId": {
+            "type": "string"
+          },
+          "runNumber": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "startedAt": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "target": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "warnCount": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0
+          },
+          "workflowId": {
+            "type": [
+              "string",
+              "null"
+            ]
           }
         }
       },
       "CiRunRequest": {
         "type": "object",
         "properties": {
+          "jobId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "suite": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "workflowId": {
             "type": [
               "string",
               "null"
@@ -3834,9 +4250,13 @@
         "type": "object",
         "required": [
           "started",
-          "suite"
+          "suite",
+          "runId"
         ],
         "properties": {
+          "runId": {
+            "type": "string"
+          },
           "started": {
             "type": "boolean"
           },
@@ -5117,6 +5537,39 @@
           }
         }
       },
+      "OutputLine": {
+        "type": "object",
+        "required": [
+          "seq",
+          "ts",
+          "stream",
+          "text"
+        ],
+        "properties": {
+          "seq": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "stream": {
+            "$ref": "#/components/schemas/OutputStream"
+          },
+          "text": {
+            "type": "string"
+          },
+          "ts": {
+            "type": "string"
+          }
+        }
+      },
+      "OutputStream": {
+        "type": "string",
+        "enum": [
+          "stdout",
+          "stderr",
+          "system"
+        ]
+      },
       "PatchBrowserRequest": {
         "type": "object",
         "description": "Partial update payload (PATCH) preserving omitted fields and clearing explicit null fields",
@@ -5429,6 +5882,107 @@
             "type": "integer",
             "format": "int64",
             "minimum": 0
+          }
+        }
+      },
+      "ProcessOutputPage": {
+        "type": "object",
+        "required": [
+          "summary",
+          "lines",
+          "truncated",
+          "nextSeq"
+        ],
+        "properties": {
+          "lines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OutputLine"
+            }
+          },
+          "nextSeq": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "summary": {
+            "$ref": "#/components/schemas/ProcessSummary"
+          },
+          "truncated": {
+            "type": "boolean"
+          }
+        }
+      },
+      "ProcessStatus": {
+        "type": "string",
+        "enum": [
+          "running",
+          "succeeded",
+          "failed",
+          "cancelled"
+        ]
+      },
+      "ProcessSummary": {
+        "type": "object",
+        "required": [
+          "runId",
+          "kind",
+          "label",
+          "command",
+          "status",
+          "startedAt",
+          "lineCount",
+          "latestSeq"
+        ],
+        "properties": {
+          "command": {
+            "type": "string"
+          },
+          "exitCode": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          },
+          "finishedAt": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "kind": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "latestSeq": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "lineCount": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "pid": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 0
+          },
+          "runId": {
+            "type": "string"
+          },
+          "startedAt": {
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/ProcessStatus"
           }
         }
       },
@@ -6600,6 +7154,151 @@
             ],
             "format": "int64",
             "minimum": 0
+          }
+        }
+      },
+      "WorkflowCategory": {
+        "type": "string",
+        "enum": [
+          "ci",
+          "deploy",
+          "preview",
+          "release"
+        ]
+      },
+      "WorkflowJobSchema": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "runsOn",
+          "needs",
+          "steps"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "localSuite": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "needs": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "runsOn": {
+            "type": "string"
+          },
+          "steps": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WorkflowStepSchema"
+            }
+          },
+          "workingDirectory": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "WorkflowSchema": {
+        "type": "object",
+        "required": [
+          "id",
+          "file",
+          "name",
+          "triggers",
+          "category",
+          "jobs"
+        ],
+        "properties": {
+          "category": {
+            "$ref": "#/components/schemas/WorkflowCategory"
+          },
+          "file": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "jobs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WorkflowJobSchema"
+            }
+          },
+          "name": {
+            "type": "string"
+          },
+          "triggers": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "WorkflowStepKind": {
+        "type": "string",
+        "enum": [
+          "run",
+          "uses"
+        ]
+      },
+      "WorkflowStepSchema": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "kind",
+          "localRunnable"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/WorkflowStepKind"
+          },
+          "localRunnable": {
+            "type": "boolean"
+          },
+          "name": {
+            "type": "string"
+          },
+          "run": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "skipReason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "uses": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "workingDirectory": {
+            "type": [
+              "string",
+              "null"
+            ]
           }
         }
       },

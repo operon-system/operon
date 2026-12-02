@@ -7,6 +7,10 @@ settings:
 importers:
 
   .:
+    dependencies:
+      '@operon/sdk':
+        specifier: file:../../console/packages/sdk
+        version: file:../../console/packages/sdk
     devDependencies:
       '@types/node':
         specifier: ^22.0.0
@@ -340,6 +344,9 @@ packages:
 
   '@jridgewell/sourcemap-codec@1.6.0':
     resolution: {integrity: sha512-T7jf+5zgsZHwNJ4lvQ7/aezbyk0nNX+zJVWpmHA7VYsEx7a7qr5Rg5IbtJFqkgze5Y2sruq1RUY8Q837Od7iFw==}
+
+  '@operon/sdk@file:../../console/packages/sdk':
+    resolution: {directory: ../../console/packages/sdk, type: directory}
 
   '@rollup/rollup-android-arm-eabi@4.69.2':
     resolution: {integrity: sha512-4+JXsmNwJb6k+ZH8DbhAtOkDIMw4EF3ETid87fuJYHaWcDhJM3sivk6TdADS922fs1lZ8g6UAc52GWRJvmcJDA==}
@@ -914,6 +921,8 @@ snapshots:
     optional: true
 
   '@jridgewell/sourcemap-codec@1.6.0': {}
+
+  '@operon/sdk@file:../../console/packages/sdk': {}
 
   '@rollup/rollup-android-arm-eabi@4.69.2':
     optional: true
