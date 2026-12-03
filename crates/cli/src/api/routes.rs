@@ -460,11 +460,25 @@ mod tests {
             .unwrap();
         assert_eq!(auth_res.status(), StatusCode::OK);
 
-        // SSE query token support for native EventSource -> 200
-        let sse_res = app
+        // SSE query token is rejected -> 401 (must use Authorization: Bearer)
+        let sse_query_res = app
+            .clone()
             .oneshot(
                 Request::builder()
                     .uri("/api/v1/events?token=ephemeral-test-token-123")
+                    .body(axum::body::Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(sse_query_res.status(), StatusCode::UNAUTHORIZED);
+
+        // SSE with Bearer header -> 200
+        let sse_res = app
+            .oneshot(
+                Request::builder()
+                    .uri("/api/v1/events")
+                    .header("Authorization", "Bearer ephemeral-test-token-123")
                     .body(axum::body::Body::empty())
                     .unwrap(),
             )

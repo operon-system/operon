@@ -17,19 +17,6 @@ fn extract_bearer_token(req: &Request) -> Option<&str> {
         .filter(|t| !t.is_empty())
 }
 
-fn extract_sse_query_token(req: &Request) -> Option<String> {
-    let query = req.uri().query()?;
-    for pair in query.split('&') {
-        if let Some(val) = pair.strip_prefix("token=") {
-            let trimmed = val.trim();
-            if !trimmed.is_empty() {
-                return Some(trimmed.to_string());
-            }
-        }
-    }
-    None
-}
-
 /// Enforces ephemeral loopback bearer authentication on all protected `/api/v1/*` routes
 /// when `AppState.daemon_token` is configured.
 pub async fn require_daemon_auth(
@@ -50,13 +37,7 @@ pub async fn require_daemon_auth(
         return next.run(req).await;
     }
 
-    let header_ok = extract_bearer_token(&req).is_some_and(|t| constant_time_eq(t, expected));
-    let sse_query_ok = !header_ok
-        && path == "/events"
-        && req.method() == Method::GET
-        && extract_sse_query_token(&req).is_some_and(|t| constant_time_eq(&t, expected));
-
-    if header_ok || sse_query_ok {
+    if extract_bearer_token(&req).is_some_and(|t| constant_time_eq(t, expected)) {
         return next.run(req).await;
     }
 
