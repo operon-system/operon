@@ -227,3 +227,117 @@ pub async fn download_snapshot_archive(
         .map_err(|e| ApiError::Internal(format!("Failed writing local archive: {}", e)))?;
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axum::{Json, Router, routing::post};
+    use serde_json::{Value, json};
+    use std::net::SocketAddr;
+    use tokio::net::TcpListener;
+
+    async fn spawn_mock_cloud(app: Router) -> SocketAddr {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            axum::serve(listener, app).await.unwrap();
+        });
+        addr
+    }
+
+    fn test_creds(addr: SocketAddr) -> DeviceCredentials {
+        DeviceCredentials {
+            cloud_url: Some(format!("http://{}", addr)),
+            api_key: Some("test-anon-key".to_string()),
+            device_id: "dev-1".to_string(),
+            device_token: "tok-1".to_string(),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn test_resolve_cloud_storage_key() {
+        assert_eq!(
+            resolve_cloud_storage_key("ws-123", "prof-abc"),
+            "ws-123/prof-abc.tar.zst"
+        );
+    }
+
+    #[tokio::test]
+    async fn test_acquire_remote_browser_lock_succeeds() {
+        let app = Router::new().route(
+            "/rest/v1/rpc/acquire_browser",
+            post(|Json(body): Json<Value>| async move {
+                assert_eq!(body["p_browser_id"], "prof-1");
+                assert_eq!(body["p_device_id"], "dev-1");
+                assert_eq!(body["p_device_token"], "tok-1");
+                Json(json!({ "success": true }))
+            }),
+        );
+        let addr = spawn_mock_cloud(app).await;
+        let creds = test_creds(addr);
+
+        let res = acquire_remote_browser_lock(&creds, "prof-1").await.unwrap();
+        assert_eq!(res["success"], json!(true));
+    }
+
+    #[tokio::test]
+    async fn test_acquire_remote_browser_lock_conflict() {
+        let app = Router::new().route(
+            "/rest/v1/rpc/acquire_browser",
+            post(|| async {
+                Json(json!({
+                    "success": false,
+                    "locked_by_device_id": "dev-other"
+                }))
+            }),
+        );
+        let addr = spawn_mock_cloud(app).await;
+        let creds = test_creds(addr);
+
+        let err = acquire_remote_browser_lock(&creds, "prof-1")
+            .await
+            .unwrap_err();
+        match err {
+            ApiError::Conflict(msg) => assert!(msg.contains("dev-other"), "msg was: {}", msg),
+            other => panic!("expected ApiError::Conflict, got {:?}", other),
+        }
+    }
+
+    #[tokio::test]
+    async fn test_release_remote_browser_lock_ok_and_error() {
+        let ok_app = Router::new().route(
+            "/rest/v1/rpc/release_browser",
+            post(|Json(body): Json<Value>| async move {
+                assert_eq!(body["p_browser_id"], "prof-1");
+                assert_eq!(body["p_storage_path"], "ws/prof-1.tar.zst");
+                assert_eq!(body["p_storage_size_bytes"], 42);
+                assert_eq!(body["p_storage_hash"], "sha256-abc");
+                Json(json!({ "success": true }))
+            }),
+        );
+        let ok_addr = spawn_mock_cloud(ok_app).await;
+        release_remote_browser_lock(
+            &test_creds(ok_addr),
+            "prof-1",
+            Some("ws/prof-1.tar.zst"),
+            Some(42),
+            Some("sha256-abc"),
+        )
+        .await
+        .unwrap();
+
+        let err_app = Router::new().route(
+            "/rest/v1/rpc/release_browser",
+            post(|| async { Json(json!({ "success": false, "error": "lease expired" })) }),
+        );
+        let err_addr = spawn_mock_cloud(err_app).await;
+        let err = release_remote_browser_lock(&test_creds(err_addr), "prof-1", None, None, None)
+            .await
+            .unwrap_err();
+        match err {
+            ApiError::Conflict(msg) => assert!(msg.contains("lease expired"), "msg was: {}", msg),
+            other => panic!("expected ApiError::Conflict, got {:?}", other),
+        }
+    }
+}

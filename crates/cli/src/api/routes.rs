@@ -763,4 +763,52 @@ mod tests {
         let res = app.oneshot(req).await.unwrap();
         assert_eq!(res.status(), StatusCode::BAD_REQUEST);
     }
+
+    #[tokio::test]
+    async fn test_auth_callback_rejects_missing_or_unknown_state() {
+        let mut state = create_test_state();
+        state.daemon_token = Some("ephemeral-test-token-123".to_string());
+        let app = create_router(state);
+
+        use axum::http::{Request, StatusCode};
+        use tower::ServiceExt;
+
+        // Missing state -> 400 Bad Request
+        let missing_state_req = Request::builder()
+            .method("GET")
+            .uri("/api/v1/auth/callback?token=dummy")
+            .body(axum::body::Body::empty())
+            .unwrap();
+        let missing_res = app.clone().oneshot(missing_state_req).await.unwrap();
+        assert_eq!(missing_res.status(), StatusCode::BAD_REQUEST);
+
+        // Blank state -> 400 Bad Request
+        let blank_state_req = Request::builder()
+            .method("GET")
+            .uri("/api/v1/auth/callback?token=dummy&state=%20%20")
+            .body(axum::body::Body::empty())
+            .unwrap();
+        let blank_res = app.clone().oneshot(blank_state_req).await.unwrap();
+        assert_eq!(blank_res.status(), StatusCode::BAD_REQUEST);
+
+        // Unknown state -> 400 Bad Request
+        let unknown_state_req = Request::builder()
+            .method("GET")
+            .uri("/api/v1/auth/callback?token=dummy&state=unknown")
+            .body(axum::body::Body::empty())
+            .unwrap();
+        let unknown_res = app.clone().oneshot(unknown_state_req).await.unwrap();
+        assert_eq!(unknown_res.status(), StatusCode::BAD_REQUEST);
+
+        // POST without state (with daemon auth) -> 400 Bad Request
+        let post_missing_req = Request::builder()
+            .method("POST")
+            .uri("/api/v1/auth/callback")
+            .header("Authorization", "Bearer ephemeral-test-token-123")
+            .header("content-type", "application/json")
+            .body(axum::body::Body::from(r#"{"token":"dummy"}"#))
+            .unwrap();
+        let post_res = app.oneshot(post_missing_req).await.unwrap();
+        assert_eq!(post_res.status(), StatusCode::BAD_REQUEST);
+    }
 }

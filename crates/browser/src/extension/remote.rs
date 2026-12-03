@@ -1,5 +1,6 @@
 use anyhow::{Result, anyhow};
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use std::path::PathBuf;
 
 use super::models::Extension;
@@ -146,6 +147,38 @@ pub async fn fetch_available_extensions() -> Result<Vec<RemoteExtensionManifest>
     Ok(results)
 }
 
+fn verify_sha256_hash(bytes: &[u8], expected_hash: Option<&str>) -> Result<()> {
+    let raw_expected = expected_hash
+        .map(str::trim)
+        .filter(|h| !h.is_empty())
+        .ok_or_else(|| anyhow!("Extension manifest is missing required SHA-256 hash"))?;
+
+    let normalized_expected = if raw_expected
+        .get(..7)
+        .is_some_and(|prefix| prefix.eq_ignore_ascii_case("sha256:"))
+    {
+        raw_expected[7..].trim()
+    } else {
+        raw_expected
+    }
+    .to_ascii_lowercase();
+
+    if normalized_expected.is_empty() {
+        return Err(anyhow!("Extension manifest has empty SHA-256 hash"));
+    }
+
+    let actual_hex = hex::encode(Sha256::digest(bytes));
+    if actual_hex != normalized_expected {
+        return Err(anyhow!(
+            "Extension hash mismatch: expected {}, got {}",
+            normalized_expected,
+            actual_hex
+        ));
+    }
+
+    Ok(())
+}
+
 /// Downloads, unpacks, and installs an extension from the scoop catalog
 pub async fn install_remote_extension(id: &str, force: bool) -> Result<Extension> {
     let available = fetch_available_extensions().await?;
@@ -203,6 +236,7 @@ pub async fn install_remote_extension(id: &str, force: bool) -> Result<Extension
     }
 
     let bytes = response.bytes().await?;
+    verify_sha256_hash(&bytes, manifest.hash.as_deref())?;
     let temp_zip =
         std::env::temp_dir().join(format!("ext_{}_{}.zip", manifest.id, std::process::id()));
     tokio::fs::write(&temp_zip, &bytes).await?;
@@ -265,4 +299,38 @@ pub async fn install_remote_extension(id: &str, force: bool) -> Result<Extension
         manifest.id
     );
     Ok(ext)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn verify_sha256_hash_accepts_valid_and_prefixed_hashes() {
+        let payload = b"operon-extension-archive-bytes";
+        let expected_hex = hex::encode(Sha256::digest(payload));
+
+        assert!(verify_sha256_hash(payload, Some(&expected_hex)).is_ok());
+        assert!(verify_sha256_hash(payload, Some(&format!("sha256:{expected_hex}"))).is_ok());
+        assert!(
+            verify_sha256_hash(
+                payload,
+                Some(&format!("SHA256:{}", expected_hex.to_uppercase()))
+            )
+            .is_ok()
+        );
+    }
+
+    #[test]
+    fn verify_sha256_hash_rejects_missing_empty_and_mismatched_hashes() {
+        let payload = b"operon-extension-archive-bytes";
+
+        assert!(verify_sha256_hash(payload, None).is_err());
+        assert!(verify_sha256_hash(payload, Some("   ")).is_err());
+        assert!(verify_sha256_hash(payload, Some("sha256:")).is_err());
+
+        let wrong_hex = "0".repeat(64);
+        let err = verify_sha256_hash(payload, Some(&wrong_hex)).unwrap_err();
+        assert!(err.to_string().contains("Extension hash mismatch"));
+    }
 }
