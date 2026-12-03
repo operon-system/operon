@@ -422,7 +422,7 @@ pub async fn run_server(
 
     let daemon_token = crate::core::daemon_auth::generate_daemon_token();
     let token_file_path =
-        crate::core::daemon_auth::write_daemon_token_file(&config.data_dir, &daemon_token)?;
+        crate::core::daemon_auth::write_canonical_daemon_token_file(&daemon_token)?;
     info!(
         "Loopback auth token written to {}",
         token_file_path.display()
