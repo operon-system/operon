@@ -183,3 +183,115 @@ impl SecretClient {
         Ok(raw.as_i64().unwrap_or(0))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::core::secrets::seal_box;
+    use axum::{Json, Router, routing::post};
+    use serde_json::{Value, json};
+    use std::sync::{Arc, Mutex};
+    use tokio::net::TcpListener;
+
+    #[test]
+    fn test_decode_b64_clean_strips_whitespace_and_rejects_invalid() {
+        let decoded = decode_b64_clean("SGVs\n bG8=\r\n").unwrap();
+        assert_eq!(decoded, b"Hello");
+        assert!(decode_b64_clean("!!!not-valid-base64!!!").is_err());
+    }
+
+    #[test]
+    fn test_aead_and_sealed_box_roundtrip() {
+        let kp = DeviceKeypair::generate();
+        let dek = [0x42u8; 32];
+        let sealed = seal_box(&kp.public, &dek).unwrap();
+        let unsealed = unseal_box(&kp.secret, &kp.public, &sealed).unwrap();
+        assert_eq!(unsealed.as_slice(), &dek);
+
+        let (ct, nonce) = aead_encrypt(&dek, b"top-secret-value");
+        assert_ne!(ct, b"top-secret-value");
+        let pt = aead_decrypt(&dek, &ct, &nonce).unwrap();
+        assert_eq!(pt, b"top-secret-value");
+    }
+
+    #[tokio::test]
+    async fn test_secret_client_push_and_pull_roundtrip() {
+        let dek = [0x5Au8; 32];
+        let stored_rows: Arc<Mutex<Vec<Value>>> = Arc::new(Mutex::new(Vec::new()));
+        let rows_put = stored_rows.clone();
+        let rows_fetch = stored_rows.clone();
+
+        let app = Router::new()
+            .route(
+                "/rest/v1/rpc/secret_register_device",
+                post(move |Json(body): Json<Value>| async move {
+                    let pk_b64 = body["p_public_key"].as_str().unwrap();
+                    let pk_bytes = decode_b64_clean(pk_b64).unwrap();
+                    let mut pk = [0u8; 32];
+                    pk.copy_from_slice(&pk_bytes);
+                    let sealed = seal_box(&pk, &dek).unwrap();
+                    Json(Value::String(B64.encode(sealed)))
+                }),
+            )
+            .route(
+                "/rest/v1/rpc/secret_put",
+                post(move |Json(body): Json<Value>| {
+                    let rows_put = rows_put.clone();
+                    async move {
+                        let name = body["p_name"].as_str().unwrap().to_string();
+                        let ciphertext = body["p_ciphertext"].as_str().unwrap().to_string();
+                        let nonce = body["p_nonce"].as_str().unwrap().to_string();
+                        rows_put.lock().unwrap().push(json!({
+                            "name": name,
+                            "ciphertext": ciphertext,
+                            "nonce": nonce,
+                        }));
+                        Json(json!({ "ok": true }))
+                    }
+                }),
+            )
+            .route(
+                "/rest/v1/rpc/secret_fetch",
+                post(move || {
+                    let rows_fetch = rows_fetch.clone();
+                    async move {
+                        let rows = rows_fetch.lock().unwrap().clone();
+                        Json(Value::Array(rows))
+                    }
+                }),
+            );
+
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            axum::serve(listener, app).await.unwrap();
+        });
+
+        let client = SecretClient {
+            client: reqwest::Client::new(),
+            cloud_url: format!("http://{}", addr),
+            anon_key: "test-anon-key".to_string(),
+            device_id: "dev-1".to_string(),
+            device_token: "tok-1".to_string(),
+            keypair: DeviceKeypair::generate(),
+        };
+
+        let mut secrets = BTreeMap::new();
+        secrets.insert("API_KEY".to_string(), "super-secret-123".to_string());
+        secrets.insert("DB_PASS".to_string(), "hunter2".to_string());
+
+        let pushed = client.push(&secrets).await.unwrap();
+        assert_eq!(pushed, 2);
+
+        {
+            let wire_rows = stored_rows.lock().unwrap();
+            assert_eq!(wire_rows.len(), 2);
+            let serialized = serde_json::to_string(&*wire_rows).unwrap();
+            assert!(!serialized.contains("super-secret-123"));
+            assert!(!serialized.contains("hunter2"));
+        }
+
+        let pulled = client.pull().await.unwrap();
+        assert_eq!(pulled, secrets);
+    }
+}

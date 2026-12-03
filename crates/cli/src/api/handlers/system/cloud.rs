@@ -14,6 +14,40 @@ use super::types::{
     DesktopAuthStartResponse,
 };
 
+async fn load_credentials_for_state(
+    data_dir: &str,
+) -> Option<crate::infrastructure::cloud::DeviceCredentials> {
+    #[cfg(not(test))]
+    {
+        crate::infrastructure::cloud_reporter::CloudReporter::load_credentials(data_dir).await
+    }
+    #[cfg(test)]
+    {
+        let path = std::path::Path::new(data_dir).join(".identity.json");
+        let content = tokio::fs::read_to_string(&path).await.ok()?;
+        serde_json::from_str(&content).ok()
+    }
+}
+
+async fn logout_for_state(
+    data_dir: &str,
+) -> Result<bool, Box<dyn std::error::Error + Send + Sync>> {
+    #[cfg(not(test))]
+    {
+        crate::infrastructure::cloud_reporter::CloudReporter::logout(data_dir).await
+    }
+    #[cfg(test)]
+    {
+        let path = std::path::Path::new(data_dir).join(".identity.json");
+        if path.exists() {
+            tokio::fs::remove_file(&path).await?;
+            Ok(true)
+        } else {
+            Ok(false)
+        }
+    }
+}
+
 #[utoipa::path(
     tag = "System",
     get,
@@ -28,10 +62,7 @@ use super::types::{
 pub async fn get_cloud_status(State(state): State<crate::AppState>) -> impl IntoResponse {
     let cloud_url = state.config.cloud_url.clone();
     let enabled = cloud_url.is_some();
-    let creds = crate::infrastructure::cloud_reporter::CloudReporter::load_credentials(
-        &state.config.data_dir,
-    )
-    .await;
+    let creds = load_credentials_for_state(&state.config.data_dir).await;
     let fingerprint =
         crate::infrastructure::cloud_reporter::CloudReporter::generate_machine_fingerprint();
 
@@ -229,8 +260,7 @@ pub async fn cloud_login(
     )
 )]
 pub async fn cloud_logout(State(state): State<crate::AppState>) -> impl IntoResponse {
-    match crate::infrastructure::cloud_reporter::CloudReporter::logout(&state.config.data_dir).await
-    {
+    match logout_for_state(&state.config.data_dir).await {
         Ok(_) => {
             let _ = state.tx.send(
                 serde_json::json!({
@@ -491,5 +521,131 @@ pub async fn desktop_auth_callback_post(
             }),
         )
             .into_response(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::AppState;
+    use crate::api::routes::create_router;
+    use crate::config::AppConfig;
+    use crate::infrastructure::db::OperonDbPool;
+    use axum::body::Body;
+    use axum::http::{Request, StatusCode};
+    use serde_json::{Value, json};
+    use std::collections::HashMap;
+    use std::path::PathBuf;
+    use std::sync::Arc;
+    use tower::ServiceExt;
+
+    struct TempDirGuard(PathBuf);
+    impl Drop for TempDirGuard {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn create_isolated_state() -> (AppState, TempDirGuard) {
+        let dir = std::env::temp_dir().join(format!(
+            "operon_cloud_handler_test_{}_{}",
+            std::process::id(),
+            uuid::Uuid::new_v4()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+
+        let db = OperonDbPool::new_in_memory().unwrap();
+        let mut cfg = AppConfig::load();
+        cfg.data_dir = dir.to_string_lossy().to_string();
+        cfg.cloud_url = None;
+        let (tx, _rx) = tokio::sync::broadcast::channel(16);
+        let (worker_tx, _worker_rx) = tokio::sync::broadcast::channel(16);
+
+        let state = AppState {
+            db,
+            config: Arc::new(cfg),
+            tx,
+            worker_tx,
+            active_jobs: Arc::new(tokio::sync::RwLock::new(HashMap::new())),
+            daemon_token: None,
+        };
+        (state, TempDirGuard(dir))
+    }
+
+    #[tokio::test]
+    async fn test_get_cloud_status_unauthenticated() {
+        let (state, _guard) = create_isolated_state();
+        let app = create_router(state);
+
+        let res = app
+            .oneshot(
+                Request::builder()
+                    .method("GET")
+                    .uri("/api/v1/system/cloud/status")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+        let bytes = axum::body::to_bytes(res.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        let payload: Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(payload["enrolled"], json!(false));
+        assert!(payload["deviceId"].is_null());
+    }
+
+    #[tokio::test]
+    async fn test_start_desktop_auth_returns_state_nonce() {
+        let (state, _guard) = create_isolated_state();
+        let app = create_router(state);
+
+        let res = app
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/system/cloud/auth/start")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+        let bytes = axum::body::to_bytes(res.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        let payload: Value = serde_json::from_slice(&bytes).unwrap();
+        let nonce = payload["state"].as_str().unwrap();
+        assert!(!nonce.is_empty());
+        let auth_url = payload["authUrl"].as_str().unwrap();
+        assert!(
+            auth_url.contains(&format!("state={}", nonce)),
+            "authUrl '{}' missing state nonce '{}'",
+            auth_url,
+            nonce
+        );
+    }
+
+    #[tokio::test]
+    async fn test_cloud_logout_without_identity_file_succeeds() {
+        let (state, _guard) = create_isolated_state();
+        let app = create_router(state);
+
+        let res = app
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/system/cloud/logout")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+        let bytes = axum::body::to_bytes(res.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        let payload: Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(payload["success"], json!(true));
     }
 }
