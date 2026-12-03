@@ -168,23 +168,17 @@ function suiteFingerprint(name, steps) {
     } else if (name === 'glossary') {
       hashFile(hash, path.join(ROOT, 'GLOSSARY.json'));
       hashFile(hash, path.join(ROOT, 'scripts', 'check-glossary.mjs'));
-      hashGitRepo(hash, path.join(ROOT, 'console'));
+      hashGitRepo(hash, path.join(ROOT, 'console'), [
+        'apps/*/src/locales/langs/en-US/*.json',
+        'packages/locales/src/langs/en-US/*.json',
+      ]);
       hashGitRepo(hash, ROOT, [
-        'crates',
-        'supabase/migrations',
-        'supabase/seed.sql',
-        'supabase/snippets',
         'docs/specs',
-        'docs/adr',
         'docs/README.md',
         'README.md',
         'CONSTRAINTS.md',
         'CONTRIBUTING.md',
         'AGENTS.md',
-        'SECURITY.md',
-        'CODE_OF_CONDUCT.md',
-        '.github',
-        '.vscode',
       ]);
     } else if (name === 'vscode') {
       hashGitRepo(hash, ROOT, ['extensions/vscode']);

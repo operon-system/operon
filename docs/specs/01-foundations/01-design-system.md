@@ -85,7 +85,20 @@ Audit of the current `console` implementation identified the following concrete 
 
 ---
 
-## 6. Verification
+## 6. Empty Table & State Contract
+
+All table and list empty states (`DataTable`, `Browsers`, `Tasks`, `Actions`) must follow one uniform structure using `@operon-core/shadcn-ui` `Empty`:
+
+1. **No icons:** Omit `<EmptyMedia>` in table/list empty states (`EmptyHeader` contains text only).
+2. **Height and frame:** Use `<Empty class="min-h-[200px]">` inside `DataTable`, and `<Empty class="min-h-[200px] border">` when standalone outside a table.
+3. **Copy structure:**
+   - **Empty collection (`!isFiltered`):** `<EmptyTitle>` uses `"No <resource> yet"` (e.g. `"No browser profiles yet"`, `"No tasks yet"`, `"No workflow runs yet"`), paired with a 1-sentence `<EmptyDescription>` (e.g. `"Create a task to start."`).
+   - **Filtered empty (`isFiltered`):** `<EmptyTitle>` uses `"No matching <resource>"` paired with `<EmptyDescription>` (`"No <resource> match your search."`).
+4. **Action gating:** Render `"Clear all filters"` (`variant="outline"`, `size="sm"`) only when `isFiltered` is true. When `!isFiltered`, render at most one primary creation/run `<Button size="sm" variant="outline">` (or none).
+
+---
+
+## 7. Verification
 
 ```bash
 pnpm --dir console check

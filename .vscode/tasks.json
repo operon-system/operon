@@ -23,6 +23,13 @@
       "problemMatcher": []
     },
     {
+      "label": "ci: vscode",
+      "type": "shell",
+      "command": "node scripts/local-ci.mjs vscode",
+      "group": "test",
+      "problemMatcher": []
+    },
+    {
       "label": "ci: docker",
       "type": "shell",
       "command": "node scripts/local-ci.mjs docker",
