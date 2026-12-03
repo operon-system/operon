@@ -305,17 +305,25 @@ async fn process_desktop_auth_payload(
     state: &crate::AppState,
     params: &DesktopAuthCallbackParams,
 ) -> Result<(Option<String>, Option<String>), (StatusCode, String)> {
-    // 1. Validate CSRF state nonce if provided
-    let is_valid_state = if let Some(ref st) = params.state {
-        if let Ok(mut map) = PENDING_AUTH_NONCES.lock() {
-            let now = Instant::now();
-            map.retain(|_, created_at| now.duration_since(*created_at) < Duration::from_secs(600));
-            map.remove(st).is_some()
-        } else {
-            true
+    // 1. Validate CSRF state nonce (fail closed if missing, blank, unknown, expired, or lock poisoned)
+    let is_valid_state = match params
+        .state
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        Some(st) => {
+            if let Ok(mut map) = PENDING_AUTH_NONCES.lock() {
+                let now = Instant::now();
+                map.retain(|_, created_at| {
+                    now.duration_since(*created_at) < Duration::from_secs(600)
+                });
+                map.remove(st).is_some()
+            } else {
+                false
+            }
         }
-    } else {
-        true
+        None => false,
     };
 
     if !is_valid_state {

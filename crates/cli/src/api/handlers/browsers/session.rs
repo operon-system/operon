@@ -4,7 +4,9 @@ use crate::core::browser::archive::{
     get_browsers_base_path, unzip_browser_folder, zip_browser_folder,
 };
 use crate::core::browser::manager::{BrowserManager, BrowserManagerOptions, browser_registry};
-use crate::core::browser::profile_config::{is_valid_id, push_antidetect_args};
+use crate::core::browser::profile_config::{
+    is_valid_id, push_antidetect_args, sanitize_startup_flags, validate_proxy_uri,
+};
 use crate::core::error::ApiError;
 use crate::infrastructure::cloud::browser_sync::{
     acquire_remote_browser_lock, download_snapshot_archive, release_remote_browser_lock,
@@ -76,10 +78,37 @@ pub async fn start_browser(
     let req: StartBrowserSessionRequest = if body.is_empty() {
         StartBrowserSessionRequest::default()
     } else {
-        serde_json::from_slice(&body).unwrap_or_default()
+        serde_json::from_slice::<StartBrowserSessionRequest>(&body)
+            .map_err(|e| ApiError::BadRequest(format!("Invalid JSON payload: {e}")))?
     };
     let resp = launch_browser_session(&state, &browser_id, req).await?;
     Ok(Json(resp))
+}
+
+fn validate_startup_url(raw: &str) -> Result<Option<String>, ApiError> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Ok(None);
+    }
+    if trimmed.starts_with('-') {
+        return Err(ApiError::BadRequest(format!(
+            "Invalid startup URL '{}': cannot start with '-'",
+            trimmed
+        )));
+    }
+    let lower = trimmed.to_ascii_lowercase();
+    let has_valid_scheme = lower
+        .strip_prefix("https://")
+        .or_else(|| lower.strip_prefix("http://"))
+        .or_else(|| lower.strip_prefix("about:"))
+        .is_some_and(|rest| !rest.is_empty());
+    if !has_valid_scheme {
+        return Err(ApiError::BadRequest(format!(
+            "Invalid startup URL '{}': expected http://, https://, or about: scheme",
+            trimmed
+        )));
+    }
+    Ok(Some(trimmed.to_string()))
 }
 
 pub(crate) async fn launch_browser_session(
@@ -91,6 +120,28 @@ pub(crate) async fn launch_browser_session(
         return Err(ApiError::BadRequest("Invalid browser ID".to_string()));
     }
     let browser_id = browser_id.to_string();
+
+    let validated_proxy = validate_proxy_uri(req.proxy.as_deref())?;
+    let validated_args = match req.args.as_deref() {
+        Some(extra_args) => Some(sanitize_startup_flags(extra_args)?),
+        None => None,
+    };
+    let validated_startup_urls = match req.startup_urls {
+        Some(ref urls) => {
+            let mut clean_urls = Vec::with_capacity(urls.len());
+            for url in urls {
+                if let Some(valid) = validate_startup_url(url)? {
+                    clean_urls.push(valid);
+                }
+            }
+            Some(clean_urls)
+        }
+        None => None,
+    };
+    let validated_start_url = match req.start_url.as_deref() {
+        Some(url) => validate_startup_url(url)?,
+        None => None,
+    };
 
     let _lock =
         crate::core::browser::worker_coordinator::get_browser_launcher_lock(&browser_id).await;
@@ -261,7 +312,7 @@ pub(crate) async fn launch_browser_session(
         custom_args.push(format!("--timezone={}", tz));
     }
 
-    let effective_proxy = req.proxy.or(db_proxy).or(pool_proxy_uri);
+    let effective_proxy = validated_proxy.or(db_proxy).or(pool_proxy_uri);
     let has_proxy = effective_proxy
         .as_deref()
         .is_some_and(|p| !p.trim().is_empty());
@@ -291,22 +342,21 @@ pub(crate) async fn launch_browser_session(
         }
     }
 
-    if let Some(ref extra_args) = req.args {
+    if let Some(ref extra_args) = validated_args {
         custom_args.extend(extra_args.clone());
     }
 
-    for url in req.startup_urls.unwrap_or(db_urls) {
+    for url in validated_startup_urls.unwrap_or(db_urls) {
         let clean = url.trim();
         if !clean.is_empty() && !custom_args.iter().any(|a| a == clean) {
             custom_args.push(clean.to_string());
         }
     }
 
-    if let Some(ref start_url) = req.start_url
-        && !start_url.trim().is_empty()
-        && !custom_args.iter().any(|a| a == start_url.trim())
+    if let Some(ref start_url) = validated_start_url
+        && !custom_args.iter().any(|a| a == start_url)
     {
-        custom_args.push(start_url.trim().to_string());
+        custom_args.push(start_url.clone());
     }
 
     let headless = req.headless.unwrap_or(app_settings.browser.headless);
@@ -512,4 +562,117 @@ pub async fn stop_browser(
         status: "success".to_string(),
         message: msg.to_string(),
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::config::AppConfig;
+    use crate::infrastructure::db::OperonDbPool;
+    use axum::http::StatusCode;
+    use axum::response::IntoResponse;
+    use std::collections::HashMap;
+    use std::sync::Arc;
+
+    fn create_test_state() -> AppState {
+        let db = OperonDbPool::new_in_memory().unwrap();
+        let config = Arc::new(AppConfig::load());
+        let (tx, _) = tokio::sync::broadcast::channel(16);
+        let (worker_tx, _) = tokio::sync::broadcast::channel(16);
+        AppState {
+            db,
+            config,
+            tx,
+            worker_tx,
+            active_jobs: Arc::new(tokio::sync::RwLock::new(HashMap::new())),
+            daemon_token: None,
+        }
+    }
+
+    #[tokio::test]
+    async fn start_browser_rejects_malformed_json() {
+        let state = create_test_state();
+        let err = start_browser(
+            State(state),
+            Path("prf_test".to_string()),
+            Bytes::from_static(b"{not-valid-json"),
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(err, ApiError::BadRequest(_)));
+        assert_eq!(err.into_response().status(), StatusCode::BAD_REQUEST);
+    }
+
+    #[tokio::test]
+    async fn launch_browser_session_rejects_blocked_args_and_invalid_proxy() {
+        let state = create_test_state();
+
+        let err = launch_browser_session(
+            &state,
+            "prf_test",
+            StartBrowserSessionRequest {
+                args: Some(vec!["--no-sandbox".to_string()]),
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(err, ApiError::BadRequest(_)));
+        assert_eq!(err.into_response().status(), StatusCode::BAD_REQUEST);
+
+        let proxy_err = launch_browser_session(
+            &state,
+            "prf_test",
+            StartBrowserSessionRequest {
+                proxy: Some("ftp://127.0.0.1:21".to_string()),
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(proxy_err, ApiError::BadRequest(_)));
+    }
+
+    #[tokio::test]
+    async fn launch_browser_session_rejects_invalid_start_and_startup_urls() {
+        let state = create_test_state();
+
+        let flag_url_err = launch_browser_session(
+            &state,
+            "prf_test",
+            StartBrowserSessionRequest {
+                start_url: Some("--remote-debugging-port=9222".to_string()),
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(flag_url_err, ApiError::BadRequest(_)));
+        assert_eq!(
+            flag_url_err.into_response().status(),
+            StatusCode::BAD_REQUEST
+        );
+
+        let bad_scheme_err = launch_browser_session(
+            &state,
+            "prf_test",
+            StartBrowserSessionRequest {
+                startup_urls: Some(vec!["file:///etc/passwd".to_string()]),
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(bad_scheme_err, ApiError::BadRequest(_)));
+
+        assert_eq!(
+            validate_startup_url("https://example.com").unwrap(),
+            Some("https://example.com".to_string())
+        );
+        assert_eq!(
+            validate_startup_url("about:blank").unwrap(),
+            Some("about:blank".to_string())
+        );
+        assert_eq!(validate_startup_url("   ").unwrap(), None);
+    }
 }
