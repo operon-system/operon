@@ -1,34 +1,31 @@
 # Operon Documentation
 
-Contracts, glossary, ADRs, and delivery specs for `operon-system/operon`.
+Contracts, glossary, and delivery specs for `operon-system/operon`.
 
 ## Core Contracts
 
-- [`CONSTRAINTS.md`](../CONSTRAINTS.md) — Core rules (process isolation, local storage, RLS/Vault, CI gates).
-- [`GLOSSARY.json`](../GLOSSARY.json) — Canonical domain terms & naming rules (`node scripts/check-glossary.mjs`).
-- [`CONTRIBUTING.md`](../CONTRIBUTING.md) — Setup, local dev, `db-reset`, updater simulation, local CI, and releases.
+- [`CONSTRAINTS.md`](../CONSTRAINTS.md): Core rules for process isolation, local storage, Row-Level Security (RLS), Vault, and CI gates.
+- [`GLOSSARY.json`](../GLOSSARY.json): Canonical domain terms and Simple English rules (`node scripts/check-glossary.mjs`).
+- [`CONTRIBUTING.md`](../CONTRIBUTING.md): Setup, local development, `db-reset`, updater simulation, local CI, and releases.
 
-## Architecture Decisions (`adr/`)
+## Specifications and Status (`specs/`)
 
-- [ADR-0001: Kernel Architecture & Micro-App Isolation](adr/0001-kernel-architecture.md)
-- [ADR-0003: Canonical Workspace Terminology](adr/0003-workspace-term.md)
-- [ADR-0004: Single Local SQLite Ownership](adr/0004-dual-local-db-boundary.md)
+Full lifecycle index: [`specs/README.md`](specs/README.md).
 
-## Specifications & Status (`specs/`)
-
-| Area | Spec | Status | Summary |
-| :--- | :--- | :--- | :--- |
-| **CI/CD** | [`000-cicd/001-github-cloudflare.md`](specs/000-cicd/001-github-cloudflare.md) | `implemented` | GitHub Actions, Gitleaks, Cloudflare Pages, and Secrets policy |
-| **CI/CD** | [`000-cicd/002-ci-log-viewer.md`](specs/000-cicd/002-ci-log-viewer.md) | `implemented` | Actions CI log viewer (`@operon/actions`) & MCP `logs_read` |
-| **Kernel** | [`001-kernel/001-shell.md`](specs/001-kernel/001-shell.md) | `implemented` | `@operon/kernel`, `host shell` boundaries & code route SSOT pointers |
-| **Auth** | [`002-auth/001-session.md`](specs/002-auth/001-session.md) | `draft` | Desktop loopback pairing implemented; offline session cache & revocation planned |
-| **Workspace** | [`003-workspace/001-management.md`](specs/003-workspace/001-management.md) | `implemented` | Multi-workspace CRUD, `WorkspaceSelector` & daemon switching |
-| **Sync & Cloud** | [`004-data-sync/001-erd-sync.md`](specs/004-data-sync/001-erd-sync.md) | `implemented` | Local SQLite, Supabase migrations, `public.*` RPCs & Encrypted Secrets (next: `supabase db reset` check) |
-| **CLI** | [`005-cli/001-overview.md`](specs/005-cli/001-overview.md) | `implemented` | `operon` / `opn` CLI, `daemon :8765`, install scripts, Desktop app & self-update |
-| **Daemon** | [`005-cli/002-daemon-gateway.md`](specs/005-cli/002-daemon-gateway.md) | `implemented` | `OperonDbPool` SQLite WAL pool, `daemon.token` auth, OpenAPI SSOT & SSE |
-| **MCP** | [`005-cli/003-mcp-server.md`](specs/005-cli/003-mcp-server.md) | `implemented` | `operon mcp` stdio server (`status`, `cloud_whoami`, `browser_status`, `tree`, `logs_read`) |
-| **Browsers** | [`006-browsers/001-browsers.md`](specs/006-browsers/001-browsers.md) | `implemented` | Antidetect browser core, `ProxyForwarder`, Proxy Pool, CDP contract, Cookie I/O, Trash & Cloud sync |
-| **Tasks** | [`007-tasks/001-tasks-and-jobs.md`](specs/007-tasks/001-tasks-and-jobs.md) | `implemented` | `Task` CRUD ↔ `browser profile` rules implemented; automated `job` execution deferred |
-| **Design UI** | [`008-design-ui/001-design-system.md`](specs/008-design-ui/001-design-system.md) | `implemented` | Core UI boundaries, typography scale & Shadcn-native z-index ladder (`0`–`85`) |
-| **SDK** | [`009-sdk/001-operon-sdk.md`](specs/009-sdk/001-operon-sdk.md) | `implemented` | `@operon/sdk` typed client, `createDaemonEndpointFetch`, `subscribeOperonEvents` & auth headers |
-| **VS Code** | [`010-extensions/001-vscode.md`](specs/010-extensions/001-vscode.md) | `implemented` | `operon-vscode` extension (`browser profile`s, `task`s, `daemon` processes & `.vscode/mcp.json`) |
+| Phase | Spec ID | File | Status | Summary |
+| :--- | :--- | :--- | :--- | :--- |
+| **01. Foundations** | `SPEC-0100` | [`01-foundations/00-coding-conventions.md`](specs/01-foundations/00-coding-conventions.md) | `implemented` | Coding conventions, `GLOSSARY.json`, and Simple English standards |
+| | `SPEC-0101` | [`01-foundations/01-design-system.md`](specs/01-foundations/01-design-system.md) | `implemented` | Core UI boundaries, typography scale, and Shadcn-native z-index ladder (`0`–`85`) |
+| | `SPEC-0102` | [`01-foundations/02-data-and-sync.md`](specs/01-foundations/02-data-and-sync.md) | `implemented` | Local SQLite, Supabase migrations, `public.*` RPCs, and encrypted `secret` stores |
+| | `SPEC-0103` | [`01-foundations/03-daemon-gateway.md`](specs/01-foundations/03-daemon-gateway.md) | `implemented` | `OperonDbPool` SQLite WAL pool, `daemon.token` auth, OpenAPI SSOT, and SSE |
+| | `SPEC-0104` | [`01-foundations/04-operon-sdk.md`](specs/01-foundations/04-operon-sdk.md) | `implemented` | `@operon/sdk` typed client, `createDaemonEndpointFetch`, `subscribeOperonEvents`, and auth headers |
+| **02. Platform** | `SPEC-0201` | [`02-platform/01-auth-and-session.md`](specs/02-platform/01-auth-and-session.md) | `draft` | Desktop loopback pairing, Supabase auth, and session boundary |
+| | `SPEC-0202` | [`02-platform/02-workspace.md`](specs/02-platform/02-workspace.md) | `implemented` | Multi-workspace CRUD, `WorkspaceSelector`, and `daemon` switching |
+| | `SPEC-0203` | [`02-platform/03-host-shell-kernel.md`](specs/02-platform/03-host-shell-kernel.md) | `implemented` | `@operon/kernel`, `host shell` boundaries, and code route SSOT pointers |
+| **03. Core Product** | `SPEC-0301` | [`03-core-product/01-browsers.md`](specs/03-core-product/01-browsers.md) | `implemented` | Antidetect browser core, `ProxyForwarder`, `proxy pool`, Chrome DevTools Protocol (CDP) contract, cookie I/O, Trash, and Cloud sync |
+| | `SPEC-0302` | [`03-core-product/02-tasks-and-jobs.md`](specs/03-core-product/02-tasks-and-jobs.md) | `implemented` | `Task` CRUD and `browser profile` rules; automated `job` execution deferred |
+| **04. Surfaces & Tooling** | `SPEC-0401` | [`04-surfaces-tooling/01-cli-overview.md`](specs/04-surfaces-tooling/01-cli-overview.md) | `implemented` | `operon` / `opn` CLI, `daemon :8765`, install scripts, Desktop app, and self-update |
+| | `SPEC-0402` | [`04-surfaces-tooling/02-mcp-server.md`](specs/04-surfaces-tooling/02-mcp-server.md) | `implemented` | `operon mcp` stdio server (`status`, `cloud_whoami`, `browser_status`, `tree`, `logs_read`) |
+| | `SPEC-0403` | [`04-surfaces-tooling/03-vscode-extension.md`](specs/04-surfaces-tooling/03-vscode-extension.md) | `implemented` | `operon-vscode` extension (`browser profiles`, `tasks`, `daemon` processes, and `.vscode/mcp.json`) |
+| **05. Delivery & Ops** | `SPEC-0501` | [`05-delivery-ops/01-github-cloudflare.md`](specs/05-delivery-ops/01-github-cloudflare.md) | `implemented` | GitHub Actions, Gitleaks, Cloudflare Pages, and Secrets policy |
+| | `SPEC-0502` | [`05-delivery-ops/02-ci-log-viewer.md`](specs/05-delivery-ops/02-ci-log-viewer.md) | `implemented` | Actions CI log viewer (`@operon/actions`) and MCP `logs_read` |

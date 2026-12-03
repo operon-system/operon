@@ -53,7 +53,10 @@ where
     let exe = browser::resolve_executable_path("chromium")
         .await
         .map_err(|e| {
-            ApiError::Internal(format!("Antidetect browser runtime unavailable: {}", e))
+            ApiError::Internal(format!(
+                "Browser driver is not available: {}. Run 'opn browser install' to install it.",
+                e
+            ))
         })?;
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
         .await

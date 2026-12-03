@@ -196,7 +196,7 @@ pub async fn create_proxy(
             .to_ascii_lowercase();
         if !matches!(proto.as_str(), "http" | "https" | "socks5" | "socks5h") {
             return Err(ApiError::BadRequest(format!(
-                "Unsupported proxy protocol '{}'",
+                "Proxy protocol '{}' is not supported. Use http, https, socks5, or socks5h.",
                 proto
             )));
         }
@@ -205,11 +205,17 @@ pub async fn create_proxy(
             .as_deref()
             .map(str::trim)
             .filter(|s| !s.is_empty())
-            .ok_or_else(|| ApiError::BadRequest("Proxy host is required".to_string()))?
+            .ok_or_else(|| {
+                ApiError::BadRequest(
+                    "Proxy host is required. Enter a hostname or IP address.".to_string(),
+                )
+            })?
             .to_string();
-        let port = req
-            .port
-            .ok_or_else(|| ApiError::BadRequest("Proxy port is required".to_string()))?;
+        let port = req.port.ok_or_else(|| {
+            ApiError::BadRequest(
+                "Proxy port is required. Enter a port number from 1 to 65535.".to_string(),
+            )
+        })?;
         (proto, host, port, req.username, req.password)
     };
 

@@ -18,7 +18,7 @@ irm https://raw.githubusercontent.com/operon-system/operon/main/crates/cli/insta
 
 - [Project Overview](../../README.md)
 - [Documentation Index & Specs](../../docs/README.md)
-- [CLI Spec](../../docs/specs/005-cli/001-overview.md)
+- [CLI Spec](../../docs/specs/04-surfaces-tooling/01-cli-overview.md)
 
 ## License
 

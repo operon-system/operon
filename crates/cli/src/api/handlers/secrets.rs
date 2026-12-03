@@ -326,6 +326,6 @@ pub async fn rotate_secrets(
     Ok(Json(SecretOpResult {
         ok: true,
         affected: n,
-        message: format!("Rotated workspace DEK — re-encrypted {} credential(s).", n),
+        message: format!("Rotated the workspace DEK and re-encrypted {} secret(s).", n),
     }))
 }

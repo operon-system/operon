@@ -2,7 +2,7 @@
 
 # Operon
 
-**Local-first antidetect browser manager and CDP server in Rust**
+Local-first browser manager and Chrome DevTools Protocol (CDP) server in Rust.
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Rust](https://img.shields.io/badge/Rust-2024%20Edition-orange?logo=rust)](https://www.rust-lang.org)
@@ -17,7 +17,7 @@
 
 ## Overview
 
-Operon is a local-first antidetect browser manager and CDP server built in Rust, backed by a Supabase cloud control plane and a Vue 3 / Tauri v2 Console (`host shell`, `kernel`, `micro-app`).
+Operon is a local-first browser manager and Chrome DevTools Protocol (CDP) server written in Rust. It uses a Supabase cloud control plane and a Vue 3 and Tauri v2 Console (`host shell`, `kernel`, `micro-app`).
 
 - **Docs & Specs:** [docs/README.md](docs/README.md)
 - **Standard Glossary:** [GLOSSARY.json](GLOSSARY.json)
@@ -42,13 +42,13 @@ cd operon
 cp .env.example .env
 ```
 
-**Docker:**
+### Docker
 ```bash
 docker compose up -d
 ```
 - Daemon API: `http://localhost:8765` | Console: `http://localhost:5666`
 
-**Local dev:**
+### Local development
 ```bash
 # Core (Rust)
 cargo check --workspace
@@ -63,17 +63,17 @@ pnpm --dir console dev:desktop  # desktop
 node scripts/db-reset.mjs
 ```
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) for local CI checks, `db-reset` options, and Cloudflare/release deployment workflows.
+See [CONTRIBUTING.md](CONTRIBUTING.md) for local CI checks, `db-reset` flags, and Cloudflare or release pipelines.
 
 ## CLI
 
 ```bash
 opn daemon status
-opn daemon start --cloud --claim
+opn daemon start --cloud
 opn browser launch "Campaign-US" --proxy socks5://127.0.0.1:1080
 opn secret list
 ```
 
 ## License
 
-MIT — see [LICENSE](LICENSE).
+Licensed under MIT. See [LICENSE](LICENSE).

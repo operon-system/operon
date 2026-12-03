@@ -1,30 +1,30 @@
-# Operon — Agent Directives
+# Operon Agent Directives
 
-> **Contracts:** [`./CONSTRAINTS.md`](./CONSTRAINTS.md) (invariants) · [`./GLOSSARY.json`](./GLOSSARY.json) (domain terms & Simple English rules for code, UI, docs, and business content). Never weaken or bypass assertions.
+Contracts: [`./CONSTRAINTS.md`](./CONSTRAINTS.md) (invariants) and [`./GLOSSARY.json`](./GLOSSARY.json) (domain terms and Simple English rules for code, UI, docs, and business content). Never weaken or bypass assertions.
 
 ## 1. Architecture
 
 Two decoupled planes:
-1. **Device-Local Plane:** Local `daemon` (`opn`, `:8765`) handling Chromium hardware isolation, `browser profile` / `browser session` runs, and offline work.
-2. **Cloud Control Plane:** Supabase Postgres handling multi-`workspace` state, `SKIP LOCKED` job leases, and Vault KEK/DEK encryption.
+1. Device-Local Plane: The local `daemon` (`opn`, `:8765`) handles Chromium hardware isolation, `browser profile` or `browser session` runs, and offline work.
+2. Cloud Control Plane: Supabase Postgres handles multi-`workspace` state, `SKIP LOCKED` job leases, and Vault Key-Encryption-Key (KEK) / Data-Encryption-Key (DEK) encryption.
 
-**Precedence:** `CONSTRAINTS.md` → `GLOSSARY.json` → DDL Schemas → `docs/specs/` & `docs/adr/` → Submodule `AGENTS.md` → Agent reasoning.
-- **Anti-Hallucination & Fail-Fast:** Never invent CLI flags, columns, or endpoints; never add shims or fallback chains to hide schema drift.
+Precedence: `CONSTRAINTS.md` -> `GLOSSARY.json` -> DDL Schemas -> `docs/specs/` -> Submodule `AGENTS.md` -> Agent reasoning.
+- Anti-hallucination and fail-fast: Never invent CLI flags, columns, or endpoints. Never add shims or fallback chains to hide schema drift.
 
 ## 2. Subsystems
 
 | Subsystem | Path | Stack | Role |
 | :--- | :--- | :--- | :--- |
-| **CLI / Daemon** | `./crates/cli` | Rust (Axum, Clap, Tokio) | `operon` binary (`opn` alias), local `daemon` API (`:8765`), SQLite & cloud sync. |
-| **Browser** | `./crates/browser` | Rust (CDP, PRNG) | Stealth Chromium launcher, proxy bridge, cookies, & `browser profile` isolation. |
-| **Cloud** | `./supabase` | Supabase (Postgres, RLS, Vault) | Control plane migrations, `public.*` RPCs, seeds & SQL checks. |
-| **Console** | `./console` | Vue 3, Shadcn, Tauri v2 | `host shell`, `kernel`, `micro-app` modules (`operon-system/console`). |
-| **Docs** | `./docs` | Markdown, Kanban | Glossary, ADRs, specs, index (`docs/README.md`). |
-| **CI/CD** | `./.github` | GitHub Actions | Centralized workflows for Rust, `console`, Docker. |
+| CLI / Daemon | `./crates/cli` | Rust (Axum, Clap, Tokio) | `operon` binary (`opn` alias), local `daemon` API (`:8765`), SQLite and cloud sync. |
+| Browser | `./crates/browser` | Rust (CDP, PRNG) | Stealth Chromium launcher, proxy bridge, cookies, and `browser profile` isolation. |
+| Cloud | `./supabase` | Supabase (Postgres, RLS, Vault) | Control plane migrations, `public.*` RPCs, seeds, and SQL checks. |
+| Console | `./console` | Vue 3, Shadcn, Tauri v2 | `host shell`, `kernel`, `micro-app` modules (`operon-system/console`). |
+| Docs | `./docs` | Markdown, Kanban | Glossary, specs, index (`docs/README.md`). |
+| CI/CD | `./.github` | GitHub Actions | Centralized CI pipelines for Rust, `console`, and Docker. |
 
-## 3. Local CI/CD & Verification
+## 3. Local CI/CD and Verification
 
-Run locally before pushing (mirrors `.github/workflows/ci.yml` & `console-quality.yml`; tasks in [`.vscode/tasks.json`](./.vscode/tasks.json) invoke [`scripts/local-ci.mjs`](./scripts/local-ci.mjs) and write UTF-8 logs to `~/.operon/logs/ci/ci-<target>.log`, follow with `Get-Content "$env:USERPROFILE/.operon/logs/ci/ci-core.log" -Encoding utf8 -Wait`):
+Before you push, run these checks locally (they mirror `.github/workflows/ci.yml` and `console-quality.yml`). Tasks in [`.vscode/tasks.json`](./.vscode/tasks.json) run [`scripts/local-ci.mjs`](./scripts/local-ci.mjs) and write UTF-8 `ci log` files to `~/.operon/logs/ci/ci-<target>.log`. Follow a log with `Get-Content "$env:USERPROFILE/.operon/logs/ci/ci-core.log" -Encoding utf8 -Wait`:
 
 - **Quick check (per-edit):**
   - Core: `cargo check --workspace --all-targets`
@@ -42,7 +42,7 @@ Run locally before pushing (mirrors `.github/workflows/ci.yml` & `console-qualit
 
 ## 4. Guardrails
 
-- **Minimal change:** Smallest diff that solves the task; no unrelated refactoring.
-- **Commit & push:** When finishing a coding task, only commit locally with `git commit --no-verify`; only push when the user explicitly requests it in the latest prompt. Never deploy without explicit user instruction.
-- **VPS limits (3.8GB RAM / 2 Cores):** **NEVER** run `cargo build --release` on host; clean `target/` if disk $> 85\%$.
-- **Progressive discovery:** Inspect `./GLOSSARY.json`, `./supabase/`, or `./console/AGENTS.md` only when working in that domain.
+- Minimal change: Make the smallest diff that solves the task. Do not refactor unrelated code.
+- Commit and push: After you finish a coding task, commit locally with `git commit --no-verify`. Push only when the user explicitly asks you to push in the latest prompt. Never deploy without explicit user instruction.
+- VPS limits (3.8GB RAM, 2 Cores): Never run `cargo build --release` on the host. If disk usage exceeds 85%, clean `target/`.
+- Progressive discovery: Inspect `./GLOSSARY.json`, `./supabase/`, or `./console/AGENTS.md` only when working in that domain.

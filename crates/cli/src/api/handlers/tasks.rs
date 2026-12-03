@@ -21,7 +21,7 @@ fn validate_task_title(raw: &str) -> Result<String, ApiError> {
     let trimmed = raw.trim();
     if trimmed.is_empty() {
         return Err(ApiError::BadRequest(
-            "Task title cannot be empty".to_string(),
+            "Task title cannot be empty. Enter a title for the task.".to_string(),
         ));
     }
     Ok(trimmed.to_string())
@@ -46,7 +46,7 @@ fn ensure_browser_in_workspace(
             .ok_or_else(|| ApiError::NotFound(format!("Browser profile '{}' not found", bid)))?;
         if browser.workspace_id != workspace_id {
             return Err(ApiError::Conflict(format!(
-                "Browser '{}' belongs to workspace '{}', cannot link to task in workspace '{}'",
+                "Browser profile '{}' belongs to workspace '{}'. You cannot link it to a task in workspace '{}'.",
                 bid, browser.workspace_id, workspace_id
             )));
         }

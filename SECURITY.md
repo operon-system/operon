@@ -1,12 +1,12 @@
 # Security Policy
 
-The Operon team takes security issues seriously and appreciates responsible vulnerability disclosure.
+The Operon team reviews all security reports and fixes confirmed issues.
 
 ---
 
-## 🛡️ Supported Versions
+## Supported Versions
 
-We provide security patches for the following versions:
+We provide security patches for these versions:
 
 | Version | Supported          |
 | ------- | ------------------ |
@@ -15,26 +15,26 @@ We provide security patches for the following versions:
 
 ---
 
-## 🚨 Reporting a Vulnerability
+## Reporting a Vulnerability
 
-**Please do NOT disclose security vulnerabilities via public GitHub issues, pull requests, or public forums.**
+Do not report security vulnerabilities in public GitHub issues, pull requests, or public forums.
 
-Instead, report security vulnerabilities through one of the following channels:
+Report security vulnerabilities in one of these ways:
 
-1. **GitHub Private Security Advisory (Recommended)**:
-   - Navigate to the **Security** tab of the repository at [https://github.com/operon-system/operon/security](https://github.com/operon-system/operon/security).
-   - Click on **Report a vulnerability** to open a confidential report.
+1. GitHub Private Security Advisory (Recommended):
+   - Go to the Security tab of the repository at [https://github.com/operon-system/operon/security](https://github.com/operon-system/operon/security).
+   - Click Report a vulnerability to open a confidential report.
 
-2. **Email Disclosure**:
-   - Send an email to **security@tuquet.com** with:
+2. Email Disclosure:
+   - Send an email to security@tuquet.com with:
      - A description of the vulnerability and affected subsystem (`crates/cli`, `crates/browser`, `supabase`, or `console`).
      - Step-by-step instructions or proof-of-concept (PoC) to reproduce the issue.
-     - Potential attack vectors and impact assessment.
+     - How an attacker can use the flaw and what it affects.
 
 ---
 
-## ⏱️ Response Timeline
+## Response Timeline
 
-- **Initial Response**: Within 48 hours of report receipt.
-- **Triage & Reproduction**: Within 5 business days.
-- **Remediation & Patch**: Timeline agreed upon based on issue severity and coordinated disclosure policy.
+- Initial response: We reply within 48 hours after we receive your report.
+- Triage and reproduction: We confirm the issue within 5 business days.
+- Fix and patch: We agree on a release date with you based on issue severity.

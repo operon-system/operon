@@ -34,27 +34,27 @@ pub struct Cli {
 
 #[derive(Subcommand, Debug)]
 pub enum Commands {
-    /// Authenticate with cloud ecosystem and manage credentials
+    /// Sign in to Cloud and manage device credentials
     #[command(name = "auth")]
     Auth {
         #[command(subcommand)]
         command: Option<CloudSubcommands>,
     },
 
-    /// Local daemon service and execution node
+    /// Manage the local daemon
     #[command(name = "daemon")]
     Worker {
         #[command(subcommand)]
         command: Option<WorkerSubcommands>,
     },
 
-    /// Manage environment variables, local secrets vault, and workspace sync
+    /// Manage environment variables, local secret store, and workspace sync
     #[command(name = "env", hide = true)]
     Env {
-        /// Project to inspect/switch (e.g. admin, bot, cloud)
+        /// Project to inspect or switch (for example, admin, bot, cloud)
         project: Option<String>,
 
-        /// Check environment integrity and report missing/empty keys
+        /// Make sure that environment files have no missing or empty keys
         #[arg(short = 'c', long)]
         check: bool,
 
@@ -75,29 +75,29 @@ pub enum Commands {
         format: String,
     },
 
-    /// Dedicated isolated antidetect browser runtime & profile sandbox
+    /// Manage browser profiles, browser drivers, and browser sessions
     #[command(name = "browser")]
     Browser {
         #[command(subcommand)]
         command: Option<BrowserCommands>,
     },
 
-    /// Manage the local encrypted Secret Store (referenced as {{secrets@name}})
+    /// Manage local encrypted secrets (referenced as {{secrets@name}})
     #[command(name = "secret", aliases = ["secrets"])]
     Secret {
         #[command(subcommand)]
         command: Option<SecretSubcommands>,
     },
 
-    /// Launch Operon Desktop or Web host shell Control Plane UI
+    /// Open Operon Desktop or the web host shell
     #[command(name = "desk", alias = "desktop", hide = true)]
     Desk(crate::commands::desk::DeskArgs),
 
-    /// Open Web Control Plane UI in browser (auto-starts local daemon)
+    /// Open the web host shell in your browser and start the local daemon
     #[command(name = "web")]
     Web(crate::commands::desk::DeskArgs),
 
-    /// Update Operon CLI and/or Operon Desktop from GitHub Releases
+    /// Update Operon CLI, Operon Desktop, or both from GitHub Releases
     #[command(name = "update", aliases = ["upgrade"])]
     Update(UpdateArgs),
 
@@ -118,7 +118,7 @@ pub enum Commands {
 
 #[derive(Subcommand, Debug, Clone)]
 pub enum SecretSubcommands {
-    /// Initialise the local Secret Store key (~/.operon/system/.secret_key)
+    /// Initialize the local secret store key (~/.operon/system/.secret_key)
     #[command(name = "init")]
     Init,
     /// Store or update a secret value
@@ -129,7 +129,7 @@ pub enum SecretSubcommands {
         /// Secret value (`@path/to/file` to read a file, `-` to read stdin)
         value: String,
     },
-    /// List stored secret names (values are never printed)
+    /// List stored secret names without showing values
     #[command(name = "list", aliases = ["ls"])]
     List {
         /// Format: table or json
@@ -487,14 +487,14 @@ pub enum WorkerSubcommands {
         cloud: bool,
     },
 
-    /// Gracefully stop the running local daemon
+    /// Stop the running local daemon
     Stop {
-        /// Force terminate without waiting for active jobs
+        /// Force stop without waiting for active jobs
         #[arg(short, long)]
         force: bool,
     },
 
-    /// Restart the local runner daemon
+    /// Restart the local daemon
     Restart {
         /// Run in background as detached daemon process
         #[arg(short = 'd', long)]
@@ -511,7 +511,7 @@ pub enum WorkerSubcommands {
         format: crate::ui::FormatArgs,
     },
 
-    /// View or tail runner daemon execution and telemetry logs
+    /// View or follow daemon logs
     Logs {
         /// Follow / stream log output continuously
         #[arg(short = 'f', long)]
@@ -552,9 +552,9 @@ pub enum WorkerSubcommands {
 
 #[derive(Subcommand, Debug)]
 pub enum CloudSubcommands {
-    /// Authenticate operator account, resolve multi-workspace workspace, and pair desktop
+    /// Sign in, select a workspace, and pair this device
     Login {
-        /// Cloud / Supabase endpoint URL (e.g. https://dswhacsoaxgpfnkaxnhz.supabase.co)
+        /// Cloud / Supabase endpoint URL (for example, https://dswhacsoaxgpfnkaxnhz.supabase.co)
         #[arg(short, long)]
         url: Option<String>,
 
@@ -594,7 +594,7 @@ pub enum CloudSubcommands {
         format: crate::ui::FormatArgs,
     },
 
-    /// Log out and disconnect this desktop from Cloud
+    /// Sign out and disconnect this device from Cloud
     Logout,
 
     /// Show current Cloud authentication and enrollment status
@@ -630,14 +630,14 @@ pub enum CloudSubcommands {
 
 #[derive(Subcommand, Debug, Clone)]
 pub enum WorkspaceSubcommands {
-    /// List all accessible multi-workspace workspaces for the authenticated operator
+    /// List all workspaces you can access
     #[command(name = "list", aliases = ["ls"])]
     List {
         #[command(flatten)]
         format: crate::ui::FormatArgs,
     },
 
-    /// Switch active workspace context for this desktop
+    /// Switch the active workspace for this device
     #[command(name = "switch", aliases = ["use", "select"])]
     Switch {
         /// Target workspace slug or UUID (omit to select interactively)
@@ -660,26 +660,26 @@ pub type AuthCommands = CloudSubcommands;
 
 #[derive(Subcommand, Debug)]
 pub enum BrowserCommands {
-    /// Download and install C++ Antidetect Chromium version from curated manifest
+    /// Download and install a browser driver version from the curated manifest
     #[command(name = "install")]
     Install {
         /// Force re-download even if already installed
         #[arg(short, long)]
         force: bool,
 
-        /// Target version or channel (e.g. '148', 'v148', '144', 'lts', 'latest')
+        /// Target version or channel (for example, '148', 'v148', '144', 'lts', 'latest')
         #[arg(value_name = "VERSION")]
         version: Option<String>,
     },
 
-    /// Display installation status, executable path, and disk usage of dedicated browser
+    /// Show installation status, executable path, and disk usage of the browser driver
     #[command(name = "status")]
     Status {
         #[command(flatten)]
         format: crate::ui::FormatArgs,
     },
 
-    /// Search and list available engine releases from the curated manifest
+    /// Search and list available browser driver releases from the curated manifest
     #[command(name = "search", aliases = ["releases"])]
     Search {
         /// Force refreshing remote manifest from GitHub CDN
@@ -687,22 +687,22 @@ pub enum BrowserCommands {
         remote: bool,
     },
 
-    /// List all locally installed browser runtimes on this machine
+    /// List all installed browser drivers on this device
     #[command(name = "list", aliases = ["ls"])]
     List {
         #[command(flatten)]
         format: crate::ui::FormatArgs,
     },
 
-    /// Switch the active C++ Antidetect Chromium version (e.g. '148', 'v148', '144', 'lts')
+    /// Switch the active browser driver version (for example, '148', 'v148', '144', 'lts')
     #[command(name = "use")]
     Use {
-        /// Version identifier or alias (e.g. '148', 'v148', '144', '148.0.7778.215', 'lts')
+        /// Version identifier or alias (for example, '148', 'v148', '144', '148.0.7778.215', 'lts')
         #[arg(value_name = "VERSION")]
         version: String,
     },
 
-    /// Delete installed browser runtime to reclaim disk space
+    /// Delete installed browser driver to free disk space
     #[command(name = "clean")]
     Clean,
 
@@ -725,7 +725,7 @@ pub enum BrowserCommands {
         extension_path: Option<PathBuf>,
     },
 
-    /// Launch an antidetect browser profile (zero-port stealth & detached by default)
+    /// Start a browser session for a browser profile
     #[command(name = "launch", aliases = ["start", "open"])]
     Launch {
         /// Target profile ID or target URL if single argument is a URL
@@ -740,7 +740,7 @@ pub enum BrowserCommands {
         #[arg(long)]
         cdp: bool,
 
-        /// Chrome DevTools Protocol (CDP) port (defaults to 0 for stealth; when --cdp is set without port, picks next free from 9222)
+        /// CDP port. Defaults to 0, or picks the next free port from 9222 when --cdp is set.
         #[arg(short, long, default_value_t = 0)]
         port: u16,
 
@@ -788,14 +788,14 @@ pub enum BrowserCommands {
         command: CookieSubcommands,
     },
 
-    /// List active running antidetect browser profiles
+    /// List running browser sessions
     #[command(name = "ps", aliases = ["running", "processes", "ls-running"])]
     Ps {
         #[command(flatten)]
         format: crate::ui::FormatArgs,
     },
 
-    /// Terminate running browser profile process tree cleanly
+    /// Stop a running browser session
     #[command(name = "stop", aliases = ["kill", "close"])]
     Stop {
         /// Target profile ID or name
@@ -1223,7 +1223,7 @@ pub struct SetupArgs {
     #[arg(short = 'q', long)]
     pub quick: bool,
 
-    /// Force re-provisioning / overwrite existing configurations
+    /// Re-create and overwrite existing configuration
     #[arg(short, long)]
     pub force: bool,
 
@@ -1242,14 +1242,14 @@ pub enum SetupComponent {
     #[command(name = "mcp")]
     Mcp,
 
-    /// Configure Operon Gateway VPS tunnel & verify SOCKS5 mesh proxy
+    /// Configure the Operon Gateway tunnel and test the SOCKS5 proxy
     Gateway,
 
-    /// Provision Antidetect Chromium browser sandbox
+    /// Set up the browser driver
     #[command(name = "browser")]
     Browser,
 
-    /// Pair desktop with TQ Cloud (Supabase)
+    /// Pair this device with Cloud
     #[command(name = "cloud")]
     Cloud,
 }

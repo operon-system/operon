@@ -295,7 +295,8 @@ async fn delete_installed_driver_in_dir(
 ) -> Result<DriverActionResponse, ApiError> {
     if version == active_version {
         return Err(ApiError::Conflict(
-            "Cannot delete the currently selected browser driver".to_string(),
+            "Cannot delete the active browser driver. Select another browser driver first."
+                .to_string(),
         ));
     }
 
@@ -303,12 +304,16 @@ async fn delete_installed_driver_in_dir(
         .into_iter()
         .find(|i| i.version == version)
         .ok_or_else(|| {
-            ApiError::NotFound(format!("Driver version '{}' is not installed", version))
+            ApiError::NotFound(format!(
+                "Browser driver version '{}' is not installed. Install it first.",
+                version
+            ))
         })?;
 
     if target.is_active {
         return Err(ApiError::Conflict(
-            "Cannot delete the currently selected browser driver".to_string(),
+            "Cannot delete the active browser driver. Select another browser driver first."
+                .to_string(),
         ));
     }
 
@@ -319,7 +324,7 @@ async fn delete_installed_driver_in_dir(
         .await
         .map_err(|e| match e.kind() {
             std::io::ErrorKind::PermissionDenied => ApiError::Conflict(
-                "Browser driver files are in use; close any open browser windows and try again"
+                "Browser driver files are in use. Close all open browser windows and try again."
                     .to_string(),
             ),
             _ => ApiError::Internal(e.to_string()),

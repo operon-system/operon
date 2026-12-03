@@ -1,0 +1,1 @@
+Chạy [improve](slashCommand;improve)  (quick/standard) trên ./console để tìm các màn hình nợ kỹ thuật, trùng lặp hoặc lệch kiến trúc -> xuất ra file trong plans/. dựa theo nguyên tắc [ponytail](slashCommand;ponytail)  và [shadcn-vue](slashCommand;shadcn-vue) 

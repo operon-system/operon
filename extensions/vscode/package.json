@@ -1,7 +1,7 @@
 {
   "name": "operon-vscode",
   "displayName": "Operon",
-  "description": "Manage local Operon browser sandboxes, tasks, background processes, and MCP integration directly inside VS Code.",
+  "description": "Manage local Operon browser profiles, tasks, background processes, and MCP server integration in VS Code.",
   "version": "0.1.0",
   "publisher": "operon-system",
   "license": "MIT",
@@ -81,11 +81,11 @@
       },
       {
         "command": "operon.configureMcp",
-        "title": "Operon: Setup MCP Server"
+        "title": "Operon: Set Up MCP Server"
       },
       {
         "command": "operon.openConsole",
-        "title": "Operon: Open Web Console",
+        "title": "Operon: Open Host Shell",
         "icon": "$(globe)"
       },
       {
@@ -150,7 +150,7 @@
         "operon.consoleUrl": {
           "type": "string",
           "default": "http://localhost:5320",
-          "description": "Operon Web Console URL."
+          "description": "Operon host shell URL."
         }
       }
     }
