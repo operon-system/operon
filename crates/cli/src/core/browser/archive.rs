@@ -23,12 +23,11 @@ pub fn append_entry_to_zip<W: std::io::Write + std::io::Seek>(
     options: zip::write::FileOptions,
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     if path.is_dir() {
-        let _ = zip.add_directory(name, options);
+        zip.add_directory(name, options)?;
     } else if path.is_file() {
         zip.start_file(name, options)?;
-        if let Ok(mut f) = std::fs::File::open(path) {
-            let _ = std::io::copy(&mut f, zip);
-        }
+        let mut f = std::fs::File::open(path)?;
+        std::io::copy(&mut f, zip)?;
     }
     Ok(())
 }
@@ -45,6 +44,9 @@ pub async fn zip_browser_folder(
     let zip_path = PathBuf::from(data_dir)
         .join(&browsers_base_path)
         .join(format!("{}.zip", id));
+    let tmp_zip_path = PathBuf::from(data_dir)
+        .join(&browsers_base_path)
+        .join(format!("{}.zip.tmp", id));
 
     if !user_data_dir.exists() {
         return Ok(());
@@ -55,62 +57,73 @@ pub async fn zip_browser_folder(
 
     let user_data_dir_clone = user_data_dir.clone();
     let zip_path_clone = zip_path.clone();
+    let tmp_zip_path_clone = tmp_zip_path.clone();
 
     tokio::task::spawn_blocking(move || {
-        let file = std::fs::File::create(&zip_path_clone)?;
-        let mut zip = zip::ZipWriter::new(file);
-        let options = zip::write::FileOptions::default()
-            .compression_method(zip::CompressionMethod::Deflated)
-            .unix_permissions(0o755);
+        let write_result = (|| -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+            let file = std::fs::File::create(&tmp_zip_path_clone)?;
+            let mut zip = zip::ZipWriter::new(file);
+            let options = zip::write::FileOptions::default()
+                .compression_method(zip::CompressionMethod::Deflated)
+                .unix_permissions(0o755);
 
-        // Note: NEVER skip "Network" as modern Chromium (96+) stores cookies in Default/Network/Cookies!
-        let skip_folders = vec![
-            "Cache",
-            "Code Cache",
-            "GPUCache",
-            "DawnCache",
-            "ShaderCache",
-            "Crashpad",
-            "Default/Cache",
-            "Default/Code Cache",
-            "Default/GPUCache",
-            "Default/DawnCache",
-            "Default/ShaderCache",
-        ];
+            // Note: NEVER skip "Network" as modern Chromium (96+) stores cookies in Default/Network/Cookies!
+            let skip_folders = vec![
+                "Cache",
+                "Code Cache",
+                "GPUCache",
+                "DawnCache",
+                "ShaderCache",
+                "Crashpad",
+                "Default/Cache",
+                "Default/Code Cache",
+                "Default/GPUCache",
+                "Default/DawnCache",
+                "Default/ShaderCache",
+            ];
 
-        let mut dirs = vec![user_data_dir_clone.clone()];
-        while let Some(dir) = dirs.pop() {
-            let Ok(entries) = std::fs::read_dir(&dir) else {
-                continue;
-            };
+            let mut dirs = vec![user_data_dir_clone.clone()];
+            while let Some(dir) = dirs.pop() {
+                let entries = std::fs::read_dir(&dir)?;
 
-            for entry in entries.flatten() {
-                let path = entry.path();
-                let name = path
-                    .strip_prefix(&user_data_dir_clone)
-                    .unwrap_or(path.as_path())
-                    .to_string_lossy()
-                    .replace("\\", "/");
+                for entry in entries {
+                    let entry = entry?;
+                    let path = entry.path();
+                    let name = path
+                        .strip_prefix(&user_data_dir_clone)
+                        .unwrap_or(path.as_path())
+                        .to_string_lossy()
+                        .replace("\\", "/");
 
-                if should_skip_zip_entry(&name, &skip_folders) {
-                    continue;
+                    if should_skip_zip_entry(&name, &skip_folders) {
+                        continue;
+                    }
+                    if entry.file_type()?.is_symlink() {
+                        continue;
+                    }
+
+                    if path.is_dir() {
+                        dirs.push(path.clone());
+                    }
+                    append_entry_to_zip(&mut zip, &path, &name, options)?;
                 }
-                if entry.file_type().map(|t| t.is_symlink()).unwrap_or(false) {
-                    continue;
-                }
-
-                if path.is_dir() {
-                    dirs.push(path.clone());
-                }
-                let _ = append_entry_to_zip(&mut zip, &path, &name, options);
             }
+            let file = zip.finish()?;
+            file.sync_all()?;
+            drop(file);
+            std::fs::rename(&tmp_zip_path_clone, &zip_path_clone)?;
+            Ok(())
+        })();
+
+        if let Err(e) = write_result {
+            let _ = std::fs::remove_file(&tmp_zip_path_clone);
+            return Err(e);
         }
-        zip.finish()?;
         Ok::<(), Box<dyn std::error::Error + Send + Sync>>(())
     })
     .await??;
 
-    let _ = tokio::fs::remove_dir_all(user_data_dir).await;
+    tokio::fs::remove_dir_all(user_data_dir).await?;
     Ok(())
 }
 
@@ -170,4 +183,163 @@ pub async fn unzip_browser_folder(
 
     let _ = tokio::fs::remove_file(zip_path).await;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::{Read, Seek, SeekFrom, Write};
+
+    struct FailingWriter {
+        fail_after: usize,
+        written: usize,
+    }
+
+    impl Write for FailingWriter {
+        fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+            if self.written >= self.fail_after {
+                return Err(std::io::Error::other("simulated disk full"));
+            }
+            let allowed = (self.fail_after - self.written).min(buf.len());
+            self.written += allowed;
+            Ok(allowed)
+        }
+
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    impl Seek for FailingWriter {
+        fn seek(&mut self, pos: SeekFrom) -> std::io::Result<u64> {
+            match pos {
+                SeekFrom::Start(n) => Ok(n),
+                SeekFrom::Current(_) | SeekFrom::End(_) => Ok(self.written as u64),
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn test_zip_browser_folder_happy_path() {
+        let base = std::env::temp_dir().join(format!("operon_archive_ok_{}", uuid::Uuid::new_v4()));
+        let profile_id = "profile-happy";
+        let cookies_dir = base.join("browsers").join(profile_id).join("Default");
+        std::fs::create_dir_all(&cookies_dir).unwrap();
+        let cookies_file = cookies_dir.join("Cookies");
+        std::fs::write(&cookies_file, b"cookie-payload-v1").unwrap();
+
+        let data_dir = base.to_string_lossy().to_string();
+        zip_browser_folder(profile_id, &data_dir).await.unwrap();
+
+        let user_data_dir = base.join("browsers").join(profile_id);
+        let zip_path = base.join("browsers").join(format!("{}.zip", profile_id));
+        let tmp_path = base
+            .join("browsers")
+            .join(format!("{}.zip.tmp", profile_id));
+
+        assert!(
+            !user_data_dir.exists(),
+            "user_data_dir should be removed after zip"
+        );
+        assert!(zip_path.exists(), "<id>.zip should exist");
+        assert!(!tmp_path.exists(), "<id>.zip.tmp should not remain");
+
+        let file = std::fs::File::open(&zip_path).unwrap();
+        let mut archive = zip::ZipArchive::new(file).unwrap();
+        let mut entry = archive.by_name("Default/Cookies").unwrap();
+        let mut contents = Vec::new();
+        entry.read_to_end(&mut contents).unwrap();
+        assert_eq!(contents, b"cookie-payload-v1");
+
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[tokio::test]
+    async fn test_zip_browser_folder_preserves_profile_on_error() {
+        let base =
+            std::env::temp_dir().join(format!("operon_archive_err_{}", uuid::Uuid::new_v4()));
+        let profile_id = "profile-err";
+        let default_dir = base.join("browsers").join(profile_id).join("Default");
+        std::fs::create_dir_all(&default_dir).unwrap();
+        let cookies_file = default_dir.join("Cookies");
+        std::fs::write(&cookies_file, b"important-session-data").unwrap();
+
+        #[cfg(windows)]
+        let _locked_handle = {
+            use std::os::windows::fs::OpenOptionsExt;
+            std::fs::OpenOptions::new()
+                .read(true)
+                .write(true)
+                .share_mode(0)
+                .open(&cookies_file)
+                .unwrap()
+        };
+
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&cookies_file, std::fs::Permissions::from_mode(0o000))
+                .unwrap();
+        }
+
+        let data_dir = base.to_string_lossy().to_string();
+        let res = zip_browser_folder(profile_id, &data_dir).await;
+        assert!(
+            res.is_err(),
+            "zip_browser_folder must propagate open/read error"
+        );
+
+        #[cfg(windows)]
+        drop(_locked_handle);
+
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&cookies_file, std::fs::Permissions::from_mode(0o644))
+                .unwrap();
+        }
+
+        let user_data_dir = base.join("browsers").join(profile_id);
+        let zip_path = base.join("browsers").join(format!("{}.zip", profile_id));
+        let tmp_path = base
+            .join("browsers")
+            .join(format!("{}.zip.tmp", profile_id));
+
+        assert!(
+            user_data_dir.exists(),
+            "user_data_dir must be preserved on error"
+        );
+        assert_eq!(
+            std::fs::read(&cookies_file).unwrap(),
+            b"important-session-data"
+        );
+        assert!(!zip_path.exists(), "partial <id>.zip must not exist");
+        assert!(!tmp_path.exists(), "<id>.zip.tmp must be cleaned up");
+
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn test_append_entry_to_zip_propagates_write_error() {
+        let base = std::env::temp_dir().join(format!("operon_append_err_{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&base).unwrap();
+        let src_file = base.join("data.bin");
+        std::fs::write(&src_file, vec![b'x'; 4096]).unwrap();
+
+        let writer = FailingWriter {
+            fail_after: 16,
+            written: 0,
+        };
+        let mut zip = zip::ZipWriter::new(writer);
+        let options =
+            zip::write::FileOptions::default().compression_method(zip::CompressionMethod::Stored);
+
+        let res = append_entry_to_zip(&mut zip, &src_file, "data.bin", options);
+        assert!(
+            res.is_err(),
+            "append_entry_to_zip must propagate write/copy error"
+        );
+
+        let _ = std::fs::remove_dir_all(&base);
+    }
 }

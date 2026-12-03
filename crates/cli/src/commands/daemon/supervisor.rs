@@ -25,6 +25,53 @@ pub fn is_valid_daemon_name(raw_name: &str) -> bool {
     base == "operon" || base == "opn"
 }
 
+fn lookup_process_name(pid: u32) -> Option<String> {
+    let mut sys = sysinfo::System::new();
+    let sys_pid = sysinfo::Pid::from(pid as usize);
+    sys.refresh_processes(sysinfo::ProcessesToUpdate::Some(&[sys_pid]), true);
+    sys.process(sys_pid)
+        .map(|p| p.name().to_string_lossy().to_string())
+}
+
+fn find_live_daemon_pid_with<F>(pid_file: &Path, self_pid: u32, lookup_name: F) -> Option<u32>
+where
+    F: FnOnce(u32) -> Option<String>,
+{
+    let raw = std::fs::read_to_string(pid_file).ok()?;
+    let pid = raw.trim().parse::<u32>().ok()?;
+    if pid == self_pid {
+        return None;
+    }
+    let name = lookup_name(pid)?;
+    if is_valid_daemon_name(&name) {
+        Some(pid)
+    } else {
+        None
+    }
+}
+
+pub fn find_live_daemon_pid(pid_file: &Path) -> Option<u32> {
+    find_live_daemon_pid_with(pid_file, std::process::id(), lookup_process_name)
+}
+
+fn ensure_no_live_daemon_with<F>(
+    pid_file: &Path,
+    self_pid: u32,
+    lookup_name: F,
+) -> Result<(), Box<dyn std::error::Error>>
+where
+    F: FnOnce(u32) -> Option<String>,
+{
+    if let Some(pid) = find_live_daemon_pid_with(pid_file, self_pid, lookup_name) {
+        return Err(format!("Daemon is already running (PID {})", pid).into());
+    }
+    Ok(())
+}
+
+pub fn ensure_no_live_daemon(pid_file: &Path) -> Result<(), Box<dyn std::error::Error>> {
+    ensure_no_live_daemon_with(pid_file, std::process::id(), lookup_process_name)
+}
+
 use crate::ui::{OutputFormat, respond_with};
 
 pub async fn check_status(
@@ -325,7 +372,10 @@ pub async fn run_server(
         config.log_level = level;
     }
 
+    let pid_file_path = get_pid_file_path(&config.data_dir);
+
     if detach {
+        ensure_no_live_daemon(&pid_file_path)?;
         let log_file_path = get_log_file_path(&config.data_dir);
         if let Some(parent) = log_file_path.parent() {
             let _ = std::fs::create_dir_all(parent);
@@ -372,8 +422,12 @@ pub async fn run_server(
 
         let child = cmd.spawn()?;
         let child_pid = child.id();
-        let pid_file_path = get_pid_file_path(&config.data_dir);
-        let _ = std::fs::write(&pid_file_path, child_pid.to_string());
+        if find_live_daemon_pid(&pid_file_path).is_none() {
+            if let Some(parent) = pid_file_path.parent() {
+                std::fs::create_dir_all(parent)?;
+            }
+            let _ = std::fs::write(&pid_file_path, child_pid.to_string());
+        }
 
         tokio::time::sleep(std::time::Duration::from_millis(600)).await;
 
@@ -414,11 +468,37 @@ pub async fn run_server(
     info!("Environment: {}", config.environment);
     info!("Data Directory: {}", config.data_dir);
 
+    ensure_no_live_daemon(&pid_file_path)?;
     std::fs::create_dir_all(&config.data_dir)?;
 
+    let addr_str = format!("{}:{}", config.server_host, config.server_port);
+    use std::net::ToSocketAddrs;
+    let socket_addr = addr_str
+        .to_socket_addrs()?
+        .next()
+        .ok_or_else(|| format!("Could not resolve bind address: {}", addr_str))?;
+
+    let domain = if socket_addr.is_ipv6() {
+        socket2::Domain::IPV6
+    } else {
+        socket2::Domain::IPV4
+    };
+
+    let socket = socket2::Socket::new(domain, socket2::Type::STREAM, None)?;
+    #[cfg(not(windows))]
+    socket.set_reuse_address(true)?;
+    socket.set_nonblocking(true)?;
+    socket.bind(&socket_addr.into())?;
+    socket.listen(1024)?;
+
+    let std_listener: std::net::TcpListener = socket.into();
+    let listener = tokio::net::TcpListener::from_std(std_listener)?;
+
+    if let Some(parent) = pid_file_path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
     let pid = std::process::id();
-    let pid_file_path = get_pid_file_path(&config.data_dir);
-    let _ = std::fs::write(&pid_file_path, pid.to_string());
+    std::fs::write(&pid_file_path, pid.to_string())?;
 
     let daemon_token = crate::core::daemon_auth::generate_daemon_token();
     let token_file_path =
@@ -523,27 +603,6 @@ pub async fn run_server(
         println!();
     }
 
-    let addr_str = format!("{}:{}", config.server_host, config.server_port);
-    use std::net::ToSocketAddrs;
-    let socket_addr = addr_str
-        .to_socket_addrs()?
-        .next()
-        .ok_or_else(|| format!("Could not resolve bind address: {}", addr_str))?;
-
-    let domain = if socket_addr.is_ipv6() {
-        socket2::Domain::IPV6
-    } else {
-        socket2::Domain::IPV4
-    };
-
-    let socket = socket2::Socket::new(domain, socket2::Type::STREAM, None)?;
-    socket.set_reuse_address(true)?;
-    socket.set_nonblocking(true)?;
-    socket.bind(&socket_addr.into())?;
-    socket.listen(1024)?;
-
-    let std_listener: std::net::TcpListener = socket.into();
-    let listener = tokio::net::TcpListener::from_std(std_listener)?;
     info!("Server listening on http://{}", listener.local_addr()?);
     let panic_log_path = PathBuf::from(&config.data_dir).join("panic.log");
     std::panic::set_hook(Box::new(move |info| {
@@ -589,4 +648,48 @@ pub async fn run_server(
     let _ = std::fs::remove_file(&token_file_path);
     crate::ui::Notify::shutdown_clean(crate::constants::MSG_SHUTDOWN_CLEAN);
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_stale_and_live_daemon_pid_guard() {
+        let base = std::env::temp_dir().join(format!("operon_pid_guard_{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&base).unwrap();
+        let pid_file = base.join("daemon.pid");
+
+        // Missing PID file is recoverable
+        assert!(ensure_no_live_daemon(&pid_file).is_ok());
+
+        // Stale non-existent PID is recoverable via real sysinfo lookup
+        std::fs::write(&pid_file, "99999999").unwrap();
+        assert_eq!(find_live_daemon_pid(&pid_file), None);
+        assert!(ensure_no_live_daemon(&pid_file).is_ok());
+
+        // Unrelated live process name is recoverable
+        std::fs::write(&pid_file, "424242").unwrap();
+        assert!(
+            ensure_no_live_daemon_with(&pid_file, 1, |_| Some("notepad.exe".to_string())).is_ok()
+        );
+
+        // Self PID (e.g. written by detached parent before child binds) does not block self
+        assert!(
+            ensure_no_live_daemon_with(&pid_file, 424242, |_| Some("operon.exe".to_string()))
+                .is_ok()
+        );
+
+        // Live operon/opn process fails fast with explicit error
+        let err = ensure_no_live_daemon_with(&pid_file, 1, |_| Some("operon.exe".to_string()))
+            .unwrap_err();
+        assert!(
+            err.to_string()
+                .contains("Daemon is already running (PID 424242)"),
+            "unexpected error: {err}"
+        );
+        assert!(ensure_no_live_daemon_with(&pid_file, 1, |_| Some("opn".to_string())).is_err());
+
+        let _ = std::fs::remove_dir_all(&base);
+    }
 }
