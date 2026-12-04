@@ -261,13 +261,40 @@ async fn resolve_web_url(explicit_port: Option<u16>, route: &str) -> String {
     format!("https://operon.tuquet.com{route}")
 }
 
+fn encode_fragment_value(value: &str) -> String {
+    let mut encoded = String::with_capacity(value.len());
+    for byte in value.as_bytes() {
+        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'~') {
+            encoded.push(*byte as char);
+        } else {
+            encoded.push('%');
+            encoded.push_str(&format!("{byte:02X}"));
+        }
+    }
+    encoded
+}
+
+fn attach_daemon_token_fragment(url: &str, token: Option<&str>) -> String {
+    let Some(clean) = token.map(str::trim).filter(|t| !t.is_empty()) else {
+        return url.to_string();
+    };
+    let encoded = encode_fragment_value(clean);
+    match url.split_once('#') {
+        Some((base, "")) => format!("{base}#daemonToken={encoded}"),
+        Some((base, hash)) => format!("{base}#{hash}&daemonToken={encoded}"),
+        None => format!("{url}#daemonToken={encoded}"),
+    }
+}
+
 async fn launch_web_shell(
     explicit_port: Option<u16>,
     route: &str,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let target_url = resolve_web_url(explicit_port, route).await;
+    let token = crate::core::daemon_auth::read_local_daemon_token();
+    let launch_url = attach_daemon_token_fragment(&target_url, token.as_deref());
     clack_step_ok(format!("Opening Web host shell: {target_url}"));
-    open_in_system_browser(&target_url)?;
+    open_in_system_browser(&launch_url)?;
     clack_outro("Host shell opened.");
     Ok(())
 }
@@ -323,5 +350,25 @@ mod tests {
         assert_eq!(resolve_route(&args), "/tasks");
         args.page = Some("/custom/view".to_string());
         assert_eq!(resolve_route(&args), "/custom/view");
+    }
+
+    #[test]
+    fn test_attach_daemon_token_fragment() {
+        assert_eq!(
+            attach_daemon_token_fragment("http://localhost:5666/actions/runs", None),
+            "http://localhost:5666/actions/runs"
+        );
+        assert_eq!(
+            attach_daemon_token_fragment("http://localhost:5666/actions/runs", Some("   ")),
+            "http://localhost:5666/actions/runs"
+        );
+        assert_eq!(
+            attach_daemon_token_fragment("http://localhost:5666/actions/runs", Some(" abc123 ")),
+            "http://localhost:5666/actions/runs#daemonToken=abc123"
+        );
+        assert_eq!(
+            attach_daemon_token_fragment("http://localhost:5666/#tab=1", Some("a+b=c&d")),
+            "http://localhost:5666/#tab=1&daemonToken=a%2Bb%3Dc%26d"
+        );
     }
 }
