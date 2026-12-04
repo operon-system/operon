@@ -941,7 +941,7 @@
               ],
               "minimum": 0
             },
-            "example": 100
+            "example": 50
           }
         ],
         "responses": {

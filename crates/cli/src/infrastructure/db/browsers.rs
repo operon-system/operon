@@ -3,6 +3,8 @@ use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
 pub const DEFAULT_WORKSPACE_ID: &str = "local-default";
+/// Maximum number of persisted `browser_activity_logs` rows retained per browser profile.
+pub const MAX_BROWSER_ACTIVITY_LOGS_PER_PROFILE: usize = 50;
 
 #[derive(Debug, Serialize, Deserialize, ToSchema, Clone, PartialEq, Default)]
 #[serde(rename_all = "camelCase")]
@@ -510,6 +512,10 @@ impl<'a> SqliteBrowserRepository<'a> {
                 tab_count.map(|n| n as i64)
             ],
         )?;
+        self.conn.execute(
+            "DELETE FROM browser_activity_logs WHERE browser_id = ?1 AND id NOT IN (SELECT id FROM browser_activity_logs WHERE browser_id = ?1 ORDER BY id DESC LIMIT ?2)",
+            params![browser_id, MAX_BROWSER_ACTIVITY_LOGS_PER_PROFILE as i64],
+        )?;
         Ok(())
     }
 
@@ -548,14 +554,14 @@ impl<'a> SqliteBrowserRepository<'a> {
             let same_title = last_title.as_deref() == clean_title;
             if same_url && (same_title || clean_title.is_none()) {
                 self.conn.execute(
-                    "UPDATE browser_activity_logs SET tab_count = COALESCE(?1, tab_count) WHERE id = ?2",
+                    "UPDATE browser_activity_logs SET tab_count = COALESCE(?1, tab_count), created_at = CURRENT_TIMESTAMP WHERE id = ?2",
                     params![tab_count.map(|n| n as i64), last_id],
                 )?;
                 return Ok(());
             }
             if same_url && last_title.is_none() && clean_title.is_some() {
                 self.conn.execute(
-                    "UPDATE browser_activity_logs SET title = ?1, tab_count = COALESCE(?2, tab_count) WHERE id = ?3",
+                    "UPDATE browser_activity_logs SET title = ?1, tab_count = COALESCE(?2, tab_count), created_at = CURRENT_TIMESTAMP WHERE id = ?3",
                     params![clean_title, tab_count.map(|n| n as i64), last_id],
                 )?;
                 return Ok(());
@@ -580,18 +586,24 @@ impl<'a> SqliteBrowserRepository<'a> {
         let mut stmt = self.conn.prepare(
             "SELECT id, browser_id, event_type, title, url, detail, tab_count, created_at FROM browser_activity_logs WHERE browser_id = ?1 ORDER BY id DESC LIMIT ?2",
         )?;
-        let rows = stmt.query_map(params![browser_id, limit.clamp(1, 200) as i64], |row| {
-            Ok(BrowserActivityLog {
-                id: row.get(0)?,
-                browser_id: row.get(1)?,
-                event_type: row.get(2)?,
-                title: row.get(3)?,
-                url: row.get(4)?,
-                detail: row.get(5)?,
-                tab_count: row.get::<_, Option<i64>>(6)?.map(|n| n.max(0) as usize),
-                created_at: row.get(7)?,
-            })
-        })?;
+        let rows = stmt.query_map(
+            params![
+                browser_id,
+                limit.clamp(1, MAX_BROWSER_ACTIVITY_LOGS_PER_PROFILE) as i64
+            ],
+            |row| {
+                Ok(BrowserActivityLog {
+                    id: row.get(0)?,
+                    browser_id: row.get(1)?,
+                    event_type: row.get(2)?,
+                    title: row.get(3)?,
+                    url: row.get(4)?,
+                    detail: row.get(5)?,
+                    tab_count: row.get::<_, Option<i64>>(6)?.map(|n| n.max(0) as usize),
+                    created_at: row.get(7)?,
+                })
+            },
+        )?;
         let mut items = Vec::new();
         for row in rows {
             items.push(row?);
@@ -827,5 +839,32 @@ mod tests {
                 .unwrap()
                 .is_empty()
         );
+    }
+
+    #[test]
+    fn test_browser_activity_caps_at_50_entries_per_profile() {
+        let db = OperonDb::new_in_memory().unwrap();
+        let conn = db.raw_conn();
+        let repo = SqliteBrowserRepository::new(conn);
+
+        repo.create_browser("b_act_cap", "Activity Cap Profile", None, None, None, None)
+            .unwrap();
+
+        for i in 0..55 {
+            repo.append_browser_activity(
+                "b_act_cap",
+                "page_visit",
+                Some(&format!("Page {i}")),
+                Some(&format!("https://example.com/{i}")),
+                None,
+                Some(1),
+            )
+            .unwrap();
+        }
+
+        let logs = repo.list_browser_activity("b_act_cap", 100).unwrap();
+        assert_eq!(logs.len(), MAX_BROWSER_ACTIVITY_LOGS_PER_PROFILE);
+        assert_eq!(logs[0].url.as_deref(), Some("https://example.com/54"));
+        assert_eq!(logs[49].url.as_deref(), Some("https://example.com/5"));
     }
 }

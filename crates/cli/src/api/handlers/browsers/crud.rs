@@ -14,7 +14,8 @@ use crate::core::browser::profile_config::{
 };
 use crate::core::error::ApiError;
 use crate::infrastructure::db::{
-    BrowserActivityLog, CreateBrowserRecord, DEFAULT_WORKSPACE_ID, PatchBrowserRecord,
+    BrowserActivityLog, CreateBrowserRecord, DEFAULT_WORKSPACE_ID,
+    MAX_BROWSER_ACTIVITY_LOGS_PER_PROFILE, PatchBrowserRecord,
 };
 use axum::extract::{Json, Path, Query, State};
 use browser::connected_browsers;
@@ -1276,7 +1277,7 @@ pub async fn batch_delete_browsers(
 #[derive(Deserialize, IntoParams, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct GetBrowserActivityQuery {
-    #[param(example = 100)]
+    #[param(example = 50)]
     pub limit: Option<usize>,
 }
 
@@ -1380,7 +1381,10 @@ pub async fn list_browser_activity(
         }
     }
 
-    let limit = query.limit.unwrap_or(100).clamp(1, 200);
+    let limit = query
+        .limit
+        .unwrap_or(MAX_BROWSER_ACTIVITY_LOGS_PER_PROFILE)
+        .clamp(1, MAX_BROWSER_ACTIVITY_LOGS_PER_PROFILE);
     let id_for_list = id.clone();
     let items = state
         .db
