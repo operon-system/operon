@@ -19,133 +19,6 @@
     }
   ],
   "paths": {
-    "/api/v1/auth/callback": {
-      "get": {
-        "tags": [
-          "System"
-        ],
-        "summary": "Handle loopback authorization callback from Admin (GET redirect)",
-        "description": "Receives delegated session token from Admin consent screen via URL redirect, saves to local keystore, and renders success page.",
-        "operationId": "desktop_auth_callback",
-        "parameters": [
-          {
-            "name": "token",
-            "in": "query",
-            "description": "Delegation access token or JWT",
-            "required": false,
-            "schema": {
-              "type": [
-                "string",
-                "null"
-              ]
-            }
-          },
-          {
-            "name": "refreshToken",
-            "in": "query",
-            "description": "Long-lived refresh token for silent session renewal",
-            "required": false,
-            "schema": {
-              "type": [
-                "string",
-                "null"
-              ]
-            }
-          },
-          {
-            "name": "state",
-            "in": "query",
-            "description": "CSRF state token",
-            "required": false,
-            "schema": {
-              "type": [
-                "string",
-                "null"
-              ]
-            }
-          },
-          {
-            "name": "workspaceId",
-            "in": "query",
-            "description": "Selected Workspace / Workspace ID",
-            "required": false,
-            "schema": {
-              "type": [
-                "string",
-                "null"
-              ]
-            }
-          },
-          {
-            "name": "machineName",
-            "in": "query",
-            "description": "Machine hostname",
-            "required": false,
-            "schema": {
-              "type": [
-                "string",
-                "null"
-              ]
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Authorization callback received and processed"
-          }
-        }
-      },
-      "post": {
-        "tags": [
-          "System"
-        ],
-        "summary": "Handle loopback authorization callback from Admin (POST JSON body)",
-        "description": "Securely receives delegated session token in JSON body to prevent token exposure in URLs and browser history.",
-        "operationId": "desktop_auth_callback_post",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/DesktopAuthCallbackParams"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "Authorization callback received and processed successfully",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/DesktopAuthCallbackResponse"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Invalid or expired state nonce",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/DesktopAuthCallbackResponse"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Token validation failed",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/DesktopAuthCallbackResponse"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/api/v1/browsers": {
       "get": {
         "tags": [
@@ -1658,48 +1531,6 @@
         }
       }
     },
-    "/api/v1/browsers/{id}/sync": {
-      "post": {
-        "tags": [
-          "Browsers"
-        ],
-        "summary": "Push or pull compressed .tar.zst profile snapshot with Supabase Storage",
-        "operationId": "sync_browser_snapshot",
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "description": "Browser profile ID",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/SyncBrowserRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "Snapshot synced",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SyncBrowserResponse"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/api/v1/browsers/{id}/unbind": {
       "post": {
         "tags": [
@@ -1756,38 +1587,6 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiErrorResponse"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/browsers/{id}/unlock": {
-      "post": {
-        "tags": [
-          "Browsers"
-        ],
-        "summary": "Force-release stale Cloud device run lock for a profile",
-        "operationId": "unlock_browser",
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "description": "Browser profile ID",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Lock released",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SystemResponse"
                 }
               }
             }
@@ -2084,7 +1883,7 @@
           "Secrets"
         ],
         "summary": "Secret Store status",
-        "description": "Returns the local Secret Store status (store path, device X25519 public key, cloud enrollment, counts). Never returns secret material.",
+        "description": "Returns the local Secret Store status (store path and count). Never returns secret material.",
         "operationId": "get_secret_store_status",
         "responses": {
           "200": {
@@ -2093,16 +1892,6 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/SecretStoreStatus"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Invalid request",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiErrorResponse"
                 }
               }
             }
@@ -2126,7 +1915,7 @@
           "Secrets"
         ],
         "summary": "List credentials",
-        "description": "Lists credential names of the workspace (local + cloud). Values are never returned (schema `secrets.credentials`).",
+        "description": "Lists locally stored credential names. Values are never returned.",
         "operationId": "list_credentials",
         "responses": {
           "200": {
@@ -2135,16 +1924,6 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/CredentialList"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Invalid request",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiErrorResponse"
                 }
               }
             }
@@ -2166,7 +1945,7 @@
           "Secrets"
         ],
         "summary": "Create or update a credential",
-        "description": "Stores a credential locally, encrypted at rest (AES-256-GCM). Table `secrets.credentials`.",
+        "description": "Stores a credential locally, encrypted at rest (AES-256-GCM).",
         "operationId": "set_credential",
         "requestBody": {
           "content": {
@@ -2212,97 +1991,13 @@
         }
       }
     },
-    "/api/v1/secrets/credentials/pull": {
-      "post": {
-        "tags": [
-          "Secrets"
-        ],
-        "summary": "Pull credentials from Cloud",
-        "description": "Receives the workspace DEK (sealed) and decrypts the workspace credentials locally. Table `secrets.credentials`.",
-        "operationId": "pull_credentials",
-        "responses": {
-          "200": {
-            "description": "Pulled",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SecretOpResult"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Invalid request",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiErrorResponse"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Store error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiErrorResponse"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/secrets/credentials/push": {
-      "post": {
-        "tags": [
-          "Secrets"
-        ],
-        "summary": "Push credentials to Cloud",
-        "description": "Registers the device X25519 key and uploads client-side-encrypted credentials. Table `secrets.credentials`.",
-        "operationId": "push_credentials",
-        "responses": {
-          "200": {
-            "description": "Pushed",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SecretOpResult"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Invalid request",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiErrorResponse"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Store error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiErrorResponse"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/api/v1/secrets/credentials/{name}": {
       "delete": {
         "tags": [
           "Secrets"
         ],
         "summary": "Delete a credential",
-        "description": "Removes a credential from the local store. Table `secrets.credentials`.",
+        "description": "Removes a credential from the local store.",
         "operationId": "delete_credential",
         "responses": {
           "200": {
@@ -2311,58 +2006,6 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/SecretOpResult"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Invalid request",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiErrorResponse"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Store error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiErrorResponse"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/secrets/workspace-keys/rotate": {
-      "post": {
-        "tags": [
-          "Secrets"
-        ],
-        "summary": "Rotate the workspace DEK",
-        "description": "Rotates the workspace DEK, re-encrypts every credential and re-seals the DEK for all registered devices. Table `secrets.workspace_keys`.",
-        "operationId": "rotate_workspace_dek",
-        "responses": {
-          "200": {
-            "description": "Rotated",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SecretOpResult"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Invalid request",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiErrorResponse"
                 }
               }
             }
@@ -2589,136 +2232,6 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiErrorResponse"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/system/cloud/auth/start": {
-      "post": {
-        "tags": [
-          "System"
-        ],
-        "summary": "Initiate Desktop SSO authorization flow via Admin",
-        "description": "Generates authorization URL for Admin portal with local loopback configuration.",
-        "operationId": "start_desktop_auth",
-        "responses": {
-          "200": {
-            "description": "Desktop auth URL generated successfully",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/DesktopAuthStartResponse"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/system/cloud/login": {
-      "post": {
-        "tags": [
-          "System"
-        ],
-        "summary": "Enroll and authenticate this runner with Cloud",
-        "description": "Authenticates this desktop runner with Cloud using an enrollment token or JWT and stores credentials locally.",
-        "operationId": "cloud_login",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/CloudLoginRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "Successfully enrolled desktop",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/CloudLoginResponse"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Enrollment failed or invalid parameters",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/CloudLoginResponse"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/system/cloud/logout": {
-      "post": {
-        "tags": [
-          "System"
-        ],
-        "summary": "Disconnect and unenroll this runner from Cloud",
-        "description": "Removes locally stored device credentials, disconnecting this desktop from Cloud.",
-        "operationId": "cloud_logout",
-        "responses": {
-          "200": {
-            "description": "Successfully logged out",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/CloudLogoutResponse"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/system/cloud/status": {
-      "get": {
-        "tags": [
-          "System"
-        ],
-        "summary": "Get Cloud reporting and device enrollment status",
-        "description": "Returns current enrollment credentials, hardware fingerprint, cloud endpoint URL, and last synchronization state.",
-        "operationId": "get_cloud_status",
-        "responses": {
-          "200": {
-            "description": "Cloud reporting status retrieved successfully",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/CloudStatusResponse"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/system/cloud/sync": {
-      "post": {
-        "tags": [
-          "System"
-        ],
-        "summary": "Trigger immediate inventory and heartbeat sync to Cloud",
-        "description": "Forces an immediate snapshot of local SQLite browser profiles and system telemetry to be sent to Cloud central hub.",
-        "operationId": "trigger_cloud_sync",
-        "responses": {
-          "200": {
-            "description": "Sync completed or attempted",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/CloudSyncResponse"
                 }
               }
             }
@@ -3082,90 +2595,6 @@
           },
           "500": {
             "description": "Database update error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiErrorResponse"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/system/workspaces": {
-      "get": {
-        "tags": [
-          "System"
-        ],
-        "summary": "List all accessible workspaces and active workspace",
-        "description": "Queries cached and cloud-synced workspaces for the authenticated operator without exposing cloud keys to frontend.",
-        "operationId": "get_system_workspaces",
-        "responses": {
-          "200": {
-            "description": "List of accessible workspaces",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/WorkspaceListResponse"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Desktop not enrolled or unauthenticated",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiErrorResponse"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/system/workspaces/switch": {
-      "post": {
-        "tags": [
-          "System"
-        ],
-        "summary": "Switch active workspace",
-        "description": "Re-enrolls this runner device under the target workspace, updates local credentials, and emits a workspace_switched event to SSE.",
-        "operationId": "switch_system_workspace",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/SwitchWorkspaceRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "Successfully switched active workspace",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SwitchWorkspaceResponse"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Invalid workspace ID or slug",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiErrorResponse"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Failed to switch workspace",
             "content": {
               "application/json": {
                 "schema": {
@@ -4300,286 +3729,6 @@
           }
         }
       },
-      "CloudLoginRequest": {
-        "type": "object",
-        "description": "Request payload to enroll and authenticate runner with Cloud",
-        "properties": {
-          "apiKey": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Optional custom Supabase API key"
-          },
-          "cloudUrl": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Cloud Base URL (e.g. \"https://dswhacsoaxgpfnkaxnhz.supabase.co\")"
-          },
-          "code": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Pre-supplied 6-digit OTP code"
-          },
-          "email": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Operator email for Supabase GoTrue authentication"
-          },
-          "name": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Optional friendly device name"
-          },
-          "otp": {
-            "type": [
-              "boolean",
-              "null"
-            ],
-            "description": "Request One-Time Passcode (OTP)"
-          },
-          "password": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Operator password"
-          },
-          "token": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Organization / Workspace enrollment token or user JWT"
-          },
-          "workspace": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Pre-select target workspace slug or ID"
-          }
-        }
-      },
-      "CloudLoginResponse": {
-        "type": "object",
-        "description": "Response returned after attempting cloud enrollment",
-        "required": [
-          "success",
-          "enrolled",
-          "deviceId",
-          "name",
-          "message"
-        ],
-        "properties": {
-          "deviceId": {
-            "type": "string",
-            "description": "Registered device ID"
-          },
-          "enrolled": {
-            "type": "boolean",
-            "description": "Whether machine is enrolled"
-          },
-          "message": {
-            "type": "string",
-            "description": "Status or error message"
-          },
-          "name": {
-            "type": "string",
-            "description": "Device name"
-          },
-          "success": {
-            "type": "boolean",
-            "description": "Whether enrollment succeeded"
-          },
-          "userEmail": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Operator email"
-          },
-          "workspaceId": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Workspace or organization ID"
-          },
-          "workspaceName": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Active workspace name"
-          },
-          "workspaceRole": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Operator role in active workspace"
-          },
-          "workspaceSlug": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Active workspace slug"
-          }
-        }
-      },
-      "CloudLogoutResponse": {
-        "type": "object",
-        "description": "Response returned after logging out from cloud",
-        "required": [
-          "success",
-          "message"
-        ],
-        "properties": {
-          "message": {
-            "type": "string",
-            "description": "Confirmation message"
-          },
-          "success": {
-            "type": "boolean",
-            "description": "Whether logout succeeded"
-          }
-        }
-      },
-      "CloudStatusResponse": {
-        "type": "object",
-        "description": "Cloud telemetry and device enrollment status",
-        "required": [
-          "enabled",
-          "enrolled",
-          "machineFingerprint",
-          "heartbeatIntervalSecs"
-        ],
-        "properties": {
-          "cloudUrl": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Connected Cloud URL"
-          },
-          "deviceId": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Persistent desktop device ID"
-          },
-          "deviceName": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Enrolled desktop name"
-          },
-          "enabled": {
-            "type": "boolean",
-            "description": "Whether cloud telemetry reporting is configured"
-          },
-          "enrolled": {
-            "type": "boolean",
-            "description": "Whether this machine is enrolled with a device ID"
-          },
-          "heartbeatIntervalSecs": {
-            "type": "integer",
-            "format": "int64",
-            "description": "Heartbeat interval in seconds",
-            "minimum": 0
-          },
-          "machineFingerprint": {
-            "type": "string",
-            "description": "Machine hardware fingerprint"
-          },
-          "userEmail": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Authenticated operator email"
-          },
-          "workspaceId": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Active workspace workspace ID"
-          },
-          "workspaceName": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Active workspace workspace display name"
-          },
-          "workspaceRole": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Operator role within active workspace"
-          },
-          "workspaceSlug": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Active workspace workspace vanity slug"
-          }
-        }
-      },
-      "CloudSyncResponse": {
-        "type": "object",
-        "description": "Cloud sync operation result",
-        "required": [
-          "success",
-          "enrolled",
-          "deviceId",
-          "browsersSynced",
-          "heartbeatSent",
-          "message"
-        ],
-        "properties": {
-          "browsersSynced": {
-            "type": "integer",
-            "description": "Number of local browser profiles synced to central hub",
-            "minimum": 0
-          },
-          "deviceId": {
-            "type": "string",
-            "description": "Device ID"
-          },
-          "enrolled": {
-            "type": "boolean",
-            "description": "Whether machine is enrolled"
-          },
-          "heartbeatSent": {
-            "type": "boolean",
-            "description": "Whether heartbeat telemetry was accepted"
-          },
-          "message": {
-            "type": "string",
-            "description": "Status or error message"
-          },
-          "success": {
-            "type": "boolean",
-            "description": "Whether sync succeeded"
-          }
-        }
-      },
       "CreateBrowserRequest": {
         "type": "object",
         "description": "Request payload for creating a new browser profile",
@@ -4890,24 +4039,11 @@
       },
       "CredentialList": {
         "type": "object",
-        "description": "Listing of the `secrets.credentials` resource.",
+        "description": "Listing of locally stored credential names.",
         "required": [
-          "local",
-          "cloud"
+          "local"
         ],
         "properties": {
-          "cloud": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/SecretRow"
-            }
-          },
-          "cloud_error": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
           "local": {
             "type": "array",
             "items": {
@@ -4946,109 +4082,6 @@
           "success": {
             "type": "boolean"
           }
-        }
-      },
-      "DesktopAuthCallbackParams": {
-        "type": "object",
-        "description": "Parameters received by loopback auth callback (via Query or JSON body)",
-        "properties": {
-          "machineName": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Machine hostname"
-          },
-          "refreshToken": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Long-lived refresh token for silent session renewal"
-          },
-          "state": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "CSRF state token"
-          },
-          "token": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Delegation access token or JWT"
-          },
-          "workspaceId": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Selected Workspace / Workspace ID"
-          }
-        }
-      },
-      "DesktopAuthCallbackResponse": {
-        "type": "object",
-        "description": "Response returned after processing loopback auth callback",
-        "required": [
-          "success",
-          "message"
-        ],
-        "properties": {
-          "message": {
-            "type": "string",
-            "description": "Confirmation message"
-          },
-          "success": {
-            "type": "boolean",
-            "description": "Whether pairing succeeded"
-          },
-          "userEmail": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Authenticated user email"
-          },
-          "workspaceId": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Active workspace identifier"
-          }
-        }
-      },
-      "DesktopAuthStartResponse": {
-        "type": "object",
-        "description": "Response descriptor containing Desktop SSO authorization URL",
-        "required": [
-          "authUrl",
-          "state",
-          "port"
-        ],
-        "properties": {
-          "authUrl": {
-            "type": "string",
-            "description": "Generated authorization URL on Admin"
-          },
-          "port": {
-            "type": "integer",
-            "format": "int32",
-            "description": "Local loopback port",
-            "minimum": 0
-          },
-          "state": {
-            "type": "string",
-            "description": "CSRF state token"
-          }
-        },
-        "example": {
-          "authUrl": "https://operon.tuquet.com/auth/desktop?state=xyz&port=8765&machine_name=DESKTOP-1",
-          "port": 8765,
-          "state": "xyz"
         }
       },
       "DisplaySettings": {
@@ -6209,13 +5242,6 @@
           "name"
         ],
         "properties": {
-          "key_version": {
-            "type": [
-              "integer",
-              "null"
-            ],
-            "format": "int64"
-          },
           "name": {
             "type": "string"
           }
@@ -6223,33 +5249,12 @@
       },
       "SecretStoreStatus": {
         "type": "object",
-        "description": "Schema-level status of the Secret Store (`secrets`).",
+        "description": "Status of the local encrypted Secret Store.",
         "required": [
           "store_path",
-          "enrolled",
-          "local_count",
-          "cloud_count"
+          "local_count"
         ],
         "properties": {
-          "cloud_count": {
-            "type": "integer",
-            "minimum": 0
-          },
-          "cloud_error": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "device_public_key": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "enrolled": {
-            "type": "boolean"
-          },
           "local_count": {
             "type": "integer",
             "minimum": 0
@@ -6491,104 +5496,6 @@
           },
           "status": {
             "type": "string"
-          }
-        }
-      },
-      "SwitchWorkspaceRequest": {
-        "type": "object",
-        "description": "Request payload to switch current active workspace",
-        "required": [
-          "target"
-        ],
-        "properties": {
-          "target": {
-            "type": "string",
-            "description": "Workspace identifier UUID or vanity slug to switch into"
-          }
-        },
-        "example": {
-          "target": "alpha-corp"
-        }
-      },
-      "SwitchWorkspaceResponse": {
-        "type": "object",
-        "description": "Response returned after successfully switching active workspace",
-        "required": [
-          "success",
-          "message"
-        ],
-        "properties": {
-          "activeWorkspace": {
-            "oneOf": [
-              {
-                "type": "null"
-              },
-              {
-                "$ref": "#/components/schemas/WorkspaceInfo",
-                "description": "Details of newly selected active workspace"
-              }
-            ]
-          },
-          "message": {
-            "type": "string",
-            "description": "Status confirmation message"
-          },
-          "success": {
-            "type": "boolean",
-            "description": "Whether switch succeeded"
-          }
-        },
-        "example": {
-          "activeWorkspace": {
-            "id": "uuid-1234",
-            "isActive": true,
-            "name": "Alpha Corp",
-            "role": "owner",
-            "slug": "alpha-corp",
-            "status": "active"
-          },
-          "message": "Switched active workspace to 'alpha-corp'",
-          "success": true
-        }
-      },
-      "SyncBrowserRequest": {
-        "type": "object",
-        "properties": {
-          "direction": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Sync direction: 'push' (default) or 'pull'"
-          }
-        }
-      },
-      "SyncBrowserResponse": {
-        "type": "object",
-        "required": [
-          "success",
-          "browserId",
-          "direction",
-          "message"
-        ],
-        "properties": {
-          "browserId": {
-            "type": "string"
-          },
-          "direction": {
-            "type": "string"
-          },
-          "message": {
-            "type": "string"
-          },
-          "storageHash": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "success": {
-            "type": "boolean"
           }
         }
       },
@@ -7301,98 +6208,6 @@
             ]
           }
         }
-      },
-      "WorkspaceInfo": {
-        "type": "object",
-        "required": [
-          "id",
-          "slug",
-          "name"
-        ],
-        "properties": {
-          "id": {
-            "type": "string"
-          },
-          "is_active": {
-            "type": "boolean"
-          },
-          "name": {
-            "type": "string"
-          },
-          "role": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "slug": {
-            "type": "string"
-          },
-          "status": {
-            "type": [
-              "string",
-              "null"
-            ]
-          }
-        }
-      },
-      "WorkspaceListResponse": {
-        "type": "object",
-        "description": "Response descriptor containing current and accessible workspaces",
-        "required": [
-          "success",
-          "workspaces"
-        ],
-        "properties": {
-          "activeWorkspaceId": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Currently active workspace ID"
-          },
-          "activeWorkspaceName": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Currently active workspace display name"
-          },
-          "activeWorkspaceSlug": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Currently active workspace vanity slug"
-          },
-          "success": {
-            "type": "boolean",
-            "description": "Whether query succeeded"
-          },
-          "workspaces": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/WorkspaceInfo"
-            },
-            "description": "List of all accessible workspaces"
-          }
-        },
-        "example": {
-          "activeWorkspaceId": "uuid-1234",
-          "activeWorkspaceName": "Default Workspace",
-          "activeWorkspaceSlug": "default-workspace",
-          "success": true,
-          "workspaces": [
-            {
-              "id": "uuid-1234",
-              "isActive": true,
-              "name": "Default Workspace",
-              "role": "owner",
-              "slug": "default-workspace",
-              "status": "active"
-            }
-          ]
-        }
       }
     }
   },
@@ -7407,7 +6222,7 @@
     },
     {
       "name": "Secrets",
-      "description": "Workspace secret store and key rotation endpoints"
+      "description": "Local encrypted secret store endpoints"
     },
     {
       "name": "Settings",
@@ -7415,7 +6230,7 @@
     },
     {
       "name": "System",
-      "description": "System metrics and cloud pairing endpoints"
+      "description": "System metrics and diagnostics endpoints"
     },
     {
       "name": "Tasks",

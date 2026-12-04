@@ -68,7 +68,6 @@ async fn run_loop(
                             KeyCode::Char('1') => state.active_tab = state::ActiveTab::Daemon,
                             KeyCode::Char('2') => state.active_tab = state::ActiveTab::Browser,
                             KeyCode::Char('3') => state.active_tab = state::ActiveTab::Gateway,
-                            KeyCode::Char('4') => state.active_tab = state::ActiveTab::Auth,
                             KeyCode::Char('r') | KeyCode::Char('R') => {
                                 state.status_message = "Refreshing state...".to_string();
                                 state.refresh().await;

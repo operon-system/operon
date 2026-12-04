@@ -36,7 +36,7 @@ impl ConfigRegistry {
             },
             PillarConfigEntry {
                 pillar: crate::constants::PILLAR_SYSTEM,
-                title: "Machine Identity & Cloud Device Enrollment",
+                title: "Machine Identity & System Settings",
                 exists: system_path.exists(),
                 path: system_path,
             },

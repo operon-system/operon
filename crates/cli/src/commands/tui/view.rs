@@ -48,12 +48,7 @@ impl TuiView {
 
         // 2. Navigation Tabs (Flat SSOT matching --help)
         crossterm::queue!(stdout, terminal::Clear(terminal::ClearType::UntilNewLine))?;
-        let tabs = [
-            ActiveTab::Daemon,
-            ActiveTab::Browser,
-            ActiveTab::Gateway,
-            ActiveTab::Auth,
-        ];
+        let tabs = [ActiveTab::Daemon, ActiveTab::Browser, ActiveTab::Gateway];
         write!(stdout, " ")?;
         for tab in tabs {
             if tab == state.active_tab {
@@ -83,7 +78,6 @@ impl TuiView {
             ActiveTab::Daemon => Self::render_daemon_details(state, width, &mut stdout)?,
             ActiveTab::Browser => Self::render_browser_details(state, width, &mut stdout)?,
             ActiveTab::Gateway => Self::render_gateway_details(state, width, &mut stdout)?,
-            ActiveTab::Auth => Self::render_auth_details(state, width, &mut stdout)?,
         };
 
         // Fill remaining height with blank box rows down to footer
@@ -376,92 +370,6 @@ impl TuiView {
             stdout,
             width,
             "  • opn git <repo> push-gateway : Route git push operations through mesh",
-        )?;
-        count += 1;
-        Ok(count)
-    }
-
-    fn render_auth_details(
-        state: &TuiState,
-        width: usize,
-        stdout: &mut io::Stdout,
-    ) -> io::Result<usize> {
-        let mut count = 0;
-        Self::print_box_line(
-            stdout,
-            width,
-            "● CLOUD AUTHENTICATION & MULTI-WORKSPACE IDENTITY",
-        )?;
-        count += 1;
-        Self::print_box_line(stdout, width, "")?;
-        count += 1;
-        Self::print_box_line(
-            stdout,
-            width,
-            &format!(
-                "  Enrollment Status   : {}",
-                if state.cloud.enrolled {
-                    "[ENROLLED] (Paired)"
-                } else {
-                    "[STANDBY] (Unpaired / Local)"
-                }
-            ),
-        )?;
-        count += 1;
-        Self::print_box_line(
-            stdout,
-            width,
-            &format!("  Desktop Host    : {}", state.cloud.host_name),
-        )?;
-        count += 1;
-        Self::print_box_line(
-            stdout,
-            width,
-            &format!("  Active Workspace Scope : {}", state.cloud.workspace_name),
-        )?;
-        count += 1;
-        Self::print_box_line(
-            stdout,
-            width,
-            &format!("  Cloud Endpoint URL  : {}", state.cloud.cloud_url),
-        )?;
-        count += 1;
-        Self::print_box_line(
-            stdout,
-            width,
-            "  Security Protocol   : Ed25519 Device Keypair & JWT Session",
-        )?;
-        count += 1;
-        Self::print_box_line(stdout, width, "")?;
-        count += 1;
-        Self::print_box_line(
-            stdout,
-            width,
-            "─ COMMANDS & SHORTCUTS ────────────────────────────────────────────────────────",
-        )?;
-        count += 1;
-        Self::print_box_line(
-            stdout,
-            width,
-            "  • opn auth login     : Authenticate operator account and pair desktop",
-        )?;
-        count += 1;
-        Self::print_box_line(
-            stdout,
-            width,
-            "  • opn auth whoami    : Check active enrollment status and token claims",
-        )?;
-        count += 1;
-        Self::print_box_line(
-            stdout,
-            width,
-            "  • opn auth workspace    : Switch or list accessible multi-workspace workspaces",
-        )?;
-        count += 1;
-        Self::print_box_line(
-            stdout,
-            width,
-            "  • opn auth logout    : Revoke local token and disconnect desktop",
         )?;
         count += 1;
         Ok(count)

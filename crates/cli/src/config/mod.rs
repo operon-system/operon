@@ -22,9 +22,6 @@ pub struct AppConfig {
     pub environment: String,
     pub log_level: String,
     pub data_dir: String,
-    pub cloud_url: Option<String>,
-    pub cloud_enrollment_token: Option<String>,
-    pub cloud_heartbeat_interval_secs: u64,
 }
 
 impl AppConfig {
@@ -64,48 +61,12 @@ impl AppConfig {
                 .to_string()
         });
 
-        let mut cloud_url = env::var(crate::constants::ENV_SUPABASE_URL)
-            .ok()
-            .filter(|s| !s.trim().is_empty());
-
-        if cloud_url.is_none() {
-            let identity_path = canonical_ssot_dir()
-                .join(crate::constants::PILLAR_SYSTEM)
-                .join(crate::constants::FILE_IDENTITY_JSON);
-            let device_path = std::path::Path::new(&data_dir).join("device.json");
-            let target_path = if identity_path.exists() {
-                identity_path
-            } else {
-                device_path
-            };
-            if target_path.exists()
-                && let Ok(content) = std::fs::read_to_string(&target_path)
-                && let Ok(creds) = serde_json::from_str::<serde_json::Value>(&content)
-                && let Some(u) = creds.get("cloud_url").and_then(|v| v.as_str())
-                && !u.trim().is_empty()
-            {
-                cloud_url = Some(u.to_string());
-            }
-        }
-
-        let cloud_enrollment_token = env::var(crate::constants::ENV_ENROLLMENT_TOKEN)
-            .ok()
-            .filter(|s| !s.trim().is_empty());
-
-        let cloud_heartbeat_interval_secs = env::var(crate::constants::ENV_HEARTBEAT_INTERVAL)
-            .ok()
-            .and_then(|s| s.parse::<u64>().ok())
-            .unwrap_or(crate::constants::DEFAULT_HEARTBEAT_INTERVAL_SECS);
-
         Self {
             server_host,
             server_port,
             environment,
             log_level,
             data_dir,
-            cloud_url,
-            cloud_enrollment_token,
-            cloud_heartbeat_interval_secs,
         }
     }
 }

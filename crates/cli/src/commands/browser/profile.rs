@@ -501,19 +501,6 @@ pub async fn handle_profile(
             println!();
             Ok(())
         }
-        Some(ProfileCommands::Push {
-            id,
-            storage_url,
-            json,
-        }) => super::cloud::handle_profile_push(&id, storage_url.as_deref(), json).await,
-        Some(ProfileCommands::Pull {
-            id,
-            storage_url,
-            json,
-        }) => super::cloud::handle_profile_pull(&id, storage_url.as_deref(), json).await,
-        Some(ProfileCommands::Cloud { command }) => {
-            super::cloud::handle_profile_cloud(command).await
-        }
     }
 }
 

@@ -310,10 +310,9 @@ impl BrowserManager {
                     .parent()
                     .map(|ppid| pids_to_kill.contains(&ppid.as_u32()))
                     .unwrap_or(false);
-                if cmd_line.contains("--remote-debugging-port")
-                    || pids_to_kill.contains(&pid.as_u32())
-                    || is_child_of_target
-                {
+                let is_operon_orphan = cmd_line.contains("--remote-debugging-port")
+                    && cmd_line.contains("operon_browser_");
+                if is_operon_orphan || pids_to_kill.contains(&pid.as_u32()) || is_child_of_target {
                     let _ = process.kill();
                 }
             }

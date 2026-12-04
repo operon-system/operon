@@ -1,6 +1,4 @@
-pub mod auth_guard;
 pub mod browser;
-pub mod cloud;
 pub mod code;
 pub mod daemon;
 pub mod desk;
@@ -15,4 +13,3 @@ pub mod secret;
 pub mod setup;
 pub mod status;
 pub mod tui;
-pub mod workspace;

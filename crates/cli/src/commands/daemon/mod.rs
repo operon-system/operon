@@ -20,8 +20,7 @@ pub async fn handle(command: WorkerSubcommands) -> Result<(), Box<dyn std::error
             detach,
             data_dir,
             log_level,
-            cloud,
-        } => run_server(host, port, detach, data_dir, log_level, cloud).await,
+        } => run_server(host, port, detach, data_dir, log_level).await,
         WorkerSubcommands::Stop { force } => stop_daemon(force).await,
         WorkerSubcommands::Restart { detach } => restart_daemon(detach).await,
         WorkerSubcommands::Status { url, format } => {
@@ -102,7 +101,6 @@ pub async fn handle_interactive() -> Result<(), Box<dyn std::error::Error>> {
                 detach: true,
                 data_dir: None,
                 log_level: Some("info".to_string()),
-                cloud: false,
             })
             .await
         }

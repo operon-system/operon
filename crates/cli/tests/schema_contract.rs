@@ -15,7 +15,7 @@ fn test_manifest_schema_and_json_validity() {
     );
 
     // 2. Canonical pillars check
-    let required_pillars = ["system", "browser", "runner", "cloud"];
+    let required_pillars = ["system", "browser", "runner"];
     for p in &required_pillars {
         assert!(
             m.pillars.iter().any(|item| item.eq_ignore_ascii_case(p)),
@@ -178,8 +178,8 @@ fn test_mcp_exported_tools_contract() {
     }
 
     assert!(
-        seen_tool_names.len() >= 3,
-        "Expected at least 3 exported MCP tools, found {}",
+        seen_tool_names.len() >= 2,
+        "Expected at least 2 exported MCP tools, found {}",
         seen_tool_names.len()
     );
 }
@@ -192,12 +192,12 @@ fn test_runtime_manifest_queries() {
         "Expected browser commands in manifest"
     );
 
-    let auth_cmd = find_by_route(&["auth", "whoami"]);
+    let daemon_cmd = find_by_route(&["daemon", "status"]);
     assert!(
-        auth_cmd.is_some(),
-        "Expected 'opn auth whoami' to resolve via find_by_route"
+        daemon_cmd.is_some(),
+        "Expected 'opn daemon status' to resolve via find_by_route"
     );
-    assert_eq!(auth_cmd.unwrap().id, "operon.cloud.whoami");
+    assert_eq!(daemon_cmd.unwrap().id, "operon.runner.status");
 }
 
 #[test]

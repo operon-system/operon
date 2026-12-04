@@ -5,21 +5,18 @@ use crate::core::error::ApiError;
 use crate::infrastructure::db::OperonDbPool;
 use axum::extract::{Json, Path, Query, State};
 use serde_json::json;
-use std::collections::HashMap;
 use std::sync::Arc;
 
 fn create_test_state() -> AppState {
     let db = OperonDbPool::new_in_memory().unwrap();
     let config = Arc::new(AppConfig::load());
     let (tx, _rx) = tokio::sync::broadcast::channel(100);
-    let (worker_tx, _worker_rx) = tokio::sync::broadcast::channel(100);
 
     AppState {
         db,
         config,
         tx,
-        worker_tx,
-        active_jobs: Arc::new(tokio::sync::RwLock::new(HashMap::new())),
+        profile_sync: Arc::new(crate::core::ports::NoopProfileSync),
         daemon_token: None,
     }
 }

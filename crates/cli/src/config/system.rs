@@ -8,8 +8,6 @@ use std::path::PathBuf;
 pub struct SystemConfig {
     #[serde(default = "default_machine_name")]
     pub machine_name: String,
-    #[serde(default = "default_cloud_url")]
-    pub cloud_url: String,
     #[serde(default = "default_true")]
     pub auto_check_update: bool,
     #[serde(default = "default_channel")]
@@ -22,9 +20,6 @@ fn default_machine_name() -> String {
     std::env::var("COMPUTERNAME")
         .or_else(|_| std::env::var("HOSTNAME"))
         .unwrap_or_else(|_| "DESKTOP".to_string())
-}
-fn default_cloud_url() -> String {
-    crate::constants::DEFAULT_CLOUD_URL.to_string()
 }
 fn default_true() -> bool {
     true
@@ -40,7 +35,6 @@ impl Default for SystemConfig {
     fn default() -> Self {
         Self {
             machine_name: default_machine_name(),
-            cloud_url: default_cloud_url(),
             auto_check_update: true,
             update_channel: default_channel(),
             environment: default_env(),
@@ -88,7 +82,6 @@ mod tests {
     #[test]
     fn test_system_config_defaults() {
         let config = SystemConfig::default();
-        assert_eq!(config.cloud_url, crate::constants::DEFAULT_CLOUD_URL);
         assert_eq!(config.update_channel, "stable");
         assert!(config.auto_check_update);
     }

@@ -17,15 +17,6 @@ pub const MSG_JOB_COMPLETED: &str = "Job completed successfully.";
 pub const MSG_JOB_FAILED: &str = "Job execution failed.";
 pub const MSG_JOB_CANCELLED: &str = "Job execution cancelled by signal.";
 
-/// Cloud enrollment & authentication messages
-pub const MSG_ENROLLMENT_SUCCESS: &str = "Desktop successfully enrolled with Cloud!";
-pub const MSG_ENROLLMENT_FAILED: &str = "Cloud device enrollment failed.";
-pub const MSG_NOT_ENROLLED: &str = "Desktop not enrolled with Cloud.";
-pub const MSG_IDENTITY_PURGED: &str = "Local device identity purged.";
-pub const MSG_REVOCATION_DETECTED: &str =
-    "Cloud device identity revocation detected! Initiating self-healing...";
-pub const MSG_SELF_HEALING_SUCCESS: &str = "Fresh Device ID assigned via self-healing recovery.";
-
 /// Browser & runtime provisioning messages
 pub const MSG_BROWSER_READY: &str = "Antidetect Chromium runtime is operational and ready.";
 pub const MSG_BROWSER_NOT_FOUND: &str = "Dedicated Chromium binary not found in storage pillar.";

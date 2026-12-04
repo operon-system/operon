@@ -1087,37 +1087,7 @@ pub async fn unbind_browser(
         )));
     }
 
-    let mut cloud_released = false;
-    if let Some(creds) =
-        crate::infrastructure::cloud::CredentialStore::load(&state.config.data_dir).await
-        && let Ok(cloud_url) = crate::infrastructure::cloud::resolve_supabase_url(
-            state.config.cloud_url.as_deref(),
-            creds.cloud_url.as_deref(),
-        )
-        && let Ok(anon_key) =
-            crate::infrastructure::cloud::resolve_supabase_anon_key(creds.api_key.as_deref())
-    {
-        let client = reqwest::Client::new();
-        let rpc_url = format!(
-            "{}/rest/v1/rpc/release_browser",
-            cloud_url.trim_end_matches('/')
-        );
-        if let Ok(resp) = client
-            .post(&rpc_url)
-            .header("apikey", &anon_key)
-            .header("Authorization", format!("Bearer {}", anon_key))
-            .json(&json!({
-                "p_browser_id": id,
-                "p_device_id": creds.device_id,
-                "p_device_token": creds.device_token
-            }))
-            .send()
-            .await
-            && resp.status().is_success()
-        {
-            cloud_released = true;
-        }
-    }
+    let cloud_released = false;
 
     emit_browser_event(
         &state,
@@ -1129,11 +1099,7 @@ pub async fn unbind_browser(
 
     Ok(Json(UnbindBrowserResponse {
         success: true,
-        message: if cloud_released {
-            format!("Released Cloud device lease for '{}'", id)
-        } else {
-            format!("Unbound local lease state for '{}'", id)
-        },
+        message: format!("Unbound local lease state for '{}'", id),
         id,
         cloud_released,
     }))

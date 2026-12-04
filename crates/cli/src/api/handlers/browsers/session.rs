@@ -8,10 +8,6 @@ use crate::core::browser::profile_config::{
     is_valid_id, push_antidetect_args, sanitize_startup_flags, validate_proxy_uri,
 };
 use crate::core::error::ApiError;
-use crate::infrastructure::cloud::browser_sync::{
-    acquire_remote_browser_lock, download_snapshot_archive, release_remote_browser_lock,
-    resolve_cloud_storage_key, upload_snapshot_archive,
-};
 use crate::infrastructure::db::{DEFAULT_WORKSPACE_ID, FingerprintConfig};
 use axum::body::Bytes;
 use axum::extract::{Json, Path, Query, State};
@@ -225,7 +221,7 @@ pub(crate) async fn launch_browser_session(
         db_fp,
         db_flags,
         db_urls,
-        local_hash,
+        _local_hash,
     ) = match profile_opt {
         Some(p) => (
             p.workspace_id,
@@ -251,43 +247,12 @@ pub(crate) async fn launch_browser_session(
         ),
     };
 
-    // Cloud run lock + hash-deduplicated snapshot pull when operating in a Cloud workspace
-    if !workspace_id.starts_with("local-")
-        && let Some(creds) = crate::infrastructure::cloud_reporter::CloudReporter::load_credentials(
-            &state.config.data_dir,
-        )
+    // Open-Closed extension hook for optional Phase 2 profile sync (Noop in Phase 1 Offline)
+    state
+        .profile_sync
+        .before_browser_launch(&browser_id)
         .await
-    {
-        let acquired = acquire_remote_browser_lock(&creds, &browser_id).await?;
-        let remote_hash = acquired
-            .pointer("/browser/storage_hash")
-            .and_then(|v| v.as_str())
-            .filter(|s| !s.is_empty());
-        let remote_path = acquired
-            .pointer("/browser/storage_path")
-            .and_then(|v| v.as_str())
-            .filter(|s| !s.is_empty());
-        if let (Some(r_hash), Some(r_path)) = (remote_hash, remote_path)
-            && local_hash.as_deref() != Some(r_hash)
-        {
-            let archive_path = browser::BrowserProfile::default_profiles_dir()
-                .join(format!("{}.tar.zst", browser_id));
-            download_snapshot_archive(&creds, r_path, &archive_path).await?;
-            let _ = browser::ProfilePacker::unpack(&archive_path, &target_dir, Some(r_hash))
-                .map_err(|e| ApiError::Internal(format!("Snapshot unpack failed: {}", e)))?;
-            let id_clone = browser_id.clone();
-            let hash_owned = r_hash.to_string();
-            let _ = state
-                .db
-                .write(move |db| {
-                    let _ = db
-                        .browsers()
-                        .update_sync_state(&id_clone, Some(&hash_owned));
-                    Ok(())
-                })
-                .await;
-        }
-    }
+        .map_err(ApiError::Conflict)?;
 
     let mut custom_args = Vec::new();
     if app_settings.grid.enabled {
@@ -492,64 +457,8 @@ pub async fn stop_browser(
         tracing::warn!("Browser folder zip skipped or error: {}", e);
     }
 
-    if !is_force {
-        let id_read = browser_id.clone();
-        let ws_opt = state
-            .db
-            .read(move |db| {
-                Ok(db
-                    .browsers()
-                    .get_browser(&id_read)
-                    .ok()
-                    .flatten()
-                    .map(|b| b.workspace_id))
-            })
-            .await
-            .ok()
-            .flatten();
-
-        if let Some(workspace_id) = ws_opt
-            && !workspace_id.starts_with("local-")
-            && let Some(creds) =
-                crate::infrastructure::cloud_reporter::CloudReporter::load_credentials(
-                    &state.config.data_dir,
-                )
-                .await
-        {
-            let archive_path = browser::BrowserProfile::default_profiles_dir()
-                .join(format!("{}.tar.zst", browser_id));
-            if target_dir.exists()
-                && let Ok(report) =
-                    browser::ProfilePacker::pack(&target_dir, &archive_path, Some(3))
-            {
-                let storage_rel = resolve_cloud_storage_key(
-                    creds.workspace_id.as_deref().unwrap_or(&workspace_id),
-                    &browser_id,
-                );
-                let _ = upload_snapshot_archive(&creds, &storage_rel, &archive_path).await;
-                let _ = release_remote_browser_lock(
-                    &creds,
-                    &browser_id,
-                    Some(&storage_rel),
-                    Some(report.compressed_bytes),
-                    Some(&report.sha256_hash),
-                )
-                .await;
-                let id_write = browser_id.clone();
-                let hash_write = report.sha256_hash;
-                let _ = state
-                    .db
-                    .write(move |db| {
-                        let _ = db
-                            .browsers()
-                            .update_sync_state(&id_write, Some(&hash_write));
-                        Ok(())
-                    })
-                    .await;
-            } else {
-                let _ = release_remote_browser_lock(&creds, &browser_id, None, None, None).await;
-            }
-        }
+    if !is_force && let Err(e) = state.profile_sync.after_browser_stop(&browser_id).await {
+        tracing::warn!("Profile sync after browser stop skipped: {}", e);
     }
 
     let msg = if is_force {
@@ -571,20 +480,17 @@ mod tests {
     use crate::infrastructure::db::OperonDbPool;
     use axum::http::StatusCode;
     use axum::response::IntoResponse;
-    use std::collections::HashMap;
     use std::sync::Arc;
 
     fn create_test_state() -> AppState {
         let db = OperonDbPool::new_in_memory().unwrap();
         let config = Arc::new(AppConfig::load());
         let (tx, _) = tokio::sync::broadcast::channel(16);
-        let (worker_tx, _) = tokio::sync::broadcast::channel(16);
         AppState {
             db,
             config,
             tx,
-            worker_tx,
-            active_jobs: Arc::new(tokio::sync::RwLock::new(HashMap::new())),
+            profile_sync: Arc::new(crate::core::ports::NoopProfileSync),
             daemon_token: None,
         }
     }

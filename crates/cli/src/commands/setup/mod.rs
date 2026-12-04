@@ -1,5 +1,4 @@
 pub mod browser;
-pub mod cloud;
 pub mod core;
 pub mod mcp;
 
@@ -27,10 +26,6 @@ pub async fn run(args: SetupArgs) -> Result<(), Box<dyn std::error::Error>> {
             }
             SetupComponent::Browser => {
                 browser::run(args.force).await?;
-                return Ok(());
-            }
-            SetupComponent::Cloud => {
-                cloud::run(true).await?;
                 return Ok(());
             }
         }
@@ -99,21 +94,6 @@ pub async fn run(args: SetupArgs) -> Result<(), Box<dyn std::error::Error>> {
         browser::run(args.force).await?;
     } else if !b_status.installed {
         clack_step_skip("Chromium download (install anytime via 'opn browser install')");
-    }
-
-    // ─────────────────────────────────────────────────────────────────────────────
-    // OPTIONAL 3: Cloud Pairing
-    // ─────────────────────────────────────────────────────────────────────────────
-    let want_cloud = if is_interactive {
-        clack_confirm("Pair desktop with TQ Cloud (Supabase)?", false)?.unwrap_or(false)
-    } else {
-        false
-    };
-
-    if want_cloud {
-        cloud::run(is_interactive).await?;
-    } else {
-        clack_step_skip("Cloud pairing (pair anytime via 'opn login')");
     }
 
     clack_outro("Desktop setup complete! Run 'opn status' or 'opn tui' to get started.");

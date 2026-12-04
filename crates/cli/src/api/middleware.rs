@@ -33,7 +33,7 @@ pub async fn require_daemon_auth(
     }
 
     let path = req.uri().path();
-    if path == "/health" || (path == "/auth/callback" && req.method() == Method::GET) {
+    if path == "/health" {
         return next.run(req).await;
     }
 

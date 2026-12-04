@@ -93,15 +93,13 @@ mod tests {
 
     fn create_test_state() -> AppState {
         let (tx, _) = broadcast::channel(10);
-        let (worker_tx, _) = broadcast::channel(10);
         let db = OperonDbPool::new_in_memory().unwrap();
         let config = Arc::new(crate::config::AppConfig::load());
         AppState {
             db,
             config,
             tx,
-            worker_tx,
-            active_jobs: Arc::new(tokio::sync::RwLock::new(std::collections::HashMap::new())),
+            profile_sync: Arc::new(crate::core::ports::NoopProfileSync),
             daemon_token: None,
         }
     }

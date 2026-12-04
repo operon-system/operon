@@ -6,7 +6,6 @@ pub enum ActiveTab {
     Daemon,
     Browser,
     Gateway,
-    Auth,
 }
 
 impl ActiveTab {
@@ -14,17 +13,15 @@ impl ActiveTab {
         match self {
             Self::Daemon => Self::Browser,
             Self::Browser => Self::Gateway,
-            Self::Gateway => Self::Auth,
-            Self::Auth => Self::Daemon,
+            Self::Gateway => Self::Daemon,
         }
     }
 
     pub fn prev(self) -> Self {
         match self {
-            Self::Daemon => Self::Auth,
+            Self::Daemon => Self::Gateway,
             Self::Browser => Self::Daemon,
             Self::Gateway => Self::Browser,
-            Self::Auth => Self::Gateway,
         }
     }
 
@@ -33,7 +30,6 @@ impl ActiveTab {
             Self::Daemon => "[1] DAEMON",
             Self::Browser => "[2] BROWSER",
             Self::Gateway => "[3] GATEWAY",
-            Self::Auth => "[4] AUTH",
         }
     }
 }
@@ -105,32 +101,12 @@ impl Default for RunnerState {
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct CloudState {
-    pub enrolled: bool,
-    pub host_name: String,
-    pub workspace_name: String,
-    pub cloud_url: String,
-}
-
-impl Default for CloudState {
-    fn default() -> Self {
-        Self {
-            enrolled: false,
-            host_name: "DESKTOP".to_string(),
-            workspace_name: "Personal Workspace".to_string(),
-            cloud_url: "Local Only".to_string(),
-        }
-    }
-}
-
 #[derive(Debug, Clone)]
 pub struct TuiState {
     pub active_tab: ActiveTab,
     pub gateway: GatewayState,
     pub browser: BrowserState,
     pub runner: RunnerState,
-    pub cloud: CloudState,
     pub status_message: String,
     pub last_tick: Instant,
     pub tick_count: u64,
@@ -143,7 +119,6 @@ impl Default for TuiState {
             gateway: GatewayState::default(),
             browser: BrowserState::default(),
             runner: RunnerState::default(),
-            cloud: CloudState::default(),
             status_message: "Ready. Hotkeys: (b) Toggle Gateway, (r) Refresh, (q) Quit."
                 .to_string(),
             last_tick: Instant::now(),
@@ -235,30 +210,5 @@ impl TuiState {
             port: port_u16,
             db_size_str,
         };
-
-        // 4. Probe Cloud Identity
-        let cloud_creds =
-            crate::infrastructure::cloud_reporter::CloudReporter::whoami(&config.data_dir).await;
-        let hostname = std::env::var("COMPUTERNAME")
-            .or_else(|_| std::env::var("HOSTNAME"))
-            .unwrap_or_else(|_| "DESKTOP".to_string());
-
-        if let Some(creds) = cloud_creds {
-            self.cloud = CloudState {
-                enrolled: true,
-                host_name: creds.name,
-                workspace_name: creds
-                    .workspace_id
-                    .unwrap_or_else(|| "Enterprise Corp".to_string()),
-                cloud_url: creds.cloud_url.unwrap_or_else(|| "Cloud Mesh".to_string()),
-            };
-        } else {
-            self.cloud = CloudState {
-                enrolled: false,
-                host_name: hostname,
-                workspace_name: "Personal Workspace".to_string(),
-                cloud_url: "Local Only (Unpaired)".to_string(),
-            };
-        }
     }
 }

@@ -1,4 +1,3 @@
-pub mod cloud;
 pub mod cookies;
 pub mod extension;
 pub mod launcher;
@@ -9,7 +8,6 @@ pub mod runtime;
 pub mod stop;
 pub mod verify;
 
-pub use cloud::{handle_profile_cloud, handle_profile_pull, handle_profile_push};
 pub use cookies::handle_cookies;
 pub use extension::{handle_ext, setup_extension};
 pub use launcher::launch_browser;

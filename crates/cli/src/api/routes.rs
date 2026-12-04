@@ -1,6 +1,6 @@
 use crate::api::handlers::browser_ops::{
     export_browser_cookies, import_browser_cookies, inspect_browser_stealth, list_browser_presets,
-    list_trashed_browsers, restore_browser, sync_browser, unlock_browser,
+    list_trashed_browsers, restore_browser,
 };
 use crate::api::handlers::browsers::{
     auto_detect_browsers, batch_delete_browsers, clone_browser, create_browser, delete_browser,
@@ -13,18 +13,13 @@ use crate::api::handlers::health::health;
 use crate::api::handlers::proxies::{
     batch_import_proxies, create_proxy, delete_proxy, list_proxies, patch_proxy, probe_pool_proxy,
 };
-use crate::api::handlers::secrets::{
-    delete_secret, get_secrets, list_credentials, pull_secrets, push_secrets, rotate_secrets,
-    set_secret,
-};
+use crate::api::handlers::secrets::{delete_secret, get_secrets, list_credentials, set_secret};
 use crate::api::handlers::settings::{get_settings, patch_settings, update_settings};
 use crate::api::handlers::sse::sse;
 use crate::api::handlers::system::{
-    clear_processes, cloud_login, cloud_logout, delete_all_ci_logs, delete_ci_log_by_id,
-    desktop_auth_callback, desktop_auth_callback_post, get_ci_log_by_id, get_ci_logs,
-    get_cloud_status, get_metrics, get_process_output, get_system_info, get_workspaces,
-    kill_browsers, list_processes, post_ci_run, reset_db, start_desktop_auth, stop_process,
-    switch_workspace, trigger_cloud_sync,
+    clear_processes, delete_all_ci_logs, delete_ci_log_by_id, get_ci_log_by_id, get_ci_logs,
+    get_metrics, get_process_output, get_system_info, kill_browsers, list_processes, post_ci_run,
+    reset_db, stop_process,
 };
 use crate::api::handlers::tasks::{
     batch_delete_tasks, bulk_update_tasks, create_task, delete_task, list_tasks, patch_task,
@@ -53,23 +48,11 @@ use utoipa_swagger_ui::SwaggerUi;
         crate::api::handlers::system::get_process_output,
         crate::api::handlers::system::stop_process,
         crate::api::handlers::system::get_system_info,
-        crate::api::handlers::system::get_cloud_status,
-        crate::api::handlers::system::trigger_cloud_sync,
-        crate::api::handlers::system::cloud_login,
-        crate::api::handlers::system::cloud_logout,
-        crate::api::handlers::system::get_workspaces,
-        crate::api::handlers::system::switch_workspace,
         crate::api::handlers::system::reset_db,
-        crate::api::handlers::system::start_desktop_auth,
-        crate::api::handlers::system::desktop_auth_callback,
-        crate::api::handlers::system::desktop_auth_callback_post,
         crate::api::handlers::secrets::get_secrets,
         crate::api::handlers::secrets::list_credentials,
         crate::api::handlers::secrets::set_secret,
         crate::api::handlers::secrets::delete_secret,
-        crate::api::handlers::secrets::push_secrets,
-        crate::api::handlers::secrets::pull_secrets,
-        crate::api::handlers::secrets::rotate_secrets,
         crate::api::handlers::browsers::get_browsers,
         crate::api::handlers::browsers::get_browser_detail,
         crate::api::handlers::browsers::create_browser,
@@ -89,8 +72,6 @@ use utoipa_swagger_ui::SwaggerUi;
         crate::api::handlers::browser_ops::export_browser_cookies,
         crate::api::handlers::browser_ops::import_browser_cookies,
         crate::api::handlers::browser_ops::inspect_browser_stealth,
-        crate::api::handlers::browser_ops::sync_browser,
-        crate::api::handlers::browser_ops::unlock_browser,
         crate::api::handlers::proxies::list_proxies,
         crate::api::handlers::proxies::create_proxy,
         crate::api::handlers::proxies::patch_proxy,
@@ -135,15 +116,6 @@ use utoipa_swagger_ui::SwaggerUi;
         schemas(
             crate::core::error::ApiErrorResponse,
             crate::api::handlers::health::HealthResponse,
-            crate::api::handlers::system::WorkspaceListResponse,
-            crate::api::handlers::system::SwitchWorkspaceRequest,
-            crate::api::handlers::system::SwitchWorkspaceResponse,
-            crate::infrastructure::cloud::WorkspaceInfo,
-            crate::api::handlers::system::CloudStatusResponse,
-            crate::api::handlers::system::CloudSyncResponse,
-            crate::api::handlers::system::CloudLoginRequest,
-            crate::api::handlers::system::CloudLoginResponse,
-            crate::api::handlers::system::CloudLogoutResponse,
             crate::api::handlers::system::SystemMetricsResponse,
             crate::api::handlers::system::CiCacheEntry,
             crate::api::handlers::system::CiLogFileEntry,
@@ -188,8 +160,6 @@ use utoipa_swagger_ui::SwaggerUi;
             crate::api::handlers::browser_ops::ImportCookiesRequest,
             crate::api::handlers::browser_ops::ImportCookiesResponse,
             crate::api::handlers::browser_ops::InspectBrowserRequest,
-            crate::api::handlers::browser_ops::SyncBrowserRequest,
-            crate::api::handlers::browser_ops::SyncBrowserResponse,
             browser::PortableCookie,
             crate::api::handlers::proxies::ProxyResponse,
             crate::api::handlers::proxies::CreateProxyRequest,
@@ -214,9 +184,9 @@ use utoipa_swagger_ui::SwaggerUi;
     tags(
         (name = "Browsers", description = "Chromium instance lifecycle and profile isolation endpoints"),
         (name = "Events", description = "Real-time SSE telemetry endpoints"),
-        (name = "Secrets", description = "Workspace secret store and key rotation endpoints"),
+        (name = "Secrets", description = "Local encrypted secret store endpoints"),
         (name = "Settings", description = "Core runtime configuration endpoints"),
-        (name = "System", description = "System metrics and cloud pairing endpoints"),
+        (name = "System", description = "System metrics and diagnostics endpoints"),
         (name = "Tasks", description = "SQLite tasks linked to browser profiles")
     )
 )]
@@ -254,32 +224,18 @@ pub fn create_router(state: crate::AppState) -> Router {
         .route("/system/processes/{run_id}", delete(stop_process))
         .route("/system/processes/{run_id}/output", get(get_process_output))
         .route("/system/info", get(get_system_info))
-        .route("/system/cloud/status", get(get_cloud_status))
-        .route("/system/cloud/sync", post(trigger_cloud_sync))
-        .route("/system/cloud/login", post(cloud_login))
-        .route("/system/cloud/logout", post(cloud_logout))
-        .route("/system/cloud/auth/start", post(start_desktop_auth))
-        .route(
-            "/auth/callback",
-            get(desktop_auth_callback).post(desktop_auth_callback_post),
-        )
-        .route("/system/workspaces", get(get_workspaces))
-        .route("/system/workspaces/switch", post(switch_workspace))
         .route("/system/db/reset", post(reset_db))
         .route(
             "/system/settings",
             get(get_settings).put(update_settings).patch(patch_settings),
         )
-        // Secret Store — paths mirror the `secrets` schema / table names (SPEC-core-route-foundation §5.1)
+        // Secret Store — local AES-256-GCM store
         .route("/secrets", get(get_secrets))
         .route(
             "/secrets/credentials",
             get(list_credentials).post(set_secret),
         )
         .route("/secrets/credentials/{name}", delete(delete_secret))
-        .route("/secrets/credentials/push", post(push_secrets))
-        .route("/secrets/credentials/pull", post(pull_secrets))
-        .route("/secrets/workspace-keys/rotate", post(rotate_secrets))
         .route("/browsers", get(get_browsers).post(create_browser))
         .route("/browsers/presets", get(list_browser_presets))
         .route("/browsers/trash", get(list_trashed_browsers))
@@ -309,8 +265,6 @@ pub fn create_router(state: crate::AppState) -> Router {
             "/browsers/{id}/cookies/import",
             post(import_browser_cookies),
         )
-        .route("/browsers/{id}/sync", post(sync_browser))
-        .route("/browsers/{id}/unlock", post(unlock_browser))
         .route("/browsers/{id}/set-default", post(set_default_browser))
         .route(
             "/browsers/{id}/extensions",
@@ -383,15 +337,13 @@ mod tests {
 
     fn create_test_state() -> AppState {
         let (tx, _) = broadcast::channel(10);
-        let (worker_tx, _) = broadcast::channel(10);
         let db = OperonDbPool::new_in_memory().unwrap();
         let config = Arc::new(crate::config::AppConfig::load());
         AppState {
             db,
             config,
             tx,
-            worker_tx,
-            active_jobs: Arc::new(tokio::sync::RwLock::new(std::collections::HashMap::new())),
+            profile_sync: Arc::new(crate::core::ports::NoopProfileSync),
             daemon_token: None,
         }
     }
@@ -554,24 +506,6 @@ mod tests {
         }
     }
 
-    #[tokio::test]
-    async fn test_get_system_workspaces() {
-        let state = create_test_state();
-        let app = create_router(state);
-
-        use axum::http::{Request, StatusCode};
-        use tower::ServiceExt;
-
-        let req = Request::builder()
-            .method("GET")
-            .uri("/api/v1/system/workspaces")
-            .body(axum::body::Body::empty())
-            .unwrap();
-
-        let res = app.oneshot(req).await.unwrap();
-        assert_eq!(res.status(), StatusCode::OK);
-    }
-
     #[test]
     fn test_openapi_spec_generation() {
         let openapi = ApiDoc::openapi();
@@ -579,11 +513,8 @@ mod tests {
             .to_pretty_json()
             .expect("OpenAPI spec serialization failed");
         assert!(json_str.contains("CLI & Core Gateway API"));
-        assert!(json_str.contains("/api/v1/system/workspaces"));
         assert!(json_str.contains("/api/v1/system/ci-logs"));
         assert!(json_str.contains("/api/v1/system/processes"));
-        assert!(json_str.contains("/api/v1/system/cloud/auth/start"));
-        assert!(json_str.contains("/api/v1/auth/callback"));
         assert!(json_str.contains("/api/v1/browsers"));
         assert!(json_str.contains("/api/v1/tasks"));
 
@@ -776,53 +707,5 @@ mod tests {
             .unwrap();
         let res = app.oneshot(req).await.unwrap();
         assert_eq!(res.status(), StatusCode::BAD_REQUEST);
-    }
-
-    #[tokio::test]
-    async fn test_auth_callback_rejects_missing_or_unknown_state() {
-        let mut state = create_test_state();
-        state.daemon_token = Some("ephemeral-test-token-123".to_string());
-        let app = create_router(state);
-
-        use axum::http::{Request, StatusCode};
-        use tower::ServiceExt;
-
-        // Missing state -> 400 Bad Request
-        let missing_state_req = Request::builder()
-            .method("GET")
-            .uri("/api/v1/auth/callback?token=dummy")
-            .body(axum::body::Body::empty())
-            .unwrap();
-        let missing_res = app.clone().oneshot(missing_state_req).await.unwrap();
-        assert_eq!(missing_res.status(), StatusCode::BAD_REQUEST);
-
-        // Blank state -> 400 Bad Request
-        let blank_state_req = Request::builder()
-            .method("GET")
-            .uri("/api/v1/auth/callback?token=dummy&state=%20%20")
-            .body(axum::body::Body::empty())
-            .unwrap();
-        let blank_res = app.clone().oneshot(blank_state_req).await.unwrap();
-        assert_eq!(blank_res.status(), StatusCode::BAD_REQUEST);
-
-        // Unknown state -> 400 Bad Request
-        let unknown_state_req = Request::builder()
-            .method("GET")
-            .uri("/api/v1/auth/callback?token=dummy&state=unknown")
-            .body(axum::body::Body::empty())
-            .unwrap();
-        let unknown_res = app.clone().oneshot(unknown_state_req).await.unwrap();
-        assert_eq!(unknown_res.status(), StatusCode::BAD_REQUEST);
-
-        // POST without state (with daemon auth) -> 400 Bad Request
-        let post_missing_req = Request::builder()
-            .method("POST")
-            .uri("/api/v1/auth/callback")
-            .header("Authorization", "Bearer ephemeral-test-token-123")
-            .header("content-type", "application/json")
-            .body(axum::body::Body::from(r#"{"token":"dummy"}"#))
-            .unwrap();
-        let post_res = app.oneshot(post_missing_req).await.unwrap();
-        assert_eq!(post_res.status(), StatusCode::BAD_REQUEST);
     }
 }

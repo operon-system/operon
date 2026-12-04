@@ -1,4 +1,3 @@
-use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use tracing::{Level, info};
@@ -347,7 +346,7 @@ pub async fn restart_daemon(detach: bool) -> Result<(), Box<dyn std::error::Erro
     let _ = stop_daemon(false).await;
     tokio::time::sleep(std::time::Duration::from_millis(1200)).await;
     crate::ui::Notify::info(crate::constants::MSG_SERVER_STARTING);
-    run_server(None, None, detach, None, None, false).await
+    run_server(None, None, detach, None, None).await
 }
 
 pub async fn run_server(
@@ -356,7 +355,6 @@ pub async fn run_server(
     detach: bool,
     data_dir_override: Option<PathBuf>,
     log_level_override: Option<String>,
-    cloud: bool,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let mut config = AppConfig::load();
     if let Some(host) = host_override.clone() {
@@ -382,9 +380,6 @@ pub async fn run_server(
         }
         let exe = std::env::current_exe()?;
         let mut args = vec!["daemon".to_string(), "start".to_string()];
-        if cloud {
-            args.push("-c".to_string());
-        }
         if let Some(ref h) = host_override {
             args.push("-H".to_string());
             args.push(h.clone());
@@ -434,12 +429,7 @@ pub async fn run_server(
         let mut card = crate::ui::Card::new("DAEMON");
         card.with_badge(crate::ui::badge_online("STARTED (DETACHED)"));
         card.with_min_width(64);
-        let mode_desc = if cloud {
-            "Background Cloud Worker (Detached)"
-        } else {
-            "Background Daemon (Detached)"
-        };
-        card.add_kv("Mode", mode_desc);
+        card.add_kv("Mode", "Background Daemon (Detached)");
         card.add_kv("PID", child_pid.to_string());
         card.add_kv(
             "Endpoint",
@@ -530,22 +520,16 @@ pub async fn run_server(
     }
 
     let (tx, _) = tokio::sync::broadcast::channel(10000);
-    let (worker_tx, _) = tokio::sync::broadcast::channel(10000);
 
     let state = AppState {
         db,
         config: Arc::new(config.clone()),
         tx,
-        worker_tx,
-        active_jobs: Arc::new(tokio::sync::RwLock::new(HashMap::new())),
+        profile_sync: Arc::new(crate::core::ports::NoopProfileSync),
         daemon_token: Some(daemon_token),
     };
 
     let app = crate::api::routes::create_router(state.clone());
-
-    // Start background Cloud Telemetry & Inventory Reporter (runs if SUPABASE_URL is configured)
-    let _reporter_handle =
-        crate::infrastructure::cloud_reporter::CloudReporter::start_background_loop(state.clone());
 
     // Watch for browsers closed directly by the user (OS close button) and emit SSE offline events
     let exit_monitor_state = state.clone();
@@ -569,39 +553,6 @@ pub async fn run_server(
             }
         }
     });
-
-    if cloud {
-        let creds = crate::infrastructure::cloud_reporter::CloudReporter::load_credentials(
-            &config.data_dir,
-        )
-        .await;
-        let mut card = crate::ui::Card::new("DAEMON CLOUD SYNC");
-        card.with_badge(crate::ui::badge_online("CLOUD CONNECTED"));
-        card.with_min_width(74);
-        if let Some(ref c) = creds {
-            card.add_kv("Device ID", &c.device_id);
-            card.add_kv("Device Name", &c.name);
-            if let Some(ref t) = c.workspace_id {
-                card.add_kv("Workspace ID", t);
-            }
-        }
-        card.add_kv(
-            "Cloud Hub",
-            config.cloud_url.as_deref().unwrap_or("(not configured)"),
-        );
-        card.add_kv(
-            "Proxy Mesh",
-            "Smart Gateway Auto-Detect (127.0.0.1:1080 / 8118)",
-        );
-        card.add_kv(
-            "Local Endpoint",
-            format!("http://{}:{}", config.server_host, config.server_port),
-        );
-        card.with_footer("Daemon active in Cloud Mesh mode. Ready for distributed workloads.");
-        println!();
-        card.print();
-        println!();
-    }
 
     info!("Server listening on http://{}", listener.local_addr()?);
     let panic_log_path = PathBuf::from(&config.data_dir).join("panic.log");

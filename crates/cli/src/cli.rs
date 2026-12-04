@@ -34,13 +34,6 @@ pub struct Cli {
 
 #[derive(Subcommand, Debug)]
 pub enum Commands {
-    /// Sign in to Cloud and manage device credentials
-    #[command(name = "auth")]
-    Auth {
-        #[command(subcommand)]
-        command: Option<CloudSubcommands>,
-    },
-
     /// Manage the local daemon
     #[command(name = "daemon")]
     Worker {
@@ -48,10 +41,10 @@ pub enum Commands {
         command: Option<WorkerSubcommands>,
     },
 
-    /// Manage environment variables, local secret store, and workspace sync
+    /// Manage environment variables and local secret store
     #[command(name = "env", hide = true)]
     Env {
-        /// Project to inspect or switch (for example, admin, bot, cloud)
+        /// Project to inspect or switch
         project: Option<String>,
 
         /// Make sure that environment files have no missing or empty keys
@@ -142,18 +135,6 @@ pub enum SecretSubcommands {
         /// Secret name
         name: String,
     },
-    /// Push local secrets to the Cloud secret store (device-authenticated)
-    #[command(name = "push", aliases = ["upload"])]
-    Push,
-    /// Pull secrets from the Cloud onto this device (portable, no re-entry)
-    #[command(name = "pull", aliases = ["download"])]
-    Pull,
-    /// List secrets stored in Cloud (names only)
-    #[command(name = "remote", aliases = ["list-remote"])]
-    Remote,
-    /// Rotate the workspace DEK (re-encrypts values, re-seals for all devices)
-    #[command(name = "rotate")]
-    Rotate,
     /// Print the Secret Store file path
     #[command(name = "path")]
     Path,
@@ -164,7 +145,7 @@ pub enum SchemaSubcommands {
     /// List or export all commands declared in the schema manifest
     #[command(name = "commands", aliases = ["cmds"])]
     Commands {
-        /// Filter commands by microservice pillar domain (system, browser, daemon, cloud)
+        /// Filter commands by microservice pillar domain (system, browser, daemon)
         #[arg(short, long)]
         pillar: Option<String>,
 
@@ -481,10 +462,6 @@ pub enum WorkerSubcommands {
         /// Log verbosity level (trace, debug, info, warn, error)
         #[arg(short, long)]
         log_level: Option<String>,
-
-        /// Enable Autonomous Cloud Sync daemon mode
-        #[arg(short = 'c', long)]
-        cloud: bool,
     },
 
     /// Stop the running local daemon
@@ -549,114 +526,6 @@ pub enum WorkerSubcommands {
         show: bool,
     },
 }
-
-#[derive(Subcommand, Debug)]
-pub enum CloudSubcommands {
-    /// Sign in, select a workspace, and pair this device
-    Login {
-        /// Cloud / Supabase endpoint URL (for example, https://dswhacsoaxgpfnkaxnhz.supabase.co)
-        #[arg(short, long)]
-        url: Option<String>,
-
-        /// Operator account email for Supabase GoTrue authentication
-        #[arg(short, long)]
-        email: Option<String>,
-
-        /// Operator account password
-        #[arg(short, long)]
-        password: Option<String>,
-
-        /// Request and authenticate via One-Time Passcode (OTP / Magic Code)
-        #[arg(long)]
-        otp: bool,
-
-        /// Pre-supplied 6-digit One-Time Passcode (OTP)
-        #[arg(short, long)]
-        code: Option<String>,
-
-        /// JWT access token or organization enrollment token
-        #[arg(short, long)]
-        token: Option<String>,
-
-        /// Pre-select target workspace by slug or ID
-        #[arg(long)]
-        workspace: Option<String>,
-
-        /// Custom desktop name (defaults to machine hostname)
-        #[arg(short, long)]
-        name: Option<String>,
-
-        /// Optional custom Supabase API key (publishable or anon key)
-        #[arg(long)]
-        api_key: Option<String>,
-
-        #[command(flatten)]
-        format: crate::ui::FormatArgs,
-    },
-
-    /// Sign out and disconnect this device from Cloud
-    Logout,
-
-    /// Show current Cloud authentication and enrollment status
-    #[command(name = "whoami", aliases = ["status"])]
-    Whoami {
-        #[command(flatten)]
-        format: crate::ui::FormatArgs,
-    },
-
-    /// Manage workspaces and active context
-    #[command(name = "workspace", alias = "ws")]
-    Workspace {
-        #[command(subcommand)]
-        command: Option<WorkspaceSubcommands>,
-    },
-
-    /// Display, inspect, or edit System & Cloud configuration (~/.operon/system/system.json)
-    #[command(name = "config")]
-    Config {
-        /// Optional option key and value (e.g. 'key', 'key value', or 'set key value')
-        #[arg(value_name = "ARGS")]
-        args: Vec<String>,
-
-        /// Open system.json in default editor
-        #[arg(short = 'e', long)]
-        edit: bool,
-
-        /// Display structured configuration details and summary card
-        #[arg(short = 's', long)]
-        show: bool,
-    },
-}
-
-#[derive(Subcommand, Debug, Clone)]
-pub enum WorkspaceSubcommands {
-    /// List all workspaces you can access
-    #[command(name = "list", aliases = ["ls"])]
-    List {
-        #[command(flatten)]
-        format: crate::ui::FormatArgs,
-    },
-
-    /// Switch the active workspace for this device
-    #[command(name = "switch", aliases = ["use", "select"])]
-    Switch {
-        /// Target workspace slug or UUID (omit to select interactively)
-        #[arg(value_name = "TARGET")]
-        target: Option<String>,
-
-        #[command(flatten)]
-        format: crate::ui::FormatArgs,
-    },
-
-    /// Display current active workspace details and membership role
-    #[command(name = "current", aliases = ["show"])]
-    Current {
-        #[command(flatten)]
-        format: crate::ui::FormatArgs,
-    },
-}
-
-pub type AuthCommands = CloudSubcommands;
 
 #[derive(Subcommand, Debug)]
 pub enum BrowserCommands {
@@ -964,106 +833,6 @@ pub enum ProfileCommands {
         #[arg(long)]
         json: bool,
     },
-
-    /// Push browser profile archive to Cloudflare R2 via Storage Hub Presigned URL
-    #[command(name = "push", aliases = ["upload"])]
-    Push {
-        /// Profile ID or name
-        id: String,
-
-        /// Storage Hub URL (defaults to env STORAGE_URL or http://127.0.0.1:8080)
-        #[arg(long)]
-        storage_url: Option<String>,
-
-        /// Output result in raw JSON format
-        #[arg(long)]
-        json: bool,
-    },
-
-    /// Pull browser profile archive from Cloudflare R2 via Storage Hub Presigned URL
-    #[command(name = "pull", aliases = ["download"])]
-    Pull {
-        /// Profile ID or name
-        id: String,
-
-        /// Storage Hub URL (defaults to env STORAGE_URL or http://127.0.0.1:8080)
-        #[arg(long)]
-        storage_url: Option<String>,
-
-        /// Output result in raw JSON format
-        #[arg(long)]
-        json: bool,
-    },
-
-    /// Manage cloud-synchronized browser profiles and distributed lease locks
-    #[command(name = "cloud")]
-    Cloud {
-        #[command(subcommand)]
-        command: Option<ProfileCloudSubcommands>,
-    },
-}
-
-#[derive(Subcommand, Debug, Clone)]
-pub enum ProfileCloudSubcommands {
-    /// List all central cloud browser profiles in current workspace
-    #[command(name = "list", aliases = ["ls"])]
-    List {
-        /// Output result in raw JSON format
-        #[arg(long)]
-        json: bool,
-    },
-
-    /// Acquire exclusive distributed lease lock on a cloud browser profile
-    #[command(name = "acquire", aliases = ["lock", "checkout"])]
-    Acquire {
-        /// Cloud Browser Profile ID (UUID) or name
-        id: String,
-
-        /// Output result in raw JSON format
-        #[arg(long)]
-        json: bool,
-    },
-
-    /// Release distributed lease lock and synchronize session delta back to cloud
-    #[command(name = "release", aliases = ["unlock", "checkin"])]
-    Release {
-        /// Cloud Browser Profile ID (UUID) or name
-        id: String,
-
-        /// Output result in raw JSON format
-        #[arg(long)]
-        json: bool,
-    },
-
-    /// Push browser profile snapshot directly to Cloudflare R2 via Storage Hub Presigned URL
-    #[command(name = "push", aliases = ["upload"])]
-    Push {
-        /// Target Profile ID or name
-        id: String,
-
-        /// Storage Hub URL (defaults to env STORAGE_URL or http://127.0.0.1:8080)
-        #[arg(long)]
-        storage_url: Option<String>,
-
-        /// Output result in raw JSON format
-        #[arg(long)]
-        json: bool,
-    },
-
-    /// Pull browser profile snapshot directly from Cloudflare R2 via Storage Hub Presigned URL
-    #[command(name = "pull", aliases = ["download"])]
-    Pull {
-        /// Target Profile ID or name
-        id: String,
-
-        /// Storage Hub URL (defaults to env STORAGE_URL or http://127.0.0.1:8080)
-        #[arg(long)]
-        storage_url: Option<String>,
-
-        /// Output result in raw JSON format
-        #[arg(long)]
-        json: bool,
-    },
 }
 
 #[derive(Subcommand, Debug, Clone)]
@@ -1215,7 +984,7 @@ pub struct UpdateArgs {
 
 #[derive(Args, Debug, Clone)]
 pub struct SetupArgs {
-    /// Target sub-component to set up directly (core, mcp, gateway, browser, cloud)
+    /// Target sub-component to set up directly (core, mcp, gateway, browser)
     #[command(subcommand)]
     pub component: Option<SetupComponent>,
 
@@ -1248,10 +1017,6 @@ pub enum SetupComponent {
     /// Set up the browser driver
     #[command(name = "browser")]
     Browser,
-
-    /// Pair this device with Cloud
-    #[command(name = "cloud")]
-    Cloud,
 }
 
 #[cfg(test)]

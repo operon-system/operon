@@ -12,8 +12,6 @@ pub mod ports {
     pub const DEFAULT_CDP_PORT: u16 = 9222;
     /// Default local SSH tunnel port
     pub const DEFAULT_SSH_TUNNEL_PORT: u16 = 2222;
-    /// Default port for local Docker Supabase stack
-    pub const DEFAULT_LOCAL_DOCKER_SUPABASE_PORT: u16 = 55321;
 }
 
 pub mod protocols {
@@ -27,16 +25,10 @@ pub mod pillars {
     pub const PILLAR_GATEWAY: &str = "gateway";
     pub const PILLAR_BROWSER: &str = "browser";
     pub const PILLAR_DAEMON: &str = "daemon";
-    pub const PILLAR_CLOUD: &str = "cloud";
     pub const PILLAR_SYSTEM: &str = "system";
 
-    pub const ALL_PILLARS: &[&str] = &[
-        PILLAR_GATEWAY,
-        PILLAR_BROWSER,
-        PILLAR_DAEMON,
-        PILLAR_CLOUD,
-        PILLAR_SYSTEM,
-    ];
+    pub const ALL_PILLARS: &[&str] =
+        &[PILLAR_GATEWAY, PILLAR_BROWSER, PILLAR_DAEMON, PILLAR_SYSTEM];
 }
 
 pub mod envs {
@@ -45,9 +37,6 @@ pub mod envs {
     // no fallback chains — missing required values fail fast at the call site.
     pub const ENV_DATA_DIR: &str = "DATA_DIR";
     pub const ENV_APP_ENV: &str = "APP_ENV";
-    pub const ENV_SUPABASE_URL: &str = "SUPABASE_URL";
-    pub const ENV_SUPABASE_ANON_KEY: &str = "SUPABASE_ANON_KEY";
-    pub const ENV_ENROLLMENT_TOKEN: &str = "ENROLLMENT_TOKEN";
     pub const ENV_DAEMON_HOST: &str = "DAEMON_HOST";
     pub const ENV_DAEMON_PORT: &str = "DAEMON_PORT";
     pub const ENV_DAEMON_TOKEN: &str = "OPERON_DAEMON_TOKEN";
@@ -55,7 +44,6 @@ pub mod envs {
     pub const ENV_CHROME_NO_SANDBOX: &str = "CHROME_NO_SANDBOX";
     pub const ENV_EXTENSION_PATH: &str = "EXTENSION_PATH";
     pub const ENV_SENTRY_DSN: &str = "SENTRY_DSN";
-    pub const ENV_HEARTBEAT_INTERVAL: &str = "HEARTBEAT_INTERVAL";
 
     pub const ENV_ALL_PROXY: &str = "ALL_PROXY";
     pub const ENV_HTTP_PROXY: &str = "HTTP_PROXY";
@@ -63,7 +51,6 @@ pub mod envs {
 
 pub mod endpoints {
     pub const DEFAULT_HOST: &str = "127.0.0.1";
-    pub const DEFAULT_CLOUD_URL: &str = "https://id.tuquet.com";
     pub const DEFAULT_DOCS_URL: &str = "https://tuquet.com";
     pub const DEFAULT_UPDATE_CHANNEL: &str = "stable";
     pub const GITHUB_REPO: &str = "operon-system/operon";

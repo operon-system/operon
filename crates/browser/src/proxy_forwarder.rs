@@ -157,6 +157,11 @@ pub struct ProxyForwarder {
 impl ProxyForwarder {
     pub async fn start(upstream_url: &str) -> Result<Self> {
         let upstream = Arc::new(ProxyEndpoint::parse(upstream_url)?);
+        if upstream.scheme.eq_ignore_ascii_case("https") {
+            return Err(anyhow!(
+                "HTTPS upstream proxy is not supported without TLS wrapping; use http:// or socks5://"
+            ));
+        }
         let local_scheme = match upstream.scheme.as_str() {
             "socks5" | "socks5h" => "socks5".to_string(),
             _ => "http".to_string(),
@@ -413,12 +418,19 @@ async fn handle_http_client(mut client: TcpStream, upstream: Arc<ProxyEndpoint>)
             continue;
         }
         let lower = line.to_ascii_lowercase();
-        if lower.starts_with("proxy-authorization:") {
+        if lower.starts_with("proxy-authorization:")
+            || lower.starts_with("proxy-connection:")
+            || lower.starts_with("connection:")
+        {
             continue;
         }
         rewritten.push_str(line);
         rewritten.push_str("\r\n");
     }
+
+    // Force close per request so Chromium opens a fresh socket and re-injects Proxy-Authorization on every HTTP request.
+    rewritten.push_str("Connection: close\r\n");
+    rewritten.push_str("Proxy-Connection: close\r\n");
 
     if upstream.has_credentials() {
         let user = upstream.username.as_deref().unwrap_or("");

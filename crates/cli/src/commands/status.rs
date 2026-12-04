@@ -1,5 +1,4 @@
 use crate::config::AppConfig;
-use crate::infrastructure::cloud_reporter::CloudReporter;
 use crate::ui::{
     OutputFormat, TabularRow, badge_offline, badge_online, badge_warn,
     create_network_topology_card, create_tabular_card, default_desktop_endpoints, respond_with,
@@ -9,79 +8,38 @@ use std::path::PathBuf;
 pub async fn show_dashboard(format: OutputFormat) -> Result<(), Box<dyn std::error::Error>> {
     let config = AppConfig::load();
 
-    // 1. SYSTEM & CLOUD
-    let cloud_creds = CloudReporter::whoami(&config.data_dir).await;
+    // 1. LOCAL SYSTEM
     let hostname = std::env::var("COMPUTERNAME")
         .or_else(|_| std::env::var("HOSTNAME"))
         .unwrap_or_else(|_| "DESKTOP".to_string());
 
-    let (system_badge, cloud_target_val, cloud_status) = if let Some(ref creds) = cloud_creds {
-        (
-            badge_online("ENROLLED (PROD)"),
-            creds.cloud_url.as_deref().unwrap_or("(not configured)"),
-            badge_online("CONNECTED"),
-        )
-    } else {
-        (
-            badge_offline("LOCAL ONLY"),
-            "Not paired with Cloud",
-            badge_offline("STANDBY"),
-        )
-    };
-
-    let desktop_val = cloud_creds
-        .as_ref()
-        .map(|c| c.name.as_str())
-        .unwrap_or(&hostname);
-    let workspace_val = cloud_creds
-        .as_ref()
-        .and_then(|c| c.workspace_id.as_deref())
-        .unwrap_or("Personal Workspace");
-
-    let cloud_display = cloud_target_val
-        .trim_start_matches("https://")
-        .trim_end_matches('/');
     let system_rows = vec![
         TabularRow::new(
             "Desktop",
-            desktop_val,
+            hostname.as_str(),
             "Local Node Host",
             badge_online("READY"),
         ),
         TabularRow::new(
             "SSOT Storage",
             "~/.operon",
-            "Microservices Root",
+            "Local Storage Root",
             badge_online("READY"),
         ),
         TabularRow::new(
-            "Cloud Mesh",
-            cloud_display,
-            "Control Plane Gateway",
-            cloud_status,
-        ),
-        TabularRow::new(
             "Workspace Scope",
-            workspace_val,
-            "Workspace Organization",
-            if cloud_creds.is_some() {
-                badge_online("ACTIVE")
-            } else {
-                badge_offline("STANDBY")
-            },
+            "Personal Workspace",
+            "Device-Local Mode",
+            badge_online("ACTIVE"),
         ),
     ];
 
     let system_card = create_tabular_card(
-        "SYSTEM & MESH",
-        Some(system_badge),
+        "LOCAL SYSTEM",
+        Some(badge_online("LOCAL MODE")),
         ["COMPONENT", "IDENTITY / TARGET", "ROLE / DETAILS", "STATUS"],
         &system_rows,
-        Some(if cloud_creds.is_some() {
-            "Desktop enrolled in Cloud Mesh"
-        } else {
-            "Run 'opn auth login' to authenticate with Cloud"
-        }),
+        Some("Running in offline-first device-local mode"),
         72,
     );
 
@@ -280,13 +238,7 @@ pub async fn show_dashboard(format: OutputFormat) -> Result<(), Box<dyn std::err
 
     let payload = serde_json::json!({
         "ecosystem": "operon",
-        "cloud": {
-            "enrolled": cloud_creds.is_some(),
-            "device_id": cloud_creds.as_ref().map(|c| c.device_id.as_str()),
-            "device_name": cloud_creds.as_ref().map(|c| c.name.as_str()),
-            "workspace_id": cloud_creds.as_ref().and_then(|c| c.workspace_id.as_deref()),
-            "endpoint": cloud_creds.as_ref().and_then(|c| c.cloud_url.as_deref())
-        },
+        "mode": "local",
         "daemon": {
             "online": daemon_running,
             "endpoint": daemon_url,

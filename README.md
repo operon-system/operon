@@ -28,7 +28,6 @@ Operon is a local-first browser manager and Chrome DevTools Protocol (CDP) serve
 operon/
 ├── .github/             # Centralized CI/CD workflows
 ├── crates/              # Rust workspace (cli, browser)
-├── supabase/            # Cloud control plane (migrations, config, seeds)
 ├── console/             # Submodule (operon-system/console) — Vue 3 host shell, micro-apps, Tauri v2
 ├── docs/                # Glossary, ADRs, specs, index (docs/README.md)
 └── docker-compose.yml   # Local stack
@@ -69,7 +68,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for local CI checks, `db-reset` flags, an
 
 ```bash
 opn daemon status
-opn daemon start --cloud
+opn daemon start
 opn browser launch "Campaign-US" --proxy socks5://127.0.0.1:1080
 opn secret list
 ```

@@ -12,18 +12,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     operon_core::infrastructure::updater::spawn_background_update_check();
 
     let result = match cli.command {
-        Some(Commands::Auth { command }) => match command {
-            Some(cmd) => commands::cloud::handle(cmd)
-                .await
-                .map_err(|e| e as Box<dyn std::error::Error>),
-            None => {
-                let mut cmd = Cli::command();
-                if let Some(sub) = cmd.find_subcommand_mut("auth") {
-                    let _ = sub.print_help();
-                }
-                Ok(())
-            }
-        },
         Some(Commands::Worker { command }) => match command {
             Some(cmd) => commands::daemon::handle(cmd).await,
             None => {

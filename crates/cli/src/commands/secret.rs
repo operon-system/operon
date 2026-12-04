@@ -1,16 +1,9 @@
-//! `opn secret` — Secret Store (local encrypted + cloud, device-portable, zero-knowledge over wire).
+//! `opn secret` — Local encrypted Secret Store (AES-256-GCM).
 //!
-//! Local : `~/.operon/system/secrets.json` (AES-256-GCM) + `~/.operon/system/.device_key` (X25519).
-//! Cloud : schema `secrets` (Vault KEK -> per-workspace DEK -> sealed to each device).
-//!         Values are XChaCha20-Poly1305 encrypted **client-side**; the server never
-//!         receives a plaintext value. See SPEC-secret-store.
-
-use base64::Engine as _;
-use base64::engine::general_purpose::STANDARD as B64;
+//! Location: `~/.operon/system/secrets.json` (resolved from `DATA_DIR`).
 
 use crate::cli::SecretSubcommands;
-use crate::core::secrets::{DeviceKeypair, SecretStore};
-use crate::infrastructure::cloud::SecretClient;
+use crate::core::secrets::SecretStore;
 use crate::ui::card::Card;
 
 /// Reads a secret value from a file (`@path`) or stdin (`-`).
@@ -37,7 +30,6 @@ pub async fn handle(cmd: SecretSubcommands) -> Result<(), Box<dyn std::error::Er
     match cmd {
         SecretSubcommands::Init => {
             store.ensure_key()?;
-            let kp = DeviceKeypair::load_or_create(store.dir())?;
             let mut card = Card::new("SECRET STORE READY");
             card.with_badge("INITIALIZED");
             card.add_kv("dir", store.dir().display().to_string());
@@ -49,15 +41,7 @@ pub async fn handle(cmd: SecretSubcommands) -> Result<(), Box<dyn std::error::Er
                 "store key",
                 format!("{} (0600)", store.dir().join(".secret_key").display()),
             );
-            card.add_kv(
-                "device key",
-                format!(
-                    "{} (0600, X25519)",
-                    store.dir().join(".device_key").display()
-                ),
-            );
-            card.add_kv("device pub", B64.encode(kp.public));
-            card.with_footer("Add: opn secret set <name> <val> | Sync: opn secret push");
+            card.with_footer("Add: opn secret set <name> <val>");
             card.print();
         }
         SecretSubcommands::Set { name, value } => {
@@ -93,57 +77,6 @@ pub async fn handle(cmd: SecretSubcommands) -> Result<(), Box<dyn std::error::Er
             );
         }
         SecretSubcommands::Path => println!("{}", store.dir().join("secrets.json").display()),
-        SecretSubcommands::Push => {
-            let client = SecretClient::connect(store.dir()).await?;
-            let map = store.load_all()?;
-            if map.is_empty() {
-                println!("No local secrets to push.");
-                return Ok(());
-            }
-            let n = client.push(&map).await?;
-            println!(
-                "Pushed {} secret(s) — client-side encrypted (XChaCha20-Poly1305).",
-                n
-            );
-        }
-        SecretSubcommands::Pull => {
-            let client = SecretClient::connect(store.dir()).await?;
-            let map = client.pull().await?;
-            if map.is_empty() {
-                println!("No secrets stored in Cloud for this workspace.");
-                return Ok(());
-            }
-            let count = map.len();
-            store.save_all(&map)?;
-            println!(
-                "Pulled {} secret(s) from Cloud into {} (device-portable, no re-entry).",
-                count,
-                store.dir().display()
-            );
-        }
-        SecretSubcommands::Remote => {
-            let client = SecretClient::connect(store.dir()).await?;
-            let rows = client.remote_list().await?;
-            if rows.is_empty() {
-                println!("No secrets stored in Cloud for this workspace.");
-            } else {
-                println!("Cloud Secret Store — {} entr(ies):", rows.len());
-                for r in rows {
-                    println!(
-                        "  • {}  →  ********  (key_version {})",
-                        r.name, r.key_version
-                    );
-                }
-            }
-        }
-        SecretSubcommands::Rotate => {
-            let client = SecretClient::connect(store.dir()).await?;
-            let n = client.rotate().await?;
-            println!(
-                "Rotated workspace DEK — re-encrypted {} value(s) and re-sealed for all devices.",
-                n
-            );
-        }
     }
 
     Ok(())

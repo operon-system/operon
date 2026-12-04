@@ -35,19 +35,11 @@ pub fn handle_tools_list(id: Option<Value>) -> JsonRpcResponse {
     let tools = json!([
         {
             "name": "status",
-            "description": "Inspect unified status across subsystems: Cloud enrollment identity, local daemon health, and isolated Chromium runtime.",
+            "description": "Inspect unified status across local subsystems: local daemon health and isolated Chromium runtime.",
             "inputSchema": {
                 "type": "object",
                 "properties": {},
                 "required": []
-            }
-        },
-        {
-            "name": "cloud_whoami",
-            "description": "Get current Cloud desktop pairing identity, device ID, workspace, and endpoint configuration.",
-            "inputSchema": {
-                "type": "object",
-                "properties": {}
             }
         },
         {

@@ -57,41 +57,28 @@ This document defines the strict architecture boundaries, system rules, and qual
 
 ---
 
-## 4. Cloud Database & Storage Rules (Supabase / Postgres)
+## 4. Phase 1 Local-First Boundaries (Extensible Phase 2 Ports)
 
-### Invariant D1: Public RPC Layer
-- **Rule:** Clients and `device`s must never query or write private schemas (`operon`, `secrets`) directly.
+### Invariant D1: Adapter-Based Cloud Sync
+- **Rule:** Core domain modules (`daemon`, `browser`, `secret`, `workspace`) must stay independent of any remote cloud provider implementation.
 - **Enforcement:**
-  - All cloud calls go through `public.*` RPC functions.
-  - User-facing RPCs run as `SECURITY INVOKER` so Postgres Row-Level Security (RLS) checks the caller JWT.
-
-### Invariant D2: Connection Pooling
-- **Rule:** `device` connections must not exhaust Postgres connection limits.
-- **Enforcement:**
-  - Enrolled `device`s connect through the Transaction Pooler (Port 6543 / Supavisor).
-  - Direct Session access (Port 5432) is only for migrations, seeds, and admin checks.
-
-### Invariant D3: Migrations Only
-- Rule: Store database schemas only in versioned SQL files. Do not edit schemas manually in the dashboard.
-- Enforcement:
-  - All tables, RLS policies, functions, and triggers are in `supabase/migrations/`.
-  - Schema changes must pass local tests before Staging or Production deploy.
+  - Rust synchronization hooks run through `ProfileSyncPort` (`NoopProfileSync` by default in Phase 1).
+  - Console workspace and auth state run behind `KernelAuthContext` and `WorkspaceBackend` interfaces (`local_operator` and device-local storage by default in Phase 1).
 
 ---
 
 ## 5. Security and Credential Isolation
 
-### Invariant Z1: Client-Side Encrypted Secrets
-- Rule: Never store sensitive credentials (account passwords, proxy credentials, OTP keys) in plaintext on disk, in Git commits, or in raw database columns.
+### Invariant Z1: Local Encrypted Secrets
+- Rule: Never store sensitive credentials (account passwords, proxy credentials, OTP keys) in plaintext on disk or in Git commits.
 - Enforcement:
-  - Supabase Vault Key-Encryption-Keys (KEK) and per-`workspace` Data-Encryption-Keys (DEK) encrypt cloud-stored `secret` values.
-  - Only enrolled `device`s with valid X25519 keys (`.device_key`) decrypt device `secret` values in memory.
+  - The local `secret` store encrypts credential payloads with AES-256-GCM before writing `~/.operon/system/secrets.json` (and `~/.operon/system/.secret_key`).
+  - Secret writes serialize under an in-process mutex and write atomically via temp file plus rename.
 
-### Invariant Z2: Shared Identity and Session Revocation
-- Rule: CLI and Desktop app must share the same verified identity state across all local tools.
+### Invariant Z2: Shared Local State Root
+- Rule: CLI and Console clients must read the same local `daemon` API and `~/.operon/` root across all local tools.
 - Enforcement:
-  - Desktop app and CLI share `~/.operon/system/.identity.json`.
-  - Signing out or revoking a session on any client invalidates local authentication tokens across all local tools.
+  - Clients talk to the local `daemon` HTTP API over `127.0.0.1:8765` (or configured `DAEMON_PORT`) without embedding direct cloud auth state.
 
 ---
 

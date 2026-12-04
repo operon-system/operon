@@ -16,7 +16,7 @@ RUN apk add --no-cache \
 WORKDIR /usr/src/operon
 
 # Copy entire Cargo workspace
-COPY Cargo.toml ./Cargo.toml
+COPY Cargo.toml Cargo.lock ./
 COPY crates ./crates
 
 WORKDIR /usr/src/operon
@@ -32,7 +32,6 @@ RUN mkdir -p /root/.cargo && \
 
 ENV CARGO_HTTP_CHECK_REVOKE=false
 ENV CARGO_NET_GIT_FETCH_WITH_CLI=true
-ENV SWAGGER_UI_DOWNLOAD_URL="file:///usr/src/operon/crates/cli/deploy/v5.17.14.zip"
 
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/usr/src/operon/target \
