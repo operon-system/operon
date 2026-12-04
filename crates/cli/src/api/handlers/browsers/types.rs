@@ -1,8 +1,11 @@
 use crate::AppState;
 use crate::core::browser::archive::get_browsers_base_path;
 use crate::core::browser::manager::browser_registry;
+use crate::core::browser::profile_config::deterministic_seed_for_profile;
 use crate::core::models::settings::AppSettings;
-use crate::infrastructure::db::{Browser, DEFAULT_WORKSPACE_ID, FingerprintConfig};
+use crate::infrastructure::db::{
+    Browser, BrowserActivityLog, DEFAULT_WORKSPACE_ID, FingerprintConfig,
+};
 use browser::connected_browsers;
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::json;
@@ -92,6 +95,11 @@ pub(crate) fn build_browser_response(
     }
     .to_string();
 
+    let mut fp = p.fingerprint_config;
+    if fp.seed.unwrap_or(0) == 0 {
+        fp.seed = Some(deterministic_seed_for_profile(&p.id));
+    }
+
     BrowserResponse {
         id: p.id,
         workspace_id: p.workspace_id,
@@ -104,7 +112,7 @@ pub(crate) fn build_browser_response(
         proxy: p.proxy,
         proxy_id: p.proxy_id,
         extensions,
-        fingerprint_config: p.fingerprint_config,
+        fingerprint_config: fp,
         startup_flags: p.startup_flags,
         startup_urls: p.startup_urls,
         deleted_at: p.deleted_at,
@@ -122,11 +130,32 @@ pub(crate) fn build_browser_response(
         active_url: None,
         active_title: None,
         tab_count: None,
+        last_activity_at: None,
     }
 }
 
-/// Populates `active_url`, `active_title`, and `tab_count` from Chromium's local CDP JSON endpoint when running.
-pub(crate) async fn enrich_live_activity(resp: &mut BrowserResponse) {
+pub(crate) fn apply_persisted_last_activity(
+    resp: &mut BrowserResponse,
+    log: Option<&BrowserActivityLog>,
+) {
+    let Some(entry) = log else {
+        return;
+    };
+    resp.last_activity_at = Some(entry.created_at.clone());
+    if resp.active_url.is_none() {
+        resp.active_url = entry.url.clone();
+    }
+    if resp.active_title.is_none() {
+        resp.active_title = entry.title.clone();
+    }
+    if resp.tab_count.is_none() {
+        resp.tab_count = entry.tab_count;
+    }
+}
+
+/// Populates `active_url`, `active_title`, and `tab_count` from Chromium's local CDP JSON endpoint when running,
+/// and records meaningful page visits into `browser_activity_logs`.
+pub(crate) async fn enrich_live_activity(state: &AppState, resp: &mut BrowserResponse) {
     if !resp.is_online {
         return;
     }
@@ -170,6 +199,22 @@ pub(crate) async fn enrich_live_activity(resp: &mut BrowserResponse) {
             .map(str::trim)
             .filter(|s| !s.is_empty())
             .map(str::to_string);
+        let browser_id = resp.id.clone();
+        let url_clone = resp.active_url.clone();
+        let title_clone = resp.active_title.clone();
+        let tabs = resp.tab_count;
+        let _ = state
+            .db
+            .write(move |db| {
+                let _ = db.browsers().record_live_page_activity(
+                    &browser_id,
+                    url_clone.as_deref(),
+                    title_clone.as_deref(),
+                    tabs,
+                );
+                Ok(())
+            })
+            .await;
     }
 }
 
@@ -274,6 +319,9 @@ pub struct BrowserResponse {
     /// Number of open page tabs in the running Chromium session
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tab_count: Option<usize>,
+    /// Timestamp (ISO/SQLite UTC) of the most recent collected activity for this profile
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub last_activity_at: Option<String>,
 }
 
 #[derive(Deserialize, ToSchema, Default)]

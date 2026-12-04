@@ -478,6 +478,188 @@ impl<'a> SqliteBrowserRepository<'a> {
         self.delete_browser_checked(id)?;
         Ok(())
     }
+
+    pub fn append_browser_activity(
+        &self,
+        browser_id: &str,
+        event_type: &str,
+        title: Option<&str>,
+        url: Option<&str>,
+        detail: Option<&str>,
+        tab_count: Option<usize>,
+    ) -> Result<()> {
+        let exists: bool = self
+            .conn
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM browsers WHERE id = ?1)",
+                params![browser_id],
+                |row| row.get(0),
+            )
+            .unwrap_or(false);
+        if !exists {
+            return Ok(());
+        }
+        self.conn.execute(
+            "INSERT INTO browser_activity_logs (browser_id, event_type, title, url, detail, tab_count) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            params![
+                browser_id,
+                event_type,
+                title.map(str::trim).filter(|s| !s.is_empty()),
+                url.map(str::trim).filter(|s| !s.is_empty()),
+                detail.map(str::trim).filter(|s| !s.is_empty()),
+                tab_count.map(|n| n as i64)
+            ],
+        )?;
+        Ok(())
+    }
+
+    pub fn record_live_page_activity(
+        &self,
+        browser_id: &str,
+        url: Option<&str>,
+        title: Option<&str>,
+        tab_count: Option<usize>,
+    ) -> Result<()> {
+        let clean_url = url.map(str::trim).filter(|s| !s.is_empty());
+        let clean_title = title.map(str::trim).filter(|s| !s.is_empty());
+        if clean_url.is_none() && clean_title.is_none() {
+            return Ok(());
+        }
+        // Skip noisy blank new-tab snapshots unless we also have an active http(s) URL
+        if let Some(u) = clean_url
+            && (u == "about:blank"
+                || u.starts_with("chrome://newtab")
+                || u.starts_with("edge://newtab"))
+        {
+            return Ok(());
+        }
+
+        let latest: Option<(i64, Option<String>, Option<String>)> = self
+            .conn
+            .query_row(
+                "SELECT id, url, title FROM browser_activity_logs WHERE browser_id = ?1 AND event_type = 'page_visit' ORDER BY id DESC LIMIT 1",
+                params![browser_id],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            )
+            .ok();
+
+        if let Some((last_id, last_url, last_title)) = latest {
+            let same_url = last_url.as_deref() == clean_url;
+            let same_title = last_title.as_deref() == clean_title;
+            if same_url && (same_title || clean_title.is_none()) {
+                self.conn.execute(
+                    "UPDATE browser_activity_logs SET tab_count = COALESCE(?1, tab_count) WHERE id = ?2",
+                    params![tab_count.map(|n| n as i64), last_id],
+                )?;
+                return Ok(());
+            }
+            if same_url && last_title.is_none() && clean_title.is_some() {
+                self.conn.execute(
+                    "UPDATE browser_activity_logs SET title = ?1, tab_count = COALESCE(?2, tab_count) WHERE id = ?3",
+                    params![clean_title, tab_count.map(|n| n as i64), last_id],
+                )?;
+                return Ok(());
+            }
+        }
+
+        self.append_browser_activity(
+            browser_id,
+            "page_visit",
+            clean_title,
+            clean_url,
+            None,
+            tab_count,
+        )
+    }
+
+    pub fn list_browser_activity(
+        &self,
+        browser_id: &str,
+        limit: usize,
+    ) -> Result<Vec<BrowserActivityLog>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id, browser_id, event_type, title, url, detail, tab_count, created_at FROM browser_activity_logs WHERE browser_id = ?1 ORDER BY id DESC LIMIT ?2",
+        )?;
+        let rows = stmt.query_map(params![browser_id, limit.clamp(1, 200) as i64], |row| {
+            Ok(BrowserActivityLog {
+                id: row.get(0)?,
+                browser_id: row.get(1)?,
+                event_type: row.get(2)?,
+                title: row.get(3)?,
+                url: row.get(4)?,
+                detail: row.get(5)?,
+                tab_count: row.get::<_, Option<i64>>(6)?.map(|n| n.max(0) as usize),
+                created_at: row.get(7)?,
+            })
+        })?;
+        let mut items = Vec::new();
+        for row in rows {
+            items.push(row?);
+        }
+        Ok(items)
+    }
+
+    pub fn clear_browser_activity(&self, browser_id: &str) -> Result<usize> {
+        self.conn.execute(
+            "DELETE FROM browser_activity_logs WHERE browser_id = ?1",
+            params![browser_id],
+        )
+    }
+
+    pub fn get_latest_browser_activities(
+        &self,
+    ) -> Result<std::collections::HashMap<String, BrowserActivityLog>> {
+        let mut stmt = self.conn.prepare(
+            r#"
+            SELECT l.id, l.browser_id, l.event_type, l.title, l.url, l.detail, l.tab_count, l.created_at
+            FROM browser_activity_logs l
+            INNER JOIN (
+                SELECT browser_id,
+                       COALESCE(
+                           MAX(CASE WHEN event_type = 'page_visit' THEN id END),
+                           MAX(id)
+                       ) AS target_id
+                FROM browser_activity_logs
+                GROUP BY browser_id
+            ) latest ON latest.target_id = l.id
+            "#,
+        )?;
+        let rows = stmt.query_map([], |row| {
+            Ok(BrowserActivityLog {
+                id: row.get(0)?,
+                browser_id: row.get(1)?,
+                event_type: row.get(2)?,
+                title: row.get(3)?,
+                url: row.get(4)?,
+                detail: row.get(5)?,
+                tab_count: row.get::<_, Option<i64>>(6)?.map(|n| n.max(0) as usize),
+                created_at: row.get(7)?,
+            })
+        })?;
+        let mut map = std::collections::HashMap::new();
+        for row in rows {
+            let item = row?;
+            map.insert(item.browser_id.clone(), item);
+        }
+        Ok(map)
+    }
+}
+
+#[derive(Debug, Serialize, Deserialize, ToSchema, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct BrowserActivityLog {
+    pub id: i64,
+    pub browser_id: String,
+    pub event_type: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub detail: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tab_count: Option<usize>,
+    pub created_at: String,
 }
 
 #[cfg(test)]
@@ -583,5 +765,67 @@ mod tests {
         assert_eq!(repo.delete_browser_checked("missing").unwrap(), 0);
         assert_eq!(repo.delete_browser_checked("b_test_1").unwrap(), 1);
         assert!(repo.get_browser("b_test_1").unwrap().is_none());
+    }
+
+    #[test]
+    fn test_browser_activity_logs_dedup_and_clear() {
+        let db = OperonDb::new_in_memory().unwrap();
+        let conn = db.raw_conn();
+        let repo = SqliteBrowserRepository::new(conn);
+
+        repo.create_browser("b_act_1", "Activity Profile", None, None, None, None)
+            .unwrap();
+
+        repo.append_browser_activity(
+            "b_act_1",
+            "session_start",
+            Some("Session started"),
+            None,
+            Some("PID 123 · :9222"),
+            None,
+        )
+        .unwrap();
+        repo.record_live_page_activity(
+            "b_act_1",
+            Some("https://www.google.com/"),
+            Some("Google"),
+            Some(1),
+        )
+        .unwrap();
+        // Polling the same URL + title deduplicates into 1 page_visit row
+        repo.record_live_page_activity(
+            "b_act_1",
+            Some("https://www.google.com/"),
+            Some("Google"),
+            Some(2),
+        )
+        .unwrap();
+        // New tab URL creates a fresh log entry
+        repo.record_live_page_activity(
+            "b_act_1",
+            Some("https://iphey.com/"),
+            Some("iphey"),
+            Some(2),
+        )
+        .unwrap();
+
+        let logs = repo.list_browser_activity("b_act_1", 50).unwrap();
+        assert_eq!(logs.len(), 3);
+        assert_eq!(logs[0].url.as_deref(), Some("https://iphey.com/"));
+        assert_eq!(logs[1].tab_count, Some(2));
+        assert_eq!(logs[2].event_type, "session_start");
+
+        let latest_map = repo.get_latest_browser_activities().unwrap();
+        assert_eq!(
+            latest_map.get("b_act_1").and_then(|l| l.url.as_deref()),
+            Some("https://iphey.com/")
+        );
+
+        assert_eq!(repo.clear_browser_activity("b_act_1").unwrap(), 3);
+        assert!(
+            repo.list_browser_activity("b_act_1", 50)
+                .unwrap()
+                .is_empty()
+        );
     }
 }

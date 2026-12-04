@@ -912,6 +912,112 @@
         }
       }
     },
+    "/api/v1/browsers/{id}/activity": {
+      "get": {
+        "tags": [
+          "Browsers"
+        ],
+        "summary": "List collected activity logs for a browser profile",
+        "description": "Returns collected page visits, session start/stop lifecycle events, and inspection logs for the browser profile (newest first).",
+        "operationId": "list_browser_activity",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Unique browser profile identifier",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 0
+            },
+            "example": 100
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Collected browser activity logs",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserActivityListResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid browser ID",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Browser profile not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Browsers"
+        ],
+        "summary": "Clear collected activity logs for a browser profile",
+        "operationId": "clear_browser_activity",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Unique browser profile identifier",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Cleared browser activity logs",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClearBrowserActivityResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid browser ID",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/browsers/{id}/clone": {
       "post": {
         "tags": [
@@ -3086,6 +3192,74 @@
           }
         }
       },
+      "BrowserActivityListResponse": {
+        "type": "object",
+        "required": [
+          "items",
+          "total"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BrowserActivityLog"
+            }
+          },
+          "total": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
+      "BrowserActivityLog": {
+        "type": "object",
+        "required": [
+          "id",
+          "browserId",
+          "eventType",
+          "createdAt"
+        ],
+        "properties": {
+          "browserId": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "detail": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "eventType": {
+            "type": "string"
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "tabCount": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "url": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
       "BrowserPresetItem": {
         "type": "object",
         "required": [
@@ -3256,6 +3430,13 @@
           "isOnline": {
             "type": "boolean",
             "description": "Whether an active browser process is currently connected"
+          },
+          "lastActivityAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Timestamp (ISO/SQLite UTC) of the most recent collected activity for this profile"
           },
           "name": {
             "type": "string",
@@ -3713,6 +3894,22 @@
           },
           "suite": {
             "type": "string"
+          }
+        }
+      },
+      "ClearBrowserActivityResponse": {
+        "type": "object",
+        "required": [
+          "success",
+          "deleted"
+        ],
+        "properties": {
+          "deleted": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "success": {
+            "type": "boolean"
           }
         }
       },

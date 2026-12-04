@@ -4,10 +4,13 @@ use super::types::{
 use crate::AppState;
 use crate::core::browser::importer::{CsvImportError, import_csv_into_db_with_workspace};
 use crate::core::browser::manager::browser_registry;
-use crate::core::browser::profile_config::{is_valid_id, normalize_extensions, validate_proxy_uri};
+use crate::core::browser::profile_config::{
+    deterministic_seed_for_profile, generate_fingerprint_defaults, is_valid_id,
+    normalize_extensions, validate_proxy_uri,
+};
 use crate::core::error::ApiError;
 use crate::core::models::settings::AppSettings;
-use crate::infrastructure::db::{DEFAULT_WORKSPACE_ID, PatchBrowserRecord};
+use crate::infrastructure::db::{CreateBrowserRecord, DEFAULT_WORKSPACE_ID, PatchBrowserRecord};
 use axum::extract::{Json, Path, State};
 use browser::connected_browsers;
 use serde::{Deserialize, Serialize};
@@ -365,14 +368,17 @@ pub async fn auto_detect_browsers(
                         .map_err(|e| ApiError::DatabaseError(e.to_string()))?
                         .is_none()
                     {
-                        let _ = db.browsers().create_browser(
-                            &id,
-                            &host_browser.name,
-                            None,
-                            None,
-                            None,
-                            None,
-                        );
+                        let mut fp =
+                            generate_fingerprint_defaults(&host_browser.name, None, None, None);
+                        fp.seed = Some(deterministic_seed_for_profile(&id));
+                        let _ = db.browsers().create_browser_record(&CreateBrowserRecord {
+                            id: &id,
+                            workspace_id: DEFAULT_WORKSPACE_ID,
+                            name: &host_browser.name,
+                            group_name: Some("default"),
+                            fingerprint_config: Some(&fp),
+                            ..Default::default()
+                        });
                     }
                 }
             }

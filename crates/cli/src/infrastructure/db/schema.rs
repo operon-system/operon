@@ -99,6 +99,20 @@ pub fn init_db(conn: &Connection) -> Result<()> {
             updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
         );
 
+        CREATE TABLE IF NOT EXISTS browser_activity_logs (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            browser_id TEXT NOT NULL REFERENCES browsers(id) ON DELETE CASCADE,
+            event_type TEXT NOT NULL,
+            title TEXT,
+            url TEXT,
+            detail TEXT,
+            tab_count INTEGER,
+            created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_browser_activity_logs_browser
+            ON browser_activity_logs(browser_id, id DESC);
+
         "#,
     )?;
 
@@ -209,6 +223,46 @@ pub fn init_db(conn: &Connection) -> Result<()> {
         "CREATE INDEX IF NOT EXISTS idx_jobs_task ON jobs(task_id)",
         [],
     )?;
+
+    // Backfill fixed fingerprint seeds for legacy/auto-detected profiles that lack one.
+    let mut seed_stmt =
+        conn.prepare("SELECT id, proxy, timezone, fingerprint_config FROM browsers")?;
+    let pending_seed_rows = seed_stmt
+        .query_map([], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, Option<String>>(1)?,
+                row.get::<_, Option<String>>(2)?,
+                row.get::<_, Option<String>>(3)?,
+            ))
+        })?
+        .filter_map(Result::ok)
+        .collect::<Vec<_>>();
+    drop(seed_stmt);
+
+    for (id, proxy, timezone, fp_raw) in pending_seed_rows {
+        let existing_fp: crate::infrastructure::db::FingerprintConfig = fp_raw
+            .as_deref()
+            .filter(|s| !s.trim().is_empty())
+            .and_then(|s| serde_json::from_str(s).ok())
+            .unwrap_or_default();
+        if existing_fp.seed.unwrap_or(0) == 0 {
+            let mut next_fp = existing_fp;
+            next_fp.seed =
+                Some(crate::core::browser::profile_config::deterministic_seed_for_profile(&id));
+            let filled = crate::core::browser::profile_config::generate_fingerprint_defaults(
+                &id,
+                Some(next_fp),
+                proxy.as_deref(),
+                timezone.as_deref(),
+            );
+            let fp_json = serde_json::to_string(&filled).unwrap_or_else(|_| "{}".to_string());
+            conn.execute(
+                "UPDATE browsers SET fingerprint_config = ?1 WHERE id = ?2",
+                rusqlite::params![fp_json, id],
+            )?;
+        }
+    }
 
     Ok(())
 }

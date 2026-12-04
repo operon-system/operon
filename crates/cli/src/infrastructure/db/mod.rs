@@ -13,8 +13,8 @@ pub mod settings;
 pub mod tasks;
 
 pub use browsers::{
-    Browser, CreateBrowserRecord, DEFAULT_WORKSPACE_ID, FingerprintConfig, PatchBrowserRecord,
-    SqliteBrowserRepository,
+    Browser, BrowserActivityLog, CreateBrowserRecord, DEFAULT_WORKSPACE_ID, FingerprintConfig,
+    PatchBrowserRecord, SqliteBrowserRepository,
 };
 pub use jobs::{JobDetails, JobHistoryItem, JobInfo, LogItem, SqliteJobRepository};
 pub use proxies::{

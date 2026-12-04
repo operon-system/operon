@@ -3,10 +3,11 @@ use crate::api::handlers::browser_ops::{
     list_trashed_browsers, restore_browser,
 };
 use crate::api::handlers::browsers::{
-    auto_detect_browsers, batch_delete_browsers, clone_browser, create_browser, delete_browser,
-    get_browser_detail, get_browsers, import_csv, move_browser, patch_browser, probe_browser_proxy,
-    set_default_browser, sideload_extension, start_browser, stop_browser, unbind_browser,
-    update_browser, update_browser_extensions,
+    auto_detect_browsers, batch_delete_browsers, clear_browser_activity, clone_browser,
+    create_browser, delete_browser, get_browser_detail, get_browsers, import_csv,
+    list_browser_activity, move_browser, patch_browser, probe_browser_proxy, set_default_browser,
+    sideload_extension, start_browser, stop_browser, unbind_browser, update_browser,
+    update_browser_extensions,
 };
 use crate::api::handlers::drivers::{delete_driver, install_driver, list_drivers, use_driver};
 use crate::api::handlers::health::health;
@@ -55,6 +56,8 @@ use utoipa_swagger_ui::SwaggerUi;
         crate::api::handlers::secrets::delete_secret,
         crate::api::handlers::browsers::get_browsers,
         crate::api::handlers::browsers::get_browser_detail,
+        crate::api::handlers::browsers::list_browser_activity,
+        crate::api::handlers::browsers::clear_browser_activity,
         crate::api::handlers::browsers::create_browser,
         crate::api::handlers::browsers::update_browser,
         crate::api::handlers::browsers::patch_browser,
@@ -127,6 +130,9 @@ use utoipa_swagger_ui::SwaggerUi;
             crate::api::handlers::system::ResetDbRequest,
             crate::api::handlers::system::ResetDbResponse,
             crate::infrastructure::db::FingerprintConfig,
+            crate::infrastructure::db::BrowserActivityLog,
+            crate::api::handlers::browsers::BrowserActivityListResponse,
+            crate::api::handlers::browsers::ClearBrowserActivityResponse,
             crate::core::browser::importer::CsvImportError,
             crate::api::handlers::browsers::BrowserResponse,
             crate::api::handlers::browsers::CreateBrowserRequest,
@@ -249,6 +255,10 @@ pub fn create_router(state: crate::AppState) -> Router {
                 .put(update_browser)
                 .patch(patch_browser)
                 .delete(delete_browser),
+        )
+        .route(
+            "/browsers/{id}/activity",
+            get(list_browser_activity).delete(clear_browser_activity),
         )
         .route("/browsers/{id}/restore", post(restore_browser))
         .route("/browsers/{id}/clone", post(clone_browser))

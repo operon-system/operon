@@ -5,7 +5,8 @@ use crate::core::browser::archive::{
 };
 use crate::core::browser::manager::{BrowserManager, BrowserManagerOptions, browser_registry};
 use crate::core::browser::profile_config::{
-    is_valid_id, push_antidetect_args, sanitize_startup_flags, validate_proxy_uri,
+    deterministic_seed_for_profile, is_valid_id, push_antidetect_args, sanitize_startup_flags,
+    validate_proxy_uri,
 };
 use crate::core::error::ApiError;
 use crate::infrastructure::db::{DEFAULT_WORKSPACE_ID, FingerprintConfig};
@@ -218,7 +219,7 @@ pub(crate) async fn launch_browser_session(
         db_timezone,
         db_proxy,
         db_extensions,
-        db_fp,
+        mut db_fp,
         db_flags,
         db_urls,
         _local_hash,
@@ -285,6 +286,10 @@ pub(crate) async fn launch_browser_session(
         && !proxy.trim().is_empty()
     {
         custom_args.push(format!("--proxy-server={}", proxy.trim()));
+    }
+
+    if db_fp.seed.unwrap_or(0) == 0 {
+        db_fp.seed = Some(deterministic_seed_for_profile(&browser_id));
     }
 
     push_antidetect_args(
@@ -368,6 +373,33 @@ pub(crate) async fn launch_browser_session(
         }
     };
 
+    let bid_for_log = browser_id.clone();
+    let detail_str = match (pid, debugging_port) {
+        (Some(p), Some(port)) => format!("PID {p} · :{port}"),
+        (None, Some(port)) => format!(":{port}"),
+        (Some(p), None) => format!("PID {p}"),
+        _ => String::new(),
+    };
+    let start_url_for_log = req.start_url.clone();
+    let _ = state
+        .db
+        .write(move |db| {
+            let _ = db.browsers().append_browser_activity(
+                &bid_for_log,
+                "session_start",
+                Some("Session started"),
+                start_url_for_log.as_deref(),
+                if detail_str.is_empty() {
+                    None
+                } else {
+                    Some(detail_str.as_str())
+                },
+                None,
+            );
+            Ok(())
+        })
+        .await;
+
     let _ = state.tx.send(
         json!({
             "type": "browser_online",
@@ -448,6 +480,27 @@ pub async fn stop_browser(
             .remove(&browser_id);
         connected_browsers().write().await.remove(&browser_id);
     }
+
+    let bid_for_stop_log = browser_id.clone();
+    let stop_detail = if is_force {
+        "Force stopped"
+    } else {
+        "Closed cleanly"
+    };
+    let _ = state
+        .db
+        .write(move |db| {
+            let _ = db.browsers().append_browser_activity(
+                &bid_for_stop_log,
+                "session_stop",
+                Some("Session stopped"),
+                None,
+                Some(stop_detail),
+                None,
+            );
+            Ok(())
+        })
+        .await;
 
     let _ = state
         .tx

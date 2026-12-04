@@ -435,5 +435,21 @@ pub async fn inspect_browser_stealth(
         },
     )
     .await?;
+    let bid_for_log = id.clone();
+    let url_for_log = url.to_string();
+    let _ = state
+        .db
+        .write(move |db| {
+            let _ = db.browsers().append_browser_activity(
+                &bid_for_log,
+                "stealth_check",
+                Some("Stealth check"),
+                Some(&url_for_log),
+                None,
+                None,
+            );
+            Ok(())
+        })
+        .await;
     Ok(Json(sess))
 }

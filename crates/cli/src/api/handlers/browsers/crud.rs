@@ -1,8 +1,8 @@
 use super::types::{
     BrowserResponse, CreateBrowserRequest, CreateBrowserResponse, DeleteBrowserResponse,
-    PatchBrowserRequest, UpdateBrowserRequest, UpdateBrowserResponse, build_browser_response,
-    cleanup_profile_disk, dir_size_bytes, emit_browser_event, enrich_live_activity,
-    is_browser_running,
+    PatchBrowserRequest, UpdateBrowserRequest, UpdateBrowserResponse,
+    apply_persisted_last_activity, build_browser_response, cleanup_profile_disk, dir_size_bytes,
+    emit_browser_event, enrich_live_activity, is_browser_running,
 };
 use crate::AppState;
 use crate::core::browser::archive::get_browsers_base_path;
@@ -13,7 +13,9 @@ use crate::core::browser::profile_config::{
     validate_proxy_uri,
 };
 use crate::core::error::ApiError;
-use crate::infrastructure::db::{CreateBrowserRecord, DEFAULT_WORKSPACE_ID, PatchBrowserRecord};
+use crate::infrastructure::db::{
+    BrowserActivityLog, CreateBrowserRecord, DEFAULT_WORKSPACE_ID, PatchBrowserRecord,
+};
 use axum::extract::{Json, Path, Query, State};
 use browser::connected_browsers;
 use serde::{Deserialize, Serialize};
@@ -92,7 +94,7 @@ pub async fn get_browsers(
     };
     let search = query.search.clone();
 
-    let (browsers, settings) = state
+    let (browsers, settings, latest_activities) = state
         .db
         .read(move |db| {
             let rows = db
@@ -105,7 +107,11 @@ pub async fn get_browsers(
                 )
                 .map_err(|e| ApiError::DatabaseError(e.to_string()))?;
             let settings = db.settings().get_settings().unwrap_or_default();
-            Ok((rows, settings))
+            let latest_activities = db
+                .browsers()
+                .get_latest_browser_activities()
+                .unwrap_or_default();
+            Ok((rows, settings, latest_activities))
         })
         .await?;
 
@@ -161,7 +167,10 @@ pub async fn get_browsers(
                 }
             }
             let sess = running_sessions.get(&p.id);
-            Some(build_browser_response(p, &settings, is_online, sess, None))
+            let last_log = latest_activities.get(&p.id);
+            let mut item = build_browser_response(p, &settings, is_online, sess, None);
+            apply_persisted_last_activity(&mut item, last_log);
+            Some(item)
         })
         .collect();
 
@@ -177,7 +186,7 @@ pub async fn get_browsers(
         response
             .iter_mut()
             .filter(|r| r.is_online && r.debugging_port.unwrap_or(0) > 0)
-            .map(enrich_live_activity),
+            .map(|r| enrich_live_activity(&state, r)),
     )
     .await;
 
@@ -748,7 +757,7 @@ pub async fn get_browser_detail(
     }
 
     let id_clone = id.clone();
-    let (browser_opt, settings) = state
+    let (browser_opt, settings, latest_log) = state
         .db
         .read(move |db| {
             let b = db
@@ -756,7 +765,12 @@ pub async fn get_browser_detail(
                 .get_browser(&id_clone)
                 .map_err(|e| ApiError::DatabaseError(e.to_string()))?;
             let settings = db.settings().get_settings().unwrap_or_default();
-            Ok((b, settings))
+            let latest_log = db
+                .browsers()
+                .list_browser_activity(&id_clone, 1)
+                .ok()
+                .and_then(|mut list| list.drain(..).next());
+            Ok((b, settings, latest_log))
         })
         .await?;
 
@@ -778,7 +792,8 @@ pub async fn get_browser_detail(
     let disk_size = dir_size_bytes(&legacy_dir).saturating_add(dir_size_bytes(&ssot_dir));
 
     let mut resp = build_browser_response(p, &settings, is_online, sess.as_ref(), Some(disk_size));
-    enrich_live_activity(&mut resp).await;
+    apply_persisted_last_activity(&mut resp, latest_log.as_ref());
+    enrich_live_activity(&state, &mut resp).await;
 
     Ok(Json(resp))
 }
@@ -1256,4 +1271,161 @@ pub async fn batch_delete_browsers(
         skipped,
         errors,
     })
+}
+
+#[derive(Deserialize, IntoParams, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct GetBrowserActivityQuery {
+    #[param(example = 100)]
+    pub limit: Option<usize>,
+}
+
+#[derive(Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct BrowserActivityListResponse {
+    pub items: Vec<BrowserActivityLog>,
+    pub total: usize,
+}
+
+#[derive(Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ClearBrowserActivityResponse {
+    pub success: bool,
+    pub deleted: usize,
+}
+
+#[utoipa::path(
+    tag = "Browsers",
+    get,
+    path = "/api/v1/browsers/{id}/activity",
+    operation_id = "list_browser_activity",
+    summary = "List collected activity logs for a browser profile",
+    description = "Returns collected page visits, session start/stop lifecycle events, and inspection logs for the browser profile (newest first).",
+    params(
+        ("id" = String, Path, description = "Unique browser profile identifier"),
+        GetBrowserActivityQuery
+    ),
+    responses(
+        (status = 200, description = "Collected browser activity logs", body = BrowserActivityListResponse),
+        (status = 400, description = "Invalid browser ID", body = crate::core::error::ApiErrorResponse),
+        (status = 404, description = "Browser profile not found", body = crate::core::error::ApiErrorResponse)
+    )
+)]
+pub async fn list_browser_activity(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    Query(query): Query<GetBrowserActivityQuery>,
+) -> Result<Json<BrowserActivityListResponse>, ApiError> {
+    if !is_valid_id(&id) {
+        return Err(ApiError::BadRequest("Invalid browser ID".to_string()));
+    }
+
+    let id_clone = id.clone();
+    let profile_opt = state
+        .db
+        .read(move |db| {
+            db.browsers()
+                .get_browser(&id_clone)
+                .map_err(|e| ApiError::DatabaseError(e.to_string()))
+        })
+        .await?;
+    let Some(profile) = profile_opt else {
+        return Err(ApiError::NotFound(format!("Browser '{id}' not found")));
+    };
+
+    // Refresh live CDP page targets if running so opening/refreshing Activity tab captures latest URL immediately.
+    let is_online = is_browser_running(&profile.id).await;
+    if is_online {
+        let sess = crate::core::browser::manager::browser_sessions()
+            .read()
+            .await
+            .get(&profile.id)
+            .cloned();
+        if let Some(port) = sess.map(|s| s.debugging_port).filter(|&p| p > 0)
+            && let Ok(targets) = browser::CdpConnection::list_page_targets(port).await
+        {
+            let preferred = targets
+                .iter()
+                .find(|t| {
+                    t.url
+                        .as_deref()
+                        .is_some_and(|u| u.starts_with("http://") || u.starts_with("https://"))
+                })
+                .or_else(|| {
+                    targets.iter().find(|t| {
+                        t.url
+                            .as_deref()
+                            .is_some_and(|u| !u.starts_with("devtools://"))
+                    })
+                })
+                .or_else(|| targets.first());
+            if let Some(target) = preferred {
+                let bid = profile.id.clone();
+                let url_clone = target.url.clone();
+                let title_clone = target.title.clone();
+                let tabs = Some(targets.len());
+                let _ = state
+                    .db
+                    .write(move |db| {
+                        let _ = db.browsers().record_live_page_activity(
+                            &bid,
+                            url_clone.as_deref(),
+                            title_clone.as_deref(),
+                            tabs,
+                        );
+                        Ok(())
+                    })
+                    .await;
+            }
+        }
+    }
+
+    let limit = query.limit.unwrap_or(100).clamp(1, 200);
+    let id_for_list = id.clone();
+    let items = state
+        .db
+        .read(move |db| {
+            db.browsers()
+                .list_browser_activity(&id_for_list, limit)
+                .map_err(|e| ApiError::DatabaseError(e.to_string()))
+        })
+        .await?;
+    let total = items.len();
+    Ok(Json(BrowserActivityListResponse { items, total }))
+}
+
+#[utoipa::path(
+    tag = "Browsers",
+    delete,
+    path = "/api/v1/browsers/{id}/activity",
+    operation_id = "clear_browser_activity",
+    summary = "Clear collected activity logs for a browser profile",
+    params(
+        ("id" = String, Path, description = "Unique browser profile identifier")
+    ),
+    responses(
+        (status = 200, description = "Cleared browser activity logs", body = ClearBrowserActivityResponse),
+        (status = 400, description = "Invalid browser ID", body = crate::core::error::ApiErrorResponse)
+    )
+)]
+pub async fn clear_browser_activity(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+) -> Result<Json<ClearBrowserActivityResponse>, ApiError> {
+    if !is_valid_id(&id) {
+        return Err(ApiError::BadRequest("Invalid browser ID".to_string()));
+    }
+    let id_clone = id.clone();
+    let deleted = state
+        .db
+        .write(move |db| {
+            db.browsers()
+                .clear_browser_activity(&id_clone)
+                .map_err(|e| ApiError::DatabaseError(e.to_string()))
+        })
+        .await?;
+    Ok(Json(ClearBrowserActivityResponse {
+        success: true,
+        deleted,
+    }))
 }

@@ -126,6 +126,16 @@ pub fn sanitize_startup_flags(flags: &[String]) -> Result<Vec<String>, ApiError>
     Ok(out)
 }
 
+/// Computes a stable, non-zero 7-digit fingerprint seed from a profile identifier.
+pub fn deterministic_seed_for_profile(profile_key: &str) -> u32 {
+    let mut hash: u32 = 2_166_136_261;
+    for byte in profile_key.as_bytes() {
+        hash ^= *byte as u32;
+        hash = hash.wrapping_mul(16_777_619);
+    }
+    (hash % 9_000_000) + 100_000
+}
+
 pub fn generate_fingerprint_defaults(
     name: &str,
     input: Option<FingerprintConfig>,
@@ -135,7 +145,7 @@ pub fn generate_fingerprint_defaults(
     let provided = input.unwrap_or_default();
     let generated = browser::BrowserProfile::generate(
         name,
-        provided.seed,
+        provided.seed.filter(|&s| s > 0),
         provided.os_platform.clone(),
         provided.hardware_concurrency,
         provided.device_memory_gb,
@@ -145,7 +155,11 @@ pub fn generate_fingerprint_defaults(
     );
 
     FingerprintConfig {
-        seed: provided.seed.or(generated.fingerprint_seed),
+        seed: provided
+            .seed
+            .filter(|&s| s > 0)
+            .or(generated.fingerprint_seed.filter(|&s| s > 0))
+            .or_else(|| Some(deterministic_seed_for_profile(name))),
         os_platform: provided.os_platform.or(generated.os_platform),
         os_version: provided.os_version.or(generated.os_version),
         hardware_concurrency: provided
