@@ -3177,6 +3177,20 @@
           "isOnline"
         ],
         "properties": {
+          "activeTitle": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Live page title currently active in the running Chromium session"
+          },
+          "activeUrl": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Live URL currently active in the running Chromium session"
+          },
           "cloudSyncedAt": {
             "type": [
               "string",
@@ -3303,6 +3317,14 @@
               "null"
             ],
             "description": "SHA-256 digest of last packed Cloud snapshot"
+          },
+          "tabCount": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "Number of open page tabs in the running Chromium session",
+            "minimum": 0
           },
           "tags": {
             "type": "array",

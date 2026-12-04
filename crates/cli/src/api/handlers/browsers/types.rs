@@ -119,6 +119,57 @@ pub(crate) fn build_browser_response(
         ws_url: session.map(|s| s.ws_url.clone()),
         proxy_forward_port: session.and_then(|s| s.proxy_forward_port),
         disk_size_bytes,
+        active_url: None,
+        active_title: None,
+        tab_count: None,
+    }
+}
+
+/// Populates `active_url`, `active_title`, and `tab_count` from Chromium's local CDP JSON endpoint when running.
+pub(crate) async fn enrich_live_activity(resp: &mut BrowserResponse) {
+    if !resp.is_online {
+        return;
+    }
+    let Some(port) = resp.debugging_port.filter(|&p| p > 0) else {
+        return;
+    };
+    let Ok(targets) = browser::CdpConnection::list_page_targets(port).await else {
+        return;
+    };
+    if targets.is_empty() {
+        return;
+    }
+    resp.tab_count = Some(targets.len());
+
+    let preferred = targets
+        .iter()
+        .find(|t| {
+            t.url
+                .as_deref()
+                .is_some_and(|u| u.starts_with("http://") || u.starts_with("https://"))
+        })
+        .or_else(|| {
+            targets.iter().find(|t| {
+                t.url
+                    .as_deref()
+                    .is_some_and(|u| !u.starts_with("devtools://"))
+            })
+        })
+        .or_else(|| targets.first());
+
+    if let Some(target) = preferred {
+        resp.active_url = target
+            .url
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string);
+        resp.active_title = target
+            .title
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string);
     }
 }
 
@@ -214,6 +265,15 @@ pub struct BrowserResponse {
     pub proxy_forward_port: Option<u16>,
     /// Profile disk footprint in bytes (populated on detail inspect)
     pub disk_size_bytes: Option<u64>,
+    /// Live URL currently active in the running Chromium session
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub active_url: Option<String>,
+    /// Live page title currently active in the running Chromium session
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub active_title: Option<String>,
+    /// Number of open page tabs in the running Chromium session
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tab_count: Option<usize>,
 }
 
 #[derive(Deserialize, ToSchema, Default)]

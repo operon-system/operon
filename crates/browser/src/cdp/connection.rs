@@ -113,11 +113,12 @@ impl CdpConnection {
         ))
     }
 
-    /// Discovers active page targets from Chromium debugging port HTTP API
-    pub async fn discover_page_target(port: u16) -> Result<TargetInfo, String> {
+    /// Lists active 'page' targets from Chromium debugging port HTTP API
+    pub async fn list_page_targets(port: u16) -> Result<Vec<TargetInfo>, String> {
         let endpoint = format!("http://127.0.0.1:{}/json/list", port);
         let client = reqwest::Client::builder()
             .no_proxy()
+            .timeout(Duration::from_millis(250))
             .build()
             .unwrap_or_else(|_| reqwest::Client::new());
         let resp = client.get(&endpoint).send().await.map_err(|e| {
@@ -132,9 +133,18 @@ impl CdpConnection {
             .await
             .map_err(|e| format!("Failed to parse DevTools targets JSON: {}", e))?;
 
-        targets
+        Ok(targets
             .into_iter()
-            .find(|t| t.target_type.as_deref() == Some("page") && t.ws_debugger_url.is_some())
+            .filter(|t| t.target_type.as_deref() == Some("page"))
+            .collect())
+    }
+
+    /// Discovers active page targets from Chromium debugging port HTTP API
+    pub async fn discover_page_target(port: u16) -> Result<TargetInfo, String> {
+        Self::list_page_targets(port)
+            .await?
+            .into_iter()
+            .find(|t| t.ws_debugger_url.is_some())
             .ok_or_else(|| "No active 'page' target with WebSocket URL found".to_string())
     }
 

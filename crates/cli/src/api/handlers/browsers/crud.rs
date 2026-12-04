@@ -1,7 +1,8 @@
 use super::types::{
     BrowserResponse, CreateBrowserRequest, CreateBrowserResponse, DeleteBrowserResponse,
     PatchBrowserRequest, UpdateBrowserRequest, UpdateBrowserResponse, build_browser_response,
-    cleanup_profile_disk, dir_size_bytes, emit_browser_event, is_browser_running,
+    cleanup_profile_disk, dir_size_bytes, emit_browser_event, enrich_live_activity,
+    is_browser_running,
 };
 use crate::AppState;
 use crate::core::browser::archive::get_browsers_base_path;
@@ -171,6 +172,14 @@ pub async fn get_browsers(
             response.truncate(lim);
         }
     }
+
+    futures::future::join_all(
+        response
+            .iter_mut()
+            .filter(|r| r.is_online && r.debugging_port.unwrap_or(0) > 0)
+            .map(enrich_live_activity),
+    )
+    .await;
 
     Ok(Json(response))
 }
@@ -768,13 +777,10 @@ pub async fn get_browser_detail(
     let ssot_dir = browser::BrowserProfile::default_profiles_dir().join(&p.id);
     let disk_size = dir_size_bytes(&legacy_dir).saturating_add(dir_size_bytes(&ssot_dir));
 
-    Ok(Json(build_browser_response(
-        p,
-        &settings,
-        is_online,
-        sess.as_ref(),
-        Some(disk_size),
-    )))
+    let mut resp = build_browser_response(p, &settings, is_online, sess.as_ref(), Some(disk_size));
+    enrich_live_activity(&mut resp).await;
+
+    Ok(Json(resp))
 }
 
 #[derive(Deserialize, ToSchema, Default)]
