@@ -7,6 +7,7 @@ Contracts, glossary, and delivery specs for `operon-system/operon`.
 - [`CONSTRAINTS.md`](../CONSTRAINTS.md): Core rules for process isolation, local storage, Row-Level Security (RLS), Vault, and CI gates.
 - [`GLOSSARY.json`](../GLOSSARY.json): Canonical domain terms and Simple English rules (`node scripts/check-glossary.mjs`).
 - [`ASSEMBLY_CHECKLIST.md`](ASSEMBLY_CHECKLIST.md): Visual component assembly map and UI/Logic acceptance checklist across Foundation, Shell, Micro-Apps, and CLI/Tooling.
+- [`WORKSPACE_QNA.md`](WORKSPACE_QNA.md): Newcomer Q&A covering Workspace behavior, micro-app scope boundaries, and cross-cutting system principles.
 - [`CONTRIBUTING.md`](../CONTRIBUTING.md): Setup, local development, `db-reset`, updater simulation, local CI, and releases.
 
 ## Specifications and Status (`specs/`)
