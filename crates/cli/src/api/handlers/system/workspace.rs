@@ -24,7 +24,6 @@ pub struct CreateWorkspaceRequest {
     pub id: Option<String>,
     pub name: String,
     pub slug: Option<String>,
-    pub plan: Option<String>,
 }
 
 #[derive(Debug, Deserialize, ToSchema, Default)]
@@ -32,7 +31,6 @@ pub struct CreateWorkspaceRequest {
 pub struct UpdateWorkspaceRequest {
     pub name: Option<String>,
     pub slug: Option<String>,
-    pub plan: Option<String>,
     pub status: Option<String>,
 }
 
@@ -143,13 +141,6 @@ pub async fn create_workspace(
 ) -> Result<Json<WorkspaceRecord>, ApiError> {
     let name = validate_workspace_name(&req.name)?;
     let slug = resolve_valid_slug(req.slug.as_deref(), &name)?;
-    let plan = req
-        .plan
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .unwrap_or("local")
-        .to_string();
     let explicit_id = match req.id.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
         Some(id) => {
             if !is_valid_id(id) {
@@ -189,7 +180,6 @@ pub async fn create_workspace(
                 id: explicit_id.as_deref(),
                 name: &name,
                 slug: &slug,
-                plan: Some(&plan),
                 status: Some("active"),
                 avatar_url: None,
                 created_by: Some("local"),
@@ -238,12 +228,6 @@ pub async fn update_workspace(
         Some(s) => Some(resolve_valid_slug(Some(s), "")?),
         None => None,
     };
-    let next_plan = req
-        .plan
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(str::to_string);
     let next_status = match req.status.as_deref().map(str::trim) {
         Some(st) => {
             if !is_valid_workspace_status(st) {
@@ -297,7 +281,6 @@ pub async fn update_workspace(
                     &PatchWorkspaceRecord {
                         name: next_name.as_deref(),
                         slug: next_slug.as_deref(),
-                        plan: next_plan.as_deref(),
                         status: next_status.as_deref(),
                         avatar_url: None,
                     },
@@ -683,7 +666,7 @@ mod tests {
                     .uri("/api/v1/system/workspaces")
                     .header("content-type", "application/json")
                     .body(axum::body::Body::from(
-                        r#"{"name":"Client A","slug":"client-a","plan":"local"}"#,
+                        r#"{"name":"Client A","slug":"client-a"}"#,
                     ))
                     .unwrap(),
             )

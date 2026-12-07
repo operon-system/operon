@@ -117,7 +117,6 @@ pub fn init_db(conn: &Connection) -> Result<()> {
             id TEXT PRIMARY KEY,
             name TEXT NOT NULL,
             slug TEXT NOT NULL UNIQUE,
-            plan TEXT NOT NULL DEFAULT 'local',
             status TEXT NOT NULL DEFAULT 'active',
             avatar_url TEXT,
             created_by TEXT DEFAULT 'local',

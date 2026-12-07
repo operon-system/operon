@@ -71,7 +71,6 @@ fn print_workspace_list(
         Column::new("ID").with_priority(1),
         Column::new("Name").with_priority(1),
         Column::new("Slug").with_priority(1),
-        Column::new("Plan").with_priority(2),
         Column::new("Status").with_priority(2),
     ];
     let mut table = Table::new(columns);
@@ -82,7 +81,6 @@ fn print_workspace_list(
             ws.id.clone(),
             ws.name.clone(),
             ws.slug.clone(),
-            ws.plan.clone(),
             ws.status.clone(),
         ]);
     }
@@ -156,7 +154,7 @@ pub async fn handle(
             Ok(())
         }
 
-        WorkspaceSubcommands::Create { name, slug, plan } => {
+        WorkspaceSubcommands::Create { name, slug } => {
             let clean_name = name.trim().to_string();
             if clean_name.chars().count() < 2 {
                 return Err("Workspace name must be at least 2 characters.".into());
@@ -176,7 +174,6 @@ pub async fn handle(
                     .json(&serde_json::json!({
                         "name": clean_name,
                         "slug": clean_slug,
-                        "plan": plan.as_deref().unwrap_or("local"),
                     }))
                     .send()
                     .await?;
@@ -200,7 +197,6 @@ pub async fn handle(
                 id: None,
                 name: &clean_name,
                 slug: &clean_slug,
-                plan: plan.as_deref(),
                 status: Some("active"),
                 avatar_url: None,
                 created_by: Some("local"),

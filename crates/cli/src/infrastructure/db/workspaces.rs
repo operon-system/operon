@@ -9,7 +9,6 @@ pub struct WorkspaceRecord {
     pub id: String,
     pub name: String,
     pub slug: String,
-    pub plan: String,
     pub status: String,
     pub avatar_url: Option<String>,
     pub created_by: Option<String>,
@@ -22,7 +21,6 @@ pub struct CreateWorkspaceRecord<'a> {
     pub id: Option<&'a str>,
     pub name: &'a str,
     pub slug: &'a str,
-    pub plan: Option<&'a str>,
     pub status: Option<&'a str>,
     pub avatar_url: Option<&'a str>,
     pub created_by: Option<&'a str>,
@@ -32,7 +30,6 @@ pub struct CreateWorkspaceRecord<'a> {
 pub struct PatchWorkspaceRecord<'a> {
     pub name: Option<&'a str>,
     pub slug: Option<&'a str>,
-    pub plan: Option<&'a str>,
     pub status: Option<&'a str>,
     pub avatar_url: Option<Option<&'a str>>,
 }
@@ -82,8 +79,8 @@ pub fn is_valid_workspace_status(status: &str) -> bool {
 
 pub(crate) fn seed_and_backfill_workspaces(conn: &Connection) -> Result<()> {
     conn.execute(
-        "INSERT OR IGNORE INTO workspaces (id, name, slug, plan, status, created_by)
-         VALUES (?1, 'Local Workspace', 'local', 'local', 'active', 'local')",
+        "INSERT OR IGNORE INTO workspaces (id, name, slug, status, created_by)
+         VALUES (?1, 'Local Workspace', 'local', 'active', 'local')",
         params![DEFAULT_WORKSPACE_ID],
     )?;
 
@@ -131,8 +128,8 @@ pub(crate) fn seed_and_backfill_workspaces(conn: &Connection) -> Result<()> {
             suffix += 1;
         }
         conn.execute(
-            "INSERT OR IGNORE INTO workspaces (id, name, slug, plan, status, created_by)
-             VALUES (?1, ?2, ?3, 'local', 'active', 'local')",
+            "INSERT OR IGNORE INTO workspaces (id, name, slug, status, created_by)
+             VALUES (?1, ?2, ?3, 'active', 'local')",
             params![orphan_id, orphan_id, candidate_slug],
         )?;
     }
@@ -180,19 +177,18 @@ pub(crate) fn seed_and_backfill_workspaces(conn: &Connection) -> Result<()> {
 }
 
 const WORKSPACE_SELECT_COLS: &str =
-    "id, name, slug, plan, status, avatar_url, created_by, created_at, updated_at";
+    "id, name, slug, status, avatar_url, created_by, created_at, updated_at";
 
 fn map_workspace_row(row: &rusqlite::Row<'_>) -> Result<WorkspaceRecord> {
     Ok(WorkspaceRecord {
         id: row.get(0)?,
         name: row.get(1)?,
         slug: row.get(2)?,
-        plan: row.get(3)?,
-        status: row.get(4)?,
-        avatar_url: row.get(5)?,
-        created_by: row.get(6)?,
-        created_at: row.get(7)?,
-        updated_at: row.get(8)?,
+        status: row.get(3)?,
+        avatar_url: row.get(4)?,
+        created_by: row.get(5)?,
+        created_at: row.get(6)?,
+        updated_at: row.get(7)?,
     })
 }
 
@@ -312,14 +308,13 @@ impl<'a> SqliteWorkspaceRepository<'a> {
         };
         let name = input.name.trim();
         let slug = input.slug.trim();
-        let plan = input.plan.unwrap_or("local").trim();
         let status = input.status.unwrap_or("active").trim();
         let created_by = input.created_by.unwrap_or("local");
 
         self.conn.execute(
-            "INSERT INTO workspaces (id, name, slug, plan, status, avatar_url, created_by)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-            params![id, name, slug, plan, status, input.avatar_url, created_by],
+            "INSERT INTO workspaces (id, name, slug, status, avatar_url, created_by)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            params![id, name, slug, status, input.avatar_url, created_by],
         )?;
 
         self.get_workspace(&id)?
@@ -364,13 +359,12 @@ impl<'a> SqliteWorkspaceRepository<'a> {
             "active"
         };
         self.conn.execute(
-            "INSERT OR IGNORE INTO workspaces (id, name, slug, plan, status, avatar_url, created_by)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            "INSERT OR IGNORE INTO workspaces (id, name, slug, status, avatar_url, created_by)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
             params![
                 record.id,
                 record.name.trim(),
                 slug,
-                record.plan.trim(),
                 status,
                 record.avatar_url,
                 record.created_by.as_deref().unwrap_or("local")
@@ -389,7 +383,6 @@ impl<'a> SqliteWorkspaceRepository<'a> {
         };
         let next_name = patch.name.map(str::trim).unwrap_or(&existing.name);
         let next_slug = patch.slug.map(str::trim).unwrap_or(&existing.slug);
-        let next_plan = patch.plan.map(str::trim).unwrap_or(&existing.plan);
         let next_status = patch.status.map(str::trim).unwrap_or(&existing.status);
         let next_avatar = match patch.avatar_url {
             Some(v) => v,
@@ -398,9 +391,9 @@ impl<'a> SqliteWorkspaceRepository<'a> {
 
         self.conn.execute(
             "UPDATE workspaces
-             SET name = ?1, slug = ?2, plan = ?3, status = ?4, avatar_url = ?5, updated_at = CURRENT_TIMESTAMP
-             WHERE id = ?6",
-            params![next_name, next_slug, next_plan, next_status, next_avatar, existing.id],
+             SET name = ?1, slug = ?2, status = ?3, avatar_url = ?4, updated_at = CURRENT_TIMESTAMP
+             WHERE id = ?5",
+            params![next_name, next_slug, next_status, next_avatar, existing.id],
         )?;
 
         if existing.id == self.get_active_workspace_id()? && next_status != "active" {
@@ -546,7 +539,6 @@ mod tests {
                 id: None,
                 name: "Team Alpha",
                 slug: "team-alpha",
-                plan: Some("local"),
                 status: Some("active"),
                 avatar_url: None,
                 created_by: Some("local"),

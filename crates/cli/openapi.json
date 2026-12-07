@@ -4586,12 +4586,6 @@
           "name": {
             "type": "string"
           },
-          "plan": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
           "slug": {
             "type": [
               "string",
@@ -6709,12 +6703,6 @@
               "null"
             ]
           },
-          "plan": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
           "slug": {
             "type": [
               "string",
@@ -6898,7 +6886,6 @@
           "id",
           "name",
           "slug",
-          "plan",
           "status",
           "createdAt",
           "updatedAt"
@@ -6923,9 +6910,6 @@
             "type": "string"
           },
           "name": {
-            "type": "string"
-          },
-          "plan": {
             "type": "string"
           },
           "slug": {

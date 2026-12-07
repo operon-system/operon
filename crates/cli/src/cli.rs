@@ -138,9 +138,6 @@ pub enum WorkspaceSubcommands {
         /// Optional lowercase URL/CLI slug
         #[arg(short, long)]
         slug: Option<String>,
-        /// Workspace plan label (default: local)
-        #[arg(short, long)]
-        plan: Option<String>,
     },
     /// Switch active workspace by ID or slug
     #[command(name = "switch")]
