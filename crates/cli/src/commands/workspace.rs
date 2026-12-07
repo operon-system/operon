@@ -3,7 +3,7 @@
 use crate::cli::WorkspaceSubcommands;
 use crate::commands::browser::{active_daemon_base_url, daemon_http_client};
 use crate::infrastructure::db::{
-    CreateWorkspaceRecord, DEFAULT_WORKSPACE_ID, DeleteWorkspaceOutcome, WorkspaceRecord,
+    CreateWorkspaceRecord, DeleteWorkspaceOutcome, WorkspaceRecord,
     is_valid_workspace_slug, normalize_workspace_slug, open_persistent_db,
 };
 use crate::ui::{Column, Notify, Table};
@@ -276,7 +276,7 @@ pub async fn handle(
             let Some(ws) = repo.get_workspace(&target)? else {
                 return Err(format!("Workspace '{}' not found.", target).into());
             };
-            if ws.id == DEFAULT_WORKSPACE_ID {
+            if ws.is_default {
                 return Err("Default local workspace cannot be deleted.".into());
             }
             match repo.delete_workspace_cascade(&ws.id)? {

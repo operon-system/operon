@@ -3,9 +3,7 @@ use crate::core::browser::archive::get_browsers_base_path;
 use crate::core::browser::manager::browser_registry;
 use crate::core::browser::profile_config::deterministic_seed_for_profile;
 use crate::core::models::settings::AppSettings;
-use crate::infrastructure::db::{
-    Browser, BrowserActivityLog, DEFAULT_WORKSPACE_ID, FingerprintConfig,
-};
+use crate::infrastructure::db::{Browser, BrowserActivityLog, FingerprintConfig};
 use browser::connected_browsers;
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::json;
@@ -98,14 +96,12 @@ pub(crate) fn build_browser_response(
 ) -> BrowserResponse {
     let default_for_workspace = settings.browser.get_default_profile_for(&p.workspace_id);
     let is_default = default_for_workspace == Some(p.id.as_str())
-        || (default_for_workspace.is_none()
-            && p.workspace_id == DEFAULT_WORKSPACE_ID
-            && p.id == "default");
+        || (default_for_workspace.is_none() && p.id == "default");
     let extensions = p.extensions.unwrap_or_default();
-    let source = if p.workspace_id.starts_with("local-") {
-        "local"
-    } else {
+    let source = if p.cloud_synced_at.is_some() {
         "cloud"
+    } else {
+        "local"
     }
     .to_string();
 
@@ -263,7 +259,7 @@ pub(crate) fn emit_browser_event(
 #[serde(rename_all = "camelCase")]
 #[schema(example = json!({
     "id": "profile_1",
-    "workspaceId": "local-default",
+    "workspaceId": "550e8400-e29b-41d4-a716-446655440000",
     "name": "Personal Profile",
     "groupName": "default",
     "tags": ["vip"],
@@ -280,7 +276,7 @@ pub(crate) fn emit_browser_event(
 pub struct BrowserResponse {
     /// Unique browser profile identifier
     pub id: String,
-    /// Owning workspace identifier ('local-default', 'local-*', or Cloud workspace UUID)
+    /// Owning workspace UUID identifier
     pub workspace_id: String,
     /// Profile origin classification ('local' | 'cloud')
     pub source: String,
@@ -348,7 +344,7 @@ pub struct BrowserResponse {
 #[serde(rename_all = "camelCase")]
 #[schema(example = json!({
     "id": "profile_1",
-    "workspaceId": "local-default",
+    "workspaceId": "550e8400-e29b-41d4-a716-446655440000",
     "name": "Personal Profile",
     "groupName": "marketing",
     "tags": ["sea"],
@@ -361,7 +357,7 @@ pub struct BrowserResponse {
 pub struct CreateBrowserRequest {
     /// Optional custom ID (auto-generated if omitted)
     pub id: Option<String>,
-    /// Owning workspace ID (defaults to 'local-default')
+    /// Owning workspace UUID (defaults to active local workspace)
     #[serde(default)]
     pub workspace_id: Option<String>,
     /// User-friendly profile name

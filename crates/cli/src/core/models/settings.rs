@@ -178,36 +178,25 @@ impl Default for BrowserSettings {
 }
 
 impl BrowserSettings {
-    /// Resolves default browser profile ID for `workspace_id`, falling back to legacy global default on `'local-default'`.
+    /// Resolves default browser profile ID for `workspace_id`.
     pub fn get_default_profile_for(&self, workspace_id: &str) -> Option<&str> {
-        if let Some(id) = self.default_profiles.get(workspace_id) {
-            return Some(id.as_str());
-        }
-        if workspace_id == crate::infrastructure::db::DEFAULT_WORKSPACE_ID {
-            return self.default_profile_id.as_deref();
-        }
-        None
+        self.default_profiles
+            .get(workspace_id)
+            .map(String::as_str)
     }
 
-    /// Sets or clears default browser profile ID for `workspace_id` while keeping `'local-default'` synced.
+    /// Sets or clears default browser profile ID for `workspace_id`.
     pub fn set_default_profile_for(&mut self, workspace_id: &str, profile_id: Option<String>) {
-        let tid = if workspace_id.trim().is_empty() {
-            crate::infrastructure::db::DEFAULT_WORKSPACE_ID
-        } else {
-            workspace_id.trim()
-        };
+        let tid = workspace_id.trim();
+        if tid.is_empty() {
+            return;
+        }
         match profile_id {
             Some(ref id) => {
                 self.default_profiles.insert(tid.to_string(), id.clone());
-                if tid == crate::infrastructure::db::DEFAULT_WORKSPACE_ID {
-                    self.default_profile_id = Some(id.clone());
-                }
             }
             None => {
                 self.default_profiles.remove(tid);
-                if tid == crate::infrastructure::db::DEFAULT_WORKSPACE_ID {
-                    self.default_profile_id = None;
-                }
             }
         }
     }

@@ -9,7 +9,7 @@ use crate::core::browser::profile_config::{
     validate_proxy_uri,
 };
 use crate::core::error::ApiError;
-use crate::infrastructure::db::{DEFAULT_WORKSPACE_ID, FingerprintConfig};
+use crate::infrastructure::db::FingerprintConfig;
 use axum::body::Bytes;
 use axum::extract::{Json, Path, Query, State};
 use browser::connected_browsers;
@@ -244,7 +244,7 @@ pub(crate) async fn launch_browser_session(
             p.storage_hash,
         ),
         None => (
-            DEFAULT_WORKSPACE_ID.to_string(),
+            String::new(),
             None,
             None,
             None,

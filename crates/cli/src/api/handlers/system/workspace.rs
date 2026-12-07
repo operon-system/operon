@@ -3,8 +3,8 @@ use crate::api::handlers::browsers::{cleanup_profile_disk, is_browser_running};
 use crate::core::browser::profile_config::is_valid_id;
 use crate::core::error::ApiError;
 use crate::infrastructure::db::{
-    CreateWorkspaceRecord, DEFAULT_WORKSPACE_ID, DeleteWorkspaceOutcome, PatchWorkspaceRecord,
-    WorkspaceRecord, is_valid_workspace_slug, is_valid_workspace_status, normalize_workspace_slug,
+    CreateWorkspaceRecord, DeleteWorkspaceOutcome, PatchWorkspaceRecord, WorkspaceRecord,
+    is_valid_workspace_slug, is_valid_workspace_status, normalize_workspace_slug,
 };
 use axum::extract::{Json, Path, State};
 use serde::{Deserialize, Serialize};
@@ -252,11 +252,12 @@ pub async fn update_workspace(
                 return Err(ApiError::NotFound(format!("Workspace '{}' not found", id)));
             };
 
-            if existing.id == DEFAULT_WORKSPACE_ID
-                && next_status.as_deref().is_some_and(|s| s != "active")
+            if existing.is_default
+                && (next_name.is_some() || next_slug.is_some() || next_status.is_some())
             {
-                return Err(ApiError::BadRequest(
-                    "Default local workspace cannot be deactivated".to_string(),
+                return Err(ApiError::Conflict(
+                    "Default local workspace is locked and cannot be renamed or deactivated"
+                        .to_string(),
                 ));
             }
 
@@ -393,7 +394,7 @@ pub async fn delete_workspace(
                     )));
                 }
                 DeleteWorkspaceOutcome::CannotDeleteDefault => {
-                    return Err(ApiError::BadRequest(
+                    return Err(ApiError::Conflict(
                         "Default local workspace cannot be deleted".to_string(),
                     ));
                 }
@@ -576,8 +577,10 @@ pub async fn migrate_workspaces(
                 let current_active = repo
                     .get_active_workspace_id()
                     .map_err(|e| ApiError::DatabaseError(e.to_string()))?;
-                // Preserve an explicit localStorage selection only while DB is still on default
-                if current_active == DEFAULT_WORKSPACE_ID && target.id != DEFAULT_WORKSPACE_ID {
+                let default_id = repo
+                    .get_default_workspace_id()
+                    .map_err(|e| ApiError::DatabaseError(e.to_string()))?;
+                if current_active == default_id && target.id != default_id {
                     repo.set_active_workspace_id(&target.id)
                         .map_err(|e| ApiError::DatabaseError(e.to_string()))?;
                 }
@@ -654,8 +657,42 @@ mod tests {
             .await
             .unwrap();
         let list: WorkspaceListResponse = serde_json::from_slice(&list_bytes).unwrap();
-        assert_eq!(list.active_workspace_id, DEFAULT_WORKSPACE_ID);
         assert_eq!(list.items.len(), 1);
+        let default_ws = &list.items[0];
+        assert!(default_ws.is_default);
+        assert_eq!(default_ws.name, "Local Workspace");
+        assert_eq!(default_ws.slug, "local");
+        assert!(uuid::Uuid::parse_str(&default_ws.id).is_ok());
+        assert_eq!(list.active_workspace_id, default_ws.id);
+        let default_id = default_ws.id.clone();
+
+        // Default workspace cannot be renamed, deactivated, or deleted (409 Conflict)
+        let lock_edit_res = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("PATCH")
+                    .uri(format!("/api/v1/system/workspaces/{}", default_id))
+                    .header("content-type", "application/json")
+                    .body(axum::body::Body::from(r#"{"name":"Renamed"}"#))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(lock_edit_res.status(), StatusCode::CONFLICT);
+
+        let lock_del_res = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("DELETE")
+                    .uri(format!("/api/v1/system/workspaces/{}", default_id))
+                    .body(axum::body::Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(lock_del_res.status(), StatusCode::CONFLICT);
 
         // 2. Create a workspace and switch by slug
         let create_res = app
@@ -747,7 +784,7 @@ mod tests {
             .await
             .unwrap();
         let deleted: DeleteWorkspaceResponse = serde_json::from_slice(&del_bytes).unwrap();
-        assert_eq!(deleted.active_workspace_id, DEFAULT_WORKSPACE_ID);
+        assert_eq!(deleted.active_workspace_id, default_id);
         assert!(
             deleted
                 .deleted_browsers

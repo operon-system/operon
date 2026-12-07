@@ -1,4 +1,3 @@
-use crate::infrastructure::db::DEFAULT_WORKSPACE_ID;
 use rusqlite::{Connection, OptionalExtension, Result, params};
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
@@ -163,9 +162,9 @@ impl<'a> SqliteTaskRepository<'a> {
 
     pub fn create_task(&self, input: &CreateTaskRecord<'_>) -> Result<TaskRecord> {
         let workspace_id = if input.workspace_id.trim().is_empty() {
-            DEFAULT_WORKSPACE_ID
+            super::workspaces::resolve_fallback_workspace_id(self.conn)?
         } else {
-            input.workspace_id.trim()
+            input.workspace_id.trim().to_string()
         };
         let progress = normalize_task_progress(input.status, input.progress);
 
@@ -291,6 +290,7 @@ mod tests {
     #[test]
     fn tasks_enforce_browser_fk_join_name_and_set_null_on_delete() {
         let db = OperonDb::new_in_memory().unwrap();
+        let default_ws = db.workspaces().get_default_workspace_id().unwrap();
         db.browsers()
             .create_browser("prf_1", "Stealth Alpha", None, None, None, None)
             .unwrap();
@@ -298,7 +298,7 @@ mod tests {
         // Non-existent browser_id must fail foreign key constraint
         let bad = db.tasks().create_task(&CreateTaskRecord {
             id: "TASK-BAD",
-            workspace_id: DEFAULT_WORKSPACE_ID,
+            workspace_id: &default_ws,
             browser_id: Some("prf_missing"),
             title: "Should fail FK",
             status: "todo",
@@ -315,7 +315,7 @@ mod tests {
             .tasks()
             .create_task(&CreateTaskRecord {
                 id: "TASK-1001",
-                workspace_id: DEFAULT_WORKSPACE_ID,
+                workspace_id: &default_ws,
                 browser_id: Some("prf_1"),
                 title: "Warmup TikTok feed",
                 status: "in progress",

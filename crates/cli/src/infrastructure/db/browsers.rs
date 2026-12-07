@@ -2,8 +2,6 @@ use rusqlite::{Connection, Result, params};
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
-pub const DEFAULT_WORKSPACE_ID: &str = "local-default";
-/// Maximum number of persisted `browser_activity_logs` rows retained per browser profile.
 pub const MAX_BROWSER_ACTIVITY_LOGS_PER_PROFILE: usize = 50;
 
 #[derive(Debug, Serialize, Deserialize, ToSchema, Clone, PartialEq, Default)]
@@ -119,9 +117,7 @@ fn map_browser_row(row: &rusqlite::Row<'_>) -> Result<Browser> {
 
     Ok(Browser {
         id: row.get(0)?,
-        workspace_id: row
-            .get::<_, Option<String>>(1)?
-            .unwrap_or_else(|| DEFAULT_WORKSPACE_ID.to_string()),
+        workspace_id: row.get::<_, Option<String>>(1)?.unwrap_or_default(),
         name: row.get(2)?,
         group_name: row.get(3)?,
         tags: parse_string_vec(tags_raw),
@@ -154,9 +150,9 @@ impl<'a> SqliteBrowserRepository<'a> {
 
     pub fn create_browser_record(&self, input: &CreateBrowserRecord<'_>) -> Result<()> {
         let workspace_id = if input.workspace_id.trim().is_empty() {
-            DEFAULT_WORKSPACE_ID
+            super::workspaces::resolve_fallback_workspace_id(self.conn)?
         } else {
-            input.workspace_id.trim()
+            input.workspace_id.trim().to_string()
         };
         let group_name = input.group_name.unwrap_or("default");
         let tags_json = input
@@ -210,9 +206,10 @@ impl<'a> SqliteBrowserRepository<'a> {
         proxy: Option<&str>,
         extensions: Option<&[String]>,
     ) -> Result<()> {
+        let workspace_id = super::workspaces::resolve_fallback_workspace_id(self.conn)?;
         self.create_browser_record(&CreateBrowserRecord {
             id,
-            workspace_id: DEFAULT_WORKSPACE_ID,
+            workspace_id: &workspace_id,
             name,
             user_agent,
             timezone,
@@ -732,8 +729,9 @@ mod tests {
         assert_eq!(alpha_list[0].fingerprint_config.seed, Some(42));
         assert_eq!(alpha_list[0].tags, initial_tags);
 
+        let default_ws = db.workspaces().get_default_workspace_id().unwrap();
         let default_list = repo
-            .list_browsers(Some(DEFAULT_WORKSPACE_ID), None, None, None)
+            .list_browsers(Some(&default_ws), None, None, None)
             .unwrap();
         assert_eq!(default_list.len(), 1);
         assert_eq!(default_list[0].id, "b_default_workspace");

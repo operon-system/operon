@@ -168,9 +168,9 @@ impl<'a> SqliteProxyRepository<'a> {
 
     pub fn create_proxy(&self, input: &CreateProxyRecord<'_>) -> Result<()> {
         let workspace_id = if input.workspace_id.trim().is_empty() {
-            crate::infrastructure::db::DEFAULT_WORKSPACE_ID
+            super::workspaces::resolve_fallback_workspace_id(self.conn)?
         } else {
-            input.workspace_id.trim()
+            input.workspace_id.trim().to_string()
         };
         let tags_json = input
             .tags

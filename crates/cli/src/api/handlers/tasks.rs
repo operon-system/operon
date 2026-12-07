@@ -1,5 +1,7 @@
 use crate::AppState;
-use crate::core::browser::profile_config::resolve_workspace_id;
+use crate::core::browser::profile_config::{
+    resolve_workspace_id_in_db, validate_optional_workspace_id,
+};
 use crate::core::error::ApiError;
 use crate::infrastructure::db::{
     BulkUpdateTasksRecord, CreateTaskRecord, TaskRecord, UpdateTaskRecord,
@@ -179,7 +181,7 @@ pub async fn create_task(
     Json(req): Json<CreateTaskRequest>,
 ) -> Result<Json<TaskRecord>, ApiError> {
     let title = validate_task_title(&req.title)?;
-    let workspace_id = resolve_workspace_id(req.workspace_id.as_deref())?;
+    let requested_ws = validate_optional_workspace_id(req.workspace_id.as_deref())?;
     let browser_id = normalize_optional_browser_id(req.browser_id.as_deref());
     let task_id = req
         .id
@@ -197,6 +199,7 @@ pub async fn create_task(
     let created = state
         .db
         .write(move |db| {
+            let workspace_id = resolve_workspace_id_in_db(db, requested_ws.as_deref())?;
             ensure_browser_in_workspace(db, browser_id.as_deref(), &workspace_id)?;
             db.tasks()
                 .create_task(&CreateTaskRecord {

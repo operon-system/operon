@@ -1,7 +1,5 @@
 use crate::core::models::id::BrowserId;
-use crate::infrastructure::db::{
-    CreateBrowserRecord, DEFAULT_WORKSPACE_ID, FingerprintConfig, OperonDb,
-};
+use crate::infrastructure::db::{CreateBrowserRecord, FingerprintConfig, OperonDb};
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
@@ -151,10 +149,16 @@ pub fn import_csv_into_db_with_store(
     secret_store: Option<&crate::core::secrets::SecretStore>,
 ) -> CsvImportReport {
     let csv_string = csv_string.trim_start_matches('\u{FEFF}');
-    let resolved_workspace = default_workspace_id
+    let resolved_workspace = match default_workspace_id
         .map(str::trim)
         .filter(|s| !s.is_empty())
-        .unwrap_or(DEFAULT_WORKSPACE_ID);
+    {
+        Some(id) => id.to_string(),
+        None => db
+            .workspaces()
+            .get_active_workspace_id()
+            .unwrap_or_default(),
+    };
 
     let mut imported = 0usize;
     let mut skipped = 0usize;
@@ -282,7 +286,7 @@ pub fn import_csv_into_db_with_store(
     }
 }
 
-/// Backward-compatible wrapper defaulting to `'local-default'` workspace.
+/// Batch import CSV rows into the currently active SQLite workspace when omitted.
 pub fn import_csv_into_db(db: &OperonDb, csv_string: &str) -> usize {
     import_csv_into_db_with_workspace(db, csv_string, None).imported
 }

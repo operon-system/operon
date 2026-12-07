@@ -13,7 +13,7 @@ Reset local Operon SQLite tables (browsers, tasks, jobs, logs) and seed determin
 Uses live daemon API when :8765 is running (emitting SSE live-reload events), or runs core offline seeder.
 
 Options:
-  -w, --workspace <id>  Target workspace ID (default: local-default)
+  -w, --workspace <id>  Target workspace UUID (defaults to active local workspace)
       --all             Clear all workspaces before seeding target workspace
       --offline         Bypass daemon API and run offline SQLite seeder directly
       --port <port>     Daemon port (default: 8765)
@@ -21,7 +21,7 @@ Options:
   process.exit(0);
 }
 
-let workspaceId = 'local-default';
+let workspaceId = '';
 let clearAll = false;
 let offline = false;
 let port = Number(process.env.OPERON_PORT || 8765);
@@ -96,9 +96,10 @@ async function main() {
     '--example',
     'db_reset',
     '--',
-    '--workspace',
-    workspaceId,
   ];
+  if (workspaceId) {
+    cargoArgs.push('--workspace', workspaceId);
+  }
   if (clearAll) {
     cargoArgs.push('--all');
   }

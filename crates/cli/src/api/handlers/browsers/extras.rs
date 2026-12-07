@@ -6,11 +6,12 @@ use crate::core::browser::importer::CsvImportError;
 use crate::core::browser::manager::browser_registry;
 use crate::core::browser::profile_config::{
     deterministic_seed_for_profile, generate_fingerprint_defaults, is_valid_id,
-    normalize_extensions, resolve_workspace_id, validate_proxy_uri,
+    normalize_extensions, resolve_workspace_id_in_db, validate_optional_workspace_id,
+    validate_proxy_uri,
 };
 use crate::core::error::ApiError;
 use crate::core::models::settings::AppSettings;
-use crate::infrastructure::db::{CreateBrowserRecord, DEFAULT_WORKSPACE_ID, PatchBrowserRecord};
+use crate::infrastructure::db::{CreateBrowserRecord, PatchBrowserRecord};
 use axum::extract::{Json, Path, State};
 use browser::connected_browsers;
 use serde::{Deserialize, Serialize};
@@ -151,7 +152,7 @@ pub async fn update_browser_extensions(
 
 #[derive(Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
-#[schema(example = json!({"csvString": "id,name,userAgent,timezone,proxy\nprofile1,Main Profile,,UTC,socks5://127.0.0.1:1080", "workspaceId": "local-default"}))]
+#[schema(example = json!({"csvString": "id,name,userAgent,timezone,proxy\nprofile1,Main Profile,,UTC,socks5://127.0.0.1:1080"}))]
 pub struct ImportCsvPayload {
     #[serde(alias = "csv_string")]
     pub csv_string: String,
@@ -185,27 +186,20 @@ pub async fn import_csv(
     State(state): State<crate::AppState>,
     Json(payload): Json<ImportCsvPayload>,
 ) -> Result<Json<ImportCsvResponse>, ApiError> {
-    let tid = payload
-        .workspace_id
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .unwrap_or(DEFAULT_WORKSPACE_ID)
-        .to_string();
+    let requested_ws = validate_optional_workspace_id(payload.workspace_id.as_deref())?;
     let csv_string = payload.csv_string;
-    let ws_clone = payload.workspace_id;
     let store = crate::core::secrets::SecretStore::for_data_dir(&state.config.data_dir);
-    let report = state
+    let (report, tid) = state
         .db
         .write(move |db| {
-            Ok(
-                crate::core::browser::importer::import_csv_into_db_with_store(
-                    db,
-                    &csv_string,
-                    ws_clone.as_deref(),
-                    Some(&store),
-                ),
-            )
+            let tid = resolve_workspace_id_in_db(db, requested_ws.as_deref())?;
+            let report = crate::core::browser::importer::import_csv_into_db_with_store(
+                db,
+                &csv_string,
+                Some(&tid),
+                Some(&store),
+            );
+            Ok((report, tid))
         })
         .await?;
 
@@ -364,13 +358,18 @@ pub async fn auto_detect_browsers(
     State(state): State<AppState>,
     body: Option<Json<AutoDetectBrowsersRequest>>,
 ) -> Result<Json<Vec<BrowserResponse>>, ApiError> {
-    let target_ws = resolve_workspace_id(body.and_then(|Json(v)| v.workspace_id).as_deref())?;
+    let requested_ws =
+        validate_optional_workspace_id(body.and_then(|Json(v)| v.workspace_id).as_deref())?;
     let detected = crate::core::browser::resolver::detect_host_browsers();
 
-    let ws_for_db = target_ws.clone();
-    let (updated_browsers, settings, created_ids) = state
+    let (updated_browsers, settings, created_ids, target_ws) = state
         .db
         .write(move |db| {
+            let ws_for_db = resolve_workspace_id_in_db(db, requested_ws.as_deref())?;
+            let default_ws_id = db
+                .workspaces()
+                .get_default_workspace_id()
+                .unwrap_or_else(|_| ws_for_db.clone());
             let existing = db
                 .browsers()
                 .list_browsers(Some(&ws_for_db), None, None, None)
@@ -382,7 +381,7 @@ pub async fn auto_detect_browsers(
                     .iter()
                     .any(|b| b.name.eq_ignore_ascii_case(&host_browser.name));
                 if !already_exists {
-                    let use_default_id = ws_for_db == DEFAULT_WORKSPACE_ID
+                    let use_default_id = ws_for_db == default_ws_id
                         && db
                             .browsers()
                             .get_browser_including_trashed("default_chromium")
@@ -436,7 +435,7 @@ pub async fn auto_detect_browsers(
                 .browsers()
                 .list_browsers(Some(&ws_for_db), None, None, None)
                 .map_err(|e| ApiError::DatabaseError(e.to_string()))?;
-            Ok((updated_browsers, settings, created_ids))
+            Ok((updated_browsers, settings, created_ids, ws_for_db))
         })
         .await?;
 

@@ -34,7 +34,7 @@ pub fn init_db(conn: &Connection) -> Result<()> {
 
         CREATE TABLE IF NOT EXISTS proxies (
             id TEXT PRIMARY KEY,
-            workspace_id TEXT NOT NULL DEFAULT 'local-default',
+            workspace_id TEXT NOT NULL,
             name TEXT,
             protocol TEXT NOT NULL DEFAULT 'socks5',
             host TEXT NOT NULL,
@@ -54,7 +54,7 @@ pub fn init_db(conn: &Connection) -> Result<()> {
 
         CREATE TABLE IF NOT EXISTS browsers (
             id TEXT PRIMARY KEY,
-            workspace_id TEXT NOT NULL DEFAULT 'local-default',
+            workspace_id TEXT NOT NULL,
             name TEXT NOT NULL,
             group_name TEXT DEFAULT 'default',
             tags TEXT DEFAULT '[]',
@@ -76,7 +76,7 @@ pub fn init_db(conn: &Connection) -> Result<()> {
 
         CREATE TABLE IF NOT EXISTS tasks (
             id TEXT PRIMARY KEY,
-            workspace_id TEXT NOT NULL DEFAULT 'local-default',
+            workspace_id TEXT NOT NULL,
             browser_id TEXT REFERENCES browsers(id) ON DELETE SET NULL,
             title TEXT NOT NULL,
             status TEXT NOT NULL DEFAULT 'todo',
@@ -118,6 +118,7 @@ pub fn init_db(conn: &Connection) -> Result<()> {
             name TEXT NOT NULL,
             slug TEXT NOT NULL UNIQUE,
             status TEXT NOT NULL DEFAULT 'active',
+            is_default INTEGER NOT NULL DEFAULT 0,
             avatar_url TEXT,
             created_by TEXT DEFAULT 'local',
             created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
@@ -126,6 +127,9 @@ pub fn init_db(conn: &Connection) -> Result<()> {
 
         CREATE UNIQUE INDEX IF NOT EXISTS idx_workspaces_slug
             ON workspaces(lower(slug));
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_workspaces_single_default
+            ON workspaces(is_default)
+            WHERE is_default = 1;
 
         "#,
     )?;
@@ -147,7 +151,7 @@ pub fn init_db(conn: &Connection) -> Result<()> {
     let browser_migrations = [
         (
             "workspace_id",
-            "ALTER TABLE browsers ADD COLUMN workspace_id TEXT NOT NULL DEFAULT 'local-default'",
+            "ALTER TABLE browsers ADD COLUMN workspace_id TEXT NOT NULL DEFAULT ''",
         ),
         (
             "group_name",

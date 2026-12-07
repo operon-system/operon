@@ -9,13 +9,13 @@ use crate::core::browser::archive::get_browsers_base_path;
 use crate::core::browser::manager::browser_registry;
 use crate::core::browser::profile_config::{
     apply_preset_config, generate_fingerprint_defaults, is_valid_id, normalize_extensions,
-    normalize_tags, resolve_workspace_id, sanitize_startup_flags, validate_name,
-    validate_proxy_uri,
+    normalize_tags, resolve_workspace_id_in_db, sanitize_startup_flags, validate_name,
+    validate_optional_workspace_id, validate_proxy_uri,
 };
 use crate::core::error::ApiError;
 use crate::infrastructure::db::{
-    BrowserActivityLog, CreateBrowserRecord, DEFAULT_WORKSPACE_ID,
-    MAX_BROWSER_ACTIVITY_LOGS_PER_PROFILE, PatchBrowserRecord,
+    BrowserActivityLog, CreateBrowserRecord, MAX_BROWSER_ACTIVITY_LOGS_PER_PROFILE,
+    PatchBrowserRecord,
 };
 use axum::extract::{Json, Path, Query, State};
 use browser::connected_browsers;
@@ -158,10 +158,10 @@ pub async fn get_browsers(
                 }
             }
             if let Some(ref src) = query.source {
-                let actual = if p.workspace_id.starts_with("local-") {
-                    "local"
-                } else {
+                let actual = if p.cloud_synced_at.is_some() {
                     "cloud"
+                } else {
+                    "local"
                 };
                 if !actual.eq_ignore_ascii_case(src.trim()) {
                     return None;
@@ -223,7 +223,7 @@ pub async fn create_browser(
     }
 
     let name = validate_name(&req.name)?;
-    let workspace_id = resolve_workspace_id(req.workspace_id.as_deref())?;
+    let requested_ws = validate_optional_workspace_id(req.workspace_id.as_deref())?;
     let proxy = validate_proxy_uri(req.proxy.as_deref())?;
     let stored_proxy = super::types::seal_opt_proxy_uri(&state.config.data_dir, proxy.clone())?;
     let user_agent = req
@@ -272,10 +272,10 @@ pub async fn create_browser(
         generate_fingerprint_defaults(&name, fp_override, proxy.as_deref(), timezone.as_deref());
 
     let id_clone = final_id.clone();
-    let ws_clone = workspace_id.clone();
-    let (created_browser, settings) = state
+    let (created_browser, settings, workspace_id) = state
         .db
         .write(move |db| {
+            let ws_clone = resolve_workspace_id_in_db(db, requested_ws.as_deref())?;
             if db
                 .browsers()
                 .get_browser_including_trashed(&id_clone)
@@ -311,7 +311,7 @@ pub async fn create_browser(
                 .get_browser(&id_clone)
                 .map_err(|e| ApiError::DatabaseError(e.to_string()))?;
             let settings = db.settings().get_settings().unwrap_or_default();
-            Ok((record, settings))
+            Ok((record, settings, ws_clone))
         })
         .await?;
 
@@ -443,7 +443,7 @@ pub async fn update_browser(
     let workspace_id = updated
         .as_ref()
         .map(|b| b.workspace_id.as_str())
-        .unwrap_or(DEFAULT_WORKSPACE_ID)
+        .unwrap_or_default()
         .to_string();
     emit_browser_event(&state, "update", &id, &workspace_id, None);
     let is_online = is_browser_running(&id).await;
@@ -874,8 +874,8 @@ pub async fn clone_browser(
         )));
     }
 
-    let target_workspace = match req.target_workspace_id.as_deref() {
-        Some(t) => resolve_workspace_id(Some(t))?,
+    let target_workspace = match validate_optional_workspace_id(req.target_workspace_id.as_deref())? {
+        Some(t) => t,
         None => source.workspace_id.clone(),
     };
     let clone_id = match req
@@ -1007,7 +1007,8 @@ pub async fn move_browser(
             "targetWorkspaceId is required".to_string(),
         ));
     }
-    let target_workspace = resolve_workspace_id(Some(&req.target_workspace_id))?;
+    let target_workspace = validate_optional_workspace_id(Some(&req.target_workspace_id))?
+        .ok_or_else(|| ApiError::BadRequest("targetWorkspaceId is required".to_string()))?;
 
     if is_browser_running(&id).await {
         return Err(ApiError::Conflict(format!(
@@ -1201,7 +1202,10 @@ pub async fn set_default_browser(
 
             let workspace_id = match existing {
                 Some(b) => b.workspace_id,
-                None if id_clone == "default" => DEFAULT_WORKSPACE_ID.to_string(),
+                None if id_clone == "default" => db
+                    .workspaces()
+                    .get_active_workspace_id()
+                    .map_err(|e| ApiError::DatabaseError(e.to_string()))?,
                 None => {
                     return Err(ApiError::NotFound(format!(
                         "Browser profile '{}' not found",

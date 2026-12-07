@@ -1,5 +1,5 @@
 use crate::infrastructure::db::{
-    CreateBrowserRecord, CreateTaskRecord, DEFAULT_WORKSPACE_ID, FingerprintConfig, OperonDb,
+    CreateBrowserRecord, CreateTaskRecord, FingerprintConfig, OperonDb,
 };
 use rusqlite::{Result, params};
 use serde::Serialize;
@@ -241,8 +241,10 @@ const SEED_TASKS: &[SeedTaskSpec<'_>] = &[
 
 /// Resets `browsers`, `tasks`, `jobs`, and `logs` and seeds deterministic UI acceptance fixtures.
 pub fn reset_and_seed(db: &OperonDb, workspace_id: &str, clear_all: bool) -> Result<SeedSummary> {
+    let resolved_ws;
     let target_ws = if workspace_id.trim().is_empty() {
-        DEFAULT_WORKSPACE_ID
+        resolved_ws = db.workspaces().get_active_workspace_id()?;
+        resolved_ws.as_str()
     } else {
         workspace_id.trim()
     };
@@ -409,20 +411,21 @@ mod tests {
     #[test]
     fn reset_and_seed_is_idempotent_and_links_fks() {
         let db = OperonDb::new_in_memory().unwrap();
+        let default_ws = db.workspaces().get_default_workspace_id().unwrap();
 
-        let first = reset_and_seed(&db, DEFAULT_WORKSPACE_ID, false).unwrap();
+        let first = reset_and_seed(&db, &default_ws, false).unwrap();
         assert_eq!(first.browsers, 5);
         assert_eq!(first.tasks, 12);
         assert_eq!(first.jobs, 3);
 
         // Second run cleanly wipes and re-creates identical fixture set without FK errors
-        let second = reset_and_seed(&db, DEFAULT_WORKSPACE_ID, false).unwrap();
+        let second = reset_and_seed(&db, &default_ws, false).unwrap();
         assert_eq!(second.browsers, 5);
         assert_eq!(second.tasks, 12);
 
         let tasks = db
             .tasks()
-            .list_tasks(Some(DEFAULT_WORKSPACE_ID), None, None, None)
+            .list_tasks(Some(&default_ws), None, None, None)
             .unwrap();
         assert_eq!(tasks.len(), 12);
         let linked = tasks
@@ -435,7 +438,7 @@ mod tests {
         let unassigned = db
             .tasks()
             .list_tasks(
-                Some(DEFAULT_WORKSPACE_ID),
+                Some(&default_ws),
                 Some("__unassigned__"),
                 None,
                 None,

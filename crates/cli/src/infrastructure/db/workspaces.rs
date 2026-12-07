@@ -1,4 +1,3 @@
-use super::browsers::DEFAULT_WORKSPACE_ID;
 use rusqlite::{Connection, OptionalExtension, Result, params};
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
@@ -10,6 +9,8 @@ pub struct WorkspaceRecord {
     pub name: String,
     pub slug: String,
     pub status: String,
+    #[serde(default)]
+    pub is_default: bool,
     pub avatar_url: Option<String>,
     pub created_by: Option<String>,
     pub created_at: String,
@@ -78,11 +79,31 @@ pub fn is_valid_workspace_status(status: &str) -> bool {
 }
 
 pub(crate) fn seed_and_backfill_workspaces(conn: &Connection) -> Result<()> {
-    conn.execute(
-        "INSERT OR IGNORE INTO workspaces (id, name, slug, status, created_by)
-         VALUES (?1, 'Local Workspace', 'local', 'active', 'local')",
-        params![DEFAULT_WORKSPACE_ID],
-    )?;
+    let existing_default: Option<String> = conn
+        .query_row(
+            "SELECT id FROM workspaces WHERE is_default = 1 LIMIT 1",
+            [],
+            |row| row.get(0),
+        )
+        .optional()?;
+
+    let default_id = match existing_default {
+        Some(id) => id,
+        None => {
+            let new_id = uuid::Uuid::new_v4().to_string();
+            conn.execute(
+                "INSERT INTO workspaces (id, name, slug, status, is_default, created_by)
+                 VALUES (?1, 'Local Workspace', 'local', 'active', 1, 'local')",
+                params![&new_id],
+            )?;
+            new_id
+        }
+    };
+
+    for tbl in ["browsers", "proxies", "tasks"] {
+        let sql = format!("UPDATE {tbl} SET workspace_id = ?1 WHERE trim(workspace_id) = ''");
+        conn.execute(&sql, params![&default_id])?;
+    }
 
     let mut stmt = conn.prepare(
         "SELECT DISTINCT workspace_id FROM (
@@ -128,8 +149,8 @@ pub(crate) fn seed_and_backfill_workspaces(conn: &Connection) -> Result<()> {
             suffix += 1;
         }
         conn.execute(
-            "INSERT OR IGNORE INTO workspaces (id, name, slug, status, created_by)
-             VALUES (?1, ?2, ?3, 'active', 'local')",
+            "INSERT OR IGNORE INTO workspaces (id, name, slug, status, is_default, created_by)
+             VALUES (?1, ?2, ?3, 'active', 0, 'local')",
             params![orphan_id, orphan_id, candidate_slug],
         )?;
     }
@@ -158,12 +179,12 @@ pub(crate) fn seed_and_backfill_workspaces(conn: &Connection) -> Result<()> {
         let fallback_id: String = conn
             .query_row(
                 "SELECT id FROM workspaces WHERE status = 'active'
-                 ORDER BY CASE WHEN id = ?1 THEN 0 ELSE 1 END, created_at ASC LIMIT 1",
-                params![DEFAULT_WORKSPACE_ID],
+                 ORDER BY is_default DESC, created_at ASC LIMIT 1",
+                [],
                 |row| row.get(0),
             )
             .optional()?
-            .unwrap_or_else(|| DEFAULT_WORKSPACE_ID.to_string());
+            .unwrap_or_else(|| default_id.clone());
 
         conn.execute(
             "INSERT INTO system_settings (key, value, updated_at)
@@ -176,8 +197,12 @@ pub(crate) fn seed_and_backfill_workspaces(conn: &Connection) -> Result<()> {
     Ok(())
 }
 
+pub(crate) fn resolve_fallback_workspace_id(conn: &Connection) -> Result<String> {
+    SqliteWorkspaceRepository::new(conn).get_active_workspace_id()
+}
+
 const WORKSPACE_SELECT_COLS: &str =
-    "id, name, slug, status, avatar_url, created_by, created_at, updated_at";
+    "id, name, slug, status, is_default, avatar_url, created_by, created_at, updated_at";
 
 fn map_workspace_row(row: &rusqlite::Row<'_>) -> Result<WorkspaceRecord> {
     Ok(WorkspaceRecord {
@@ -185,10 +210,11 @@ fn map_workspace_row(row: &rusqlite::Row<'_>) -> Result<WorkspaceRecord> {
         name: row.get(1)?,
         slug: row.get(2)?,
         status: row.get(3)?,
-        avatar_url: row.get(4)?,
-        created_by: row.get(5)?,
-        created_at: row.get(6)?,
-        updated_at: row.get(7)?,
+        is_default: row.get::<_, i64>(4)? != 0,
+        avatar_url: row.get(5)?,
+        created_by: row.get(6)?,
+        created_at: row.get(7)?,
+        updated_at: row.get(8)?,
     })
 }
 
@@ -204,15 +230,27 @@ impl<'a> SqliteWorkspaceRepository<'a> {
     pub fn list_workspaces(&self) -> Result<Vec<WorkspaceRecord>> {
         let sql = format!(
             "SELECT {WORKSPACE_SELECT_COLS} FROM workspaces
-             ORDER BY CASE WHEN id = ?1 THEN 0 ELSE 1 END, created_at DESC, id ASC"
+             ORDER BY is_default DESC, created_at DESC, id ASC"
         );
         let mut stmt = self.conn.prepare(&sql)?;
-        let rows = stmt.query_map(params![DEFAULT_WORKSPACE_ID], map_workspace_row)?;
+        let rows = stmt.query_map([], map_workspace_row)?;
         let mut list = Vec::new();
         for row in rows {
             list.push(row?);
         }
         Ok(list)
+    }
+
+    pub fn get_default_workspace_id(&self) -> Result<String> {
+        let found: Option<String> = self
+            .conn
+            .query_row(
+                "SELECT id FROM workspaces ORDER BY is_default DESC, created_at ASC LIMIT 1",
+                [],
+                |row| row.get(0),
+            )
+            .optional()?;
+        found.ok_or(rusqlite::Error::QueryReturnedNoRows)
     }
 
     pub fn get_workspace(&self, id_or_slug: &str) -> Result<Option<WorkspaceRecord>> {
@@ -253,16 +291,12 @@ impl<'a> SqliteWorkspaceRepository<'a> {
             }
         }
 
-        let fallback = self
-            .conn
-            .query_row(
-                "SELECT id FROM workspaces WHERE status = 'active'
-                 ORDER BY CASE WHEN id = ?1 THEN 0 ELSE 1 END, created_at ASC LIMIT 1",
-                params![DEFAULT_WORKSPACE_ID],
-                |row| row.get::<_, String>(0),
-            )
-            .optional()?
-            .unwrap_or_else(|| DEFAULT_WORKSPACE_ID.to_string());
+        let fallback = self.conn.query_row(
+            "SELECT id FROM workspaces WHERE status = 'active'
+             ORDER BY is_default DESC, created_at ASC LIMIT 1",
+            [],
+            |row| row.get::<_, String>(0),
+        )?;
         Ok(fallback)
     }
 
@@ -301,10 +335,7 @@ impl<'a> SqliteWorkspaceRepository<'a> {
     pub fn create_workspace(&self, input: &CreateWorkspaceRecord<'_>) -> Result<WorkspaceRecord> {
         let id = match input.id.map(str::trim).filter(|s| !s.is_empty()) {
             Some(explicit) => explicit.to_string(),
-            None => {
-                let raw = uuid::Uuid::new_v4().simple().to_string();
-                format!("local-{}", &raw[..8])
-            }
+            None => uuid::Uuid::new_v4().to_string(),
         };
         let name = input.name.trim();
         let slug = input.slug.trim();
@@ -312,8 +343,8 @@ impl<'a> SqliteWorkspaceRepository<'a> {
         let created_by = input.created_by.unwrap_or("local");
 
         self.conn.execute(
-            "INSERT INTO workspaces (id, name, slug, status, avatar_url, created_by)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            "INSERT INTO workspaces (id, name, slug, status, is_default, avatar_url, created_by)
+             VALUES (?1, ?2, ?3, ?4, 0, ?5, ?6)",
             params![id, name, slug, status, input.avatar_url, created_by],
         )?;
 
@@ -381,9 +412,19 @@ impl<'a> SqliteWorkspaceRepository<'a> {
         let Some(existing) = self.get_workspace(id)? else {
             return Ok(None);
         };
-        let next_name = patch.name.map(str::trim).unwrap_or(&existing.name);
-        let next_slug = patch.slug.map(str::trim).unwrap_or(&existing.slug);
-        let next_status = patch.status.map(str::trim).unwrap_or(&existing.status);
+        let (next_name, next_slug, next_status) = if existing.is_default {
+            (
+                existing.name.as_str(),
+                existing.slug.as_str(),
+                existing.status.as_str(),
+            )
+        } else {
+            (
+                patch.name.map(str::trim).unwrap_or(&existing.name),
+                patch.slug.map(str::trim).unwrap_or(&existing.slug),
+                patch.status.map(str::trim).unwrap_or(&existing.status),
+            )
+        };
         let next_avatar = match patch.avatar_url {
             Some(v) => v,
             None => existing.avatar_url.as_deref(),
@@ -397,17 +438,18 @@ impl<'a> SqliteWorkspaceRepository<'a> {
         )?;
 
         if existing.id == self.get_active_workspace_id()? && next_status != "active" {
-            let fallback = self
+            let fallback: Option<String> = self
                 .conn
                 .query_row(
                     "SELECT id FROM workspaces WHERE id != ?1 AND status = 'active'
-                     ORDER BY CASE WHEN id = ?2 THEN 0 ELSE 1 END, created_at ASC LIMIT 1",
-                    params![&existing.id, DEFAULT_WORKSPACE_ID],
+                     ORDER BY is_default DESC, created_at ASC LIMIT 1",
+                    params![&existing.id],
                     |row| row.get::<_, String>(0),
                 )
-                .optional()?
-                .unwrap_or_else(|| DEFAULT_WORKSPACE_ID.to_string());
-            self.set_active_workspace_id(&fallback)?;
+                .optional()?;
+            if let Some(target_id) = fallback {
+                self.set_active_workspace_id(&target_id)?;
+            }
         }
 
         self.get_workspace(&existing.id)
@@ -419,7 +461,7 @@ impl<'a> SqliteWorkspaceRepository<'a> {
         let Some(existing) = self.get_workspace(id)? else {
             return Ok(DeleteWorkspaceOutcome::NotFound);
         };
-        if existing.id == DEFAULT_WORKSPACE_ID {
+        if existing.is_default {
             return Ok(DeleteWorkspaceOutcome::CannotDeleteDefault);
         }
 
@@ -481,16 +523,12 @@ impl<'a> SqliteWorkspaceRepository<'a> {
             )
             .optional()?;
         if active_id.as_deref() == Some(existing.id.as_str()) {
-            let fallback = self
-                .conn
-                .query_row(
-                    "SELECT id FROM workspaces WHERE status = 'active'
-                     ORDER BY CASE WHEN id = ?1 THEN 0 ELSE 1 END, created_at ASC LIMIT 1",
-                    params![DEFAULT_WORKSPACE_ID],
-                    |row| row.get::<_, String>(0),
-                )
-                .optional()?
-                .unwrap_or_else(|| DEFAULT_WORKSPACE_ID.to_string());
+            let fallback = self.conn.query_row(
+                "SELECT id FROM workspaces WHERE status = 'active'
+                 ORDER BY is_default DESC, created_at ASC LIMIT 1",
+                [],
+                |row| row.get::<_, String>(0),
+            )?;
             self.set_active_workspace_id(&fallback)?;
         }
 
@@ -510,29 +548,35 @@ mod tests {
         let db = OperonDb::new_in_memory().unwrap();
         let list = db.workspaces().list_workspaces().unwrap();
         assert_eq!(list.len(), 1);
-        assert_eq!(list[0].id, DEFAULT_WORKSPACE_ID);
+        assert!(list[0].is_default);
+        assert_eq!(list[0].name, "Local Workspace");
+        assert_eq!(list[0].slug, "local");
+        assert!(uuid::Uuid::parse_str(&list[0].id).is_ok());
         assert_eq!(
             db.workspaces().get_active_workspace_id().unwrap(),
-            DEFAULT_WORKSPACE_ID
+            list[0].id
         );
 
         // Insert a browser belonging to an unseeded workspace, then re-run seed backfill
+        let orphan_ws = uuid::Uuid::new_v4().to_string();
         db.browsers()
             .create_browser_record(&CreateBrowserRecord {
                 id: "prf_orphan_1",
-                workspace_id: "local-deadbeef",
+                workspace_id: &orphan_ws,
                 name: "Orphan Profile",
                 ..Default::default()
             })
             .unwrap();
         seed_and_backfill_workspaces(db.raw_conn()).unwrap();
-        let backfilled = db.workspaces().get_workspace("local-deadbeef").unwrap();
+        let backfilled = db.workspaces().get_workspace(&orphan_ws).unwrap();
         assert!(backfilled.is_some());
+        assert!(!backfilled.unwrap().is_default);
     }
 
     #[test]
     fn create_switch_and_cascade_delete_workspace() {
         let db = OperonDb::new_in_memory().unwrap();
+        let default_ws = db.workspaces().get_default_workspace_id().unwrap();
         let ws = db
             .workspaces()
             .create_workspace(&CreateWorkspaceRecord {
@@ -544,7 +588,8 @@ mod tests {
                 created_by: Some("local"),
             })
             .unwrap();
-        assert!(ws.id.starts_with("local-"));
+        assert!(uuid::Uuid::parse_str(&ws.id).is_ok());
+        assert!(!ws.is_default);
 
         db.workspaces().set_active_workspace_id(&ws.id).unwrap();
         assert_eq!(db.workspaces().get_active_workspace_id().unwrap(), ws.id);
@@ -588,7 +633,7 @@ mod tests {
 
         assert_eq!(
             db.workspaces()
-                .delete_workspace_cascade(DEFAULT_WORKSPACE_ID)
+                .delete_workspace_cascade(&default_ws)
                 .unwrap(),
             DeleteWorkspaceOutcome::CannotDeleteDefault
         );
@@ -610,7 +655,7 @@ mod tests {
         );
         assert_eq!(
             db.workspaces().get_active_workspace_id().unwrap(),
-            DEFAULT_WORKSPACE_ID
+            default_ws
         );
     }
 }

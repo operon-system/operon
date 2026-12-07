@@ -1,11 +1,9 @@
 use operon_core::config::AppConfig;
-use operon_core::infrastructure::db::{
-    DEFAULT_WORKSPACE_ID, open_persistent_db, reset_and_seed, resolve_db_path,
-};
+use operon_core::infrastructure::db::{open_persistent_db, reset_and_seed, resolve_db_path};
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let mut workspace_id = DEFAULT_WORKSPACE_ID.to_string();
+    let mut workspace_id = String::new();
     let mut clear_all = false;
 
     let mut i = 0;

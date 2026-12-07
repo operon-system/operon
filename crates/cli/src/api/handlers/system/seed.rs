@@ -1,5 +1,7 @@
 use crate::AppState;
-use crate::core::browser::profile_config::resolve_workspace_id;
+use crate::core::browser::profile_config::{
+    resolve_workspace_id_in_db, validate_optional_workspace_id,
+};
 use crate::core::error::ApiError;
 use crate::infrastructure::db::{SeedSummary, reset_and_seed};
 use axum::extract::{Json, State};
@@ -39,15 +41,16 @@ pub async fn reset_db(
     body: Option<Json<ResetDbRequest>>,
 ) -> Result<Json<ResetDbResponse>, ApiError> {
     let req = body.map(|Json(v)| v).unwrap_or_default();
-    let workspace_id = resolve_workspace_id(req.workspace_id.as_deref())?;
+    let requested_ws = validate_optional_workspace_id(req.workspace_id.as_deref())?;
     let clear_all = req.clear_all.unwrap_or(false);
 
-    let ws_clone = workspace_id.clone();
-    let summary = state
+    let (summary, workspace_id) = state
         .db
         .write(move |db| {
-            reset_and_seed(db, &ws_clone, clear_all)
-                .map_err(|e| ApiError::DatabaseError(e.to_string()))
+            let ws_clone = resolve_workspace_id_in_db(db, requested_ws.as_deref())?;
+            let summary = reset_and_seed(db, &ws_clone, clear_all)
+                .map_err(|e| ApiError::DatabaseError(e.to_string()))?;
+            Ok((summary, ws_clone))
         })
         .await?;
 

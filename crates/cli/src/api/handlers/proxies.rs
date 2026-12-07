@@ -1,5 +1,7 @@
 use crate::AppState;
-use crate::core::browser::profile_config::{is_valid_id, normalize_tags, resolve_workspace_id};
+use crate::core::browser::profile_config::{
+    is_valid_id, normalize_tags, resolve_workspace_id_in_db, validate_optional_workspace_id,
+};
 use crate::core::error::ApiError;
 use crate::infrastructure::db::{
     CreateProxyRecord, PatchProxyRecord, ProxyRecord, parse_bulk_proxy_lines,
@@ -182,7 +184,7 @@ pub async fn create_proxy(
     State(state): State<AppState>,
     Json(req): Json<CreateProxyRequest>,
 ) -> Result<Json<ProxyResponse>, ApiError> {
-    let workspace_id = resolve_workspace_id(req.workspace_id.as_deref())?;
+    let requested_ws = validate_optional_workspace_id(req.workspace_id.as_deref())?;
     let (protocol, host, port, username, password) = if let Some(ref raw_uri) = req.uri {
         let ep = browser::ProxyEndpoint::parse(raw_uri)
             .map_err(|e| ApiError::BadRequest(e.to_string()))?;
@@ -240,10 +242,10 @@ pub async fn create_proxy(
         other => other.map(str::to_string),
     };
     let id_clone = id.clone();
-    let ws_clone = workspace_id.clone();
-    let created = state
+    let (created, workspace_id) = state
         .db
         .write(move |db| {
+            let ws_clone = resolve_workspace_id_in_db(db, requested_ws.as_deref())?;
             db.proxies()
                 .create_proxy(&CreateProxyRecord {
                     id: &id_clone,
@@ -258,10 +260,12 @@ pub async fn create_proxy(
                     tags: Some(&tags),
                 })
                 .map_err(|e| ApiError::DatabaseError(e.to_string()))?;
-            db.proxies()
+            let rec = db
+                .proxies()
                 .get_proxy(&id_clone)
                 .map_err(|e| ApiError::DatabaseError(e.to_string()))?
-                .ok_or_else(|| ApiError::DatabaseError("Created proxy missing".to_string()))
+                .ok_or_else(|| ApiError::DatabaseError("Created proxy missing".to_string()))?;
+            Ok((rec, ws_clone))
         })
         .await?;
 
@@ -399,7 +403,7 @@ pub async fn batch_import_proxies(
     State(state): State<AppState>,
     Json(req): Json<BatchImportProxiesRequest>,
 ) -> Result<Json<BatchImportProxiesResponse>, ApiError> {
-    let workspace_id = resolve_workspace_id(req.workspace_id.as_deref())?;
+    let requested_ws = validate_optional_workspace_id(req.workspace_id.as_deref())?;
     let default_proto = req.default_protocol.as_deref().unwrap_or("socks5");
     let endpoints = parse_bulk_proxy_lines(&req.raw_lines, default_proto);
     if endpoints.is_empty() {
@@ -423,10 +427,10 @@ pub async fn batch_import_proxies(
         sealed_endpoints.push(ep);
     }
 
-    let ws_clone = workspace_id.clone();
-    let items = state
+    let (items, workspace_id) = state
         .db
         .write(move |db| {
+            let ws_clone = resolve_workspace_id_in_db(db, requested_ws.as_deref())?;
             let mut created = Vec::with_capacity(sealed_endpoints.len());
             for ep in sealed_endpoints {
                 let id = format!("px_{}", &uuid::Uuid::new_v4().simple().to_string()[..12]);
@@ -447,7 +451,7 @@ pub async fn batch_import_proxies(
                     created.push(ProxyResponse::from(rec));
                 }
             }
-            Ok(created)
+            Ok((created, ws_clone))
         })
         .await?;
 

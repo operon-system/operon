@@ -1,6 +1,6 @@
 use crate::core::error::ApiError;
 use crate::core::models::id::BrowserId;
-use crate::infrastructure::db::{DEFAULT_WORKSPACE_ID, FingerprintConfig};
+use crate::infrastructure::db::{FingerprintConfig, OperonDb};
 use std::collections::HashSet;
 
 pub fn is_valid_id(id: &str) -> bool {
@@ -50,16 +50,25 @@ pub fn validate_proxy_uri(proxy: Option<&str>) -> Result<Option<String>, ApiErro
     Ok(Some(trimmed.to_string()))
 }
 
-pub fn resolve_workspace_id(raw: Option<&str>) -> Result<String, ApiError> {
+pub fn validate_optional_workspace_id(raw: Option<&str>) -> Result<Option<String>, ApiError> {
     match raw.map(str::trim).filter(|s| !s.is_empty()) {
         Some(tid) => {
             if !is_valid_id(tid) {
                 return Err(ApiError::BadRequest("Invalid workspaceId".to_string()));
             }
-            Ok(tid.to_string())
+            Ok(Some(tid.to_string()))
         }
-        None => Ok(DEFAULT_WORKSPACE_ID.to_string()),
+        None => Ok(None),
     }
+}
+
+pub fn resolve_workspace_id_in_db(db: &OperonDb, raw: Option<&str>) -> Result<String, ApiError> {
+    if let Some(tid) = validate_optional_workspace_id(raw)? {
+        return Ok(tid);
+    }
+    db.workspaces()
+        .get_active_workspace_id()
+        .map_err(|e| ApiError::DatabaseError(e.to_string()))
 }
 
 pub fn normalize_tags(tags: &[String]) -> Vec<String> {

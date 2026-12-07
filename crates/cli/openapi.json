@@ -3849,7 +3849,7 @@
           },
           "workspaceId": {
             "type": "string",
-            "description": "Owning workspace identifier ('local-default', 'local-*', or Cloud workspace UUID)"
+            "description": "Owning workspace UUID identifier"
           },
           "wsUrl": {
             "type": [
@@ -3876,7 +3876,7 @@
           "timezone": "Asia/Ho_Chi_Minh",
           "updatedAt": "2026-08-25T00:00:00Z",
           "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
-          "workspaceId": "local-default"
+          "workspaceId": "550e8400-e29b-41d4-a716-446655440000"
         }
       },
       "BrowserSettings": {
@@ -4379,7 +4379,7 @@
               "string",
               "null"
             ],
-            "description": "Owning workspace ID (defaults to 'local-default')"
+            "description": "Owning workspace UUID (defaults to active local workspace)"
           }
         },
         "example": {
@@ -4395,7 +4395,7 @@
           ],
           "timezone": "Asia/Ho_Chi_Minh",
           "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
-          "workspaceId": "local-default"
+          "workspaceId": "550e8400-e29b-41d4-a716-446655440000"
         }
       },
       "CreateBrowserResponse": {
@@ -5041,8 +5041,7 @@
           }
         },
         "example": {
-          "csvString": "id,name,userAgent,timezone,proxy\nprofile1,Main Profile,,UTC,socks5://127.0.0.1:1080",
-          "workspaceId": "local-default"
+          "csvString": "id,name,userAgent,timezone,proxy\nprofile1,Main Profile,,UTC,socks5://127.0.0.1:1080"
         }
       },
       "ImportCsvResponse": {
@@ -6908,6 +6907,9 @@
           },
           "id": {
             "type": "string"
+          },
+          "isDefault": {
+            "type": "boolean"
           },
           "name": {
             "type": "string"
