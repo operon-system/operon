@@ -246,11 +246,21 @@
           "Browsers"
         ],
         "summary": "Ensure managed default Chromium browser profile",
-        "description": "Ensures standard managed Chromium browser profile is registered in SQLite and configured as default.",
+        "description": "Ensures standard managed Chromium browser profile is registered in SQLite for the target workspace and configured as default.",
         "operationId": "auto_detect_browsers",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AutoDetectBrowsersRequest"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "200": {
-            "description": "List of all registered browser profiles after detection",
+            "description": "List of registered browser profiles in target workspace after detection",
             "content": {
               "application/json": {
                 "schema": {
@@ -258,6 +268,16 @@
                   "items": {
                     "$ref": "#/components/schemas/BrowserResponse"
                   }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid workspaceId",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
                 }
               }
             }
@@ -2712,6 +2732,290 @@
         }
       }
     },
+    "/api/v1/system/workspaces": {
+      "get": {
+        "tags": [
+          "Workspaces"
+        ],
+        "summary": "List local workspaces and the active workspace ID",
+        "operationId": "list_workspaces",
+        "responses": {
+          "200": {
+            "description": "Workspace list and active ID",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceListResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Workspaces"
+        ],
+        "summary": "Create a local workspace in SQLite",
+        "operationId": "create_workspace",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateWorkspaceRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Workspace created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceRecord"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid name, slug, or ID",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Slug or ID already exists",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/system/workspaces/migrate": {
+      "post": {
+        "tags": [
+          "Workspaces"
+        ],
+        "summary": "Import legacy browser localStorage workspaces into SQLite once",
+        "operationId": "migrate_workspaces",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MigrateWorkspacesRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Migration completed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceListResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/system/workspaces/switch": {
+      "post": {
+        "tags": [
+          "Workspaces"
+        ],
+        "summary": "Switch the active local workspace in SQLite and broadcast SSE",
+        "operationId": "switch_workspace",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SwitchWorkspaceRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Workspace switched",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SwitchWorkspaceResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Workspace not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Workspace is not active",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/system/workspaces/{id}": {
+      "delete": {
+        "tags": [
+          "Workspaces"
+        ],
+        "summary": "Atomically delete a workspace and its owned browsers, proxies, and tasks",
+        "operationId": "delete_workspace",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Workspace ID or slug",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Workspace deleted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeleteWorkspaceResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Cannot delete default or last workspace",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Workspace not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Workspace has running browser sessions",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "Workspaces"
+        ],
+        "summary": "Update workspace metadata or status",
+        "operationId": "update_workspace",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Workspace ID or slug",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateWorkspaceRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Workspace updated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceRecord"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Workspace not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Slug conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/tasks": {
       "get": {
         "tags": [
@@ -3064,6 +3368,17 @@
             "auto_clean_history_days": 30,
             "max_concurrent_jobs": 5,
             "timeout_ms": 30000
+          }
+        }
+      },
+      "AutoDetectBrowsersRequest": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": [
+              "string",
+              "null"
+            ]
           }
         }
       },
@@ -4256,6 +4571,35 @@
           }
         }
       },
+      "CreateWorkspaceRequest": {
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "plan": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "slug": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
       "CredentialList": {
         "type": "object",
         "description": "Listing of locally stored credential names.",
@@ -4296,6 +4640,32 @@
         ],
         "properties": {
           "message": {
+            "type": "string"
+          },
+          "success": {
+            "type": "boolean"
+          }
+        }
+      },
+      "DeleteWorkspaceResponse": {
+        "type": "object",
+        "required": [
+          "success",
+          "deletedId",
+          "activeWorkspaceId",
+          "deletedBrowsers"
+        ],
+        "properties": {
+          "activeWorkspaceId": {
+            "type": "string"
+          },
+          "deletedBrowsers": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "deletedId": {
             "type": "string"
           },
           "success": {
@@ -4775,6 +5145,23 @@
             "format": "int64",
             "description": "Total installed physical RAM in bytes",
             "minimum": 0
+          }
+        }
+      },
+      "MigrateWorkspacesRequest": {
+        "type": "object",
+        "properties": {
+          "activeWorkspaceId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "workspaces": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WorkspaceRecord"
+            }
           }
         }
       },
@@ -5718,6 +6105,36 @@
           }
         }
       },
+      "SwitchWorkspaceRequest": {
+        "type": "object",
+        "required": [
+          "workspaceId"
+        ],
+        "properties": {
+          "workspaceId": {
+            "type": "string"
+          }
+        }
+      },
+      "SwitchWorkspaceResponse": {
+        "type": "object",
+        "required": [
+          "success",
+          "activeWorkspaceId",
+          "workspace"
+        ],
+        "properties": {
+          "activeWorkspaceId": {
+            "type": "string"
+          },
+          "success": {
+            "type": "boolean"
+          },
+          "workspace": {
+            "$ref": "#/components/schemas/WorkspaceRecord"
+          }
+        }
+      },
       "SystemMetricsResponse": {
         "type": "object",
         "description": "Real-time CPU, RAM, and browser runner metrics",
@@ -6283,6 +6700,35 @@
           }
         }
       },
+      "UpdateWorkspaceRequest": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "plan": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "slug": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
       "WorkflowCategory": {
         "type": "string",
         "enum": [
@@ -6427,6 +6873,71 @@
             ]
           }
         }
+      },
+      "WorkspaceListResponse": {
+        "type": "object",
+        "required": [
+          "activeWorkspaceId",
+          "items"
+        ],
+        "properties": {
+          "activeWorkspaceId": {
+            "type": "string"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WorkspaceRecord"
+            }
+          }
+        }
+      },
+      "WorkspaceRecord": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "slug",
+          "plan",
+          "status",
+          "createdAt",
+          "updatedAt"
+        ],
+        "properties": {
+          "avatarUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "createdBy": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "plan": {
+            "type": "string"
+          },
+          "slug": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "updatedAt": {
+            "type": "string"
+          }
+        }
       }
     }
   },
@@ -6454,6 +6965,10 @@
     {
       "name": "Tasks",
       "description": "SQLite tasks linked to browser profiles"
+    },
+    {
+      "name": "Workspaces",
+      "description": "Local workspace catalog and active workspace context"
     }
   ]
 }

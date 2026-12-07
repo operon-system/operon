@@ -51,6 +51,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 Ok(())
             }
         },
+        Some(Commands::Workspace { command }) => commands::workspace::handle(command).await,
         Some(Commands::Desk(args)) => commands::desk::handle(args).await,
         Some(Commands::Web(mut args)) => {
             args.web = true;

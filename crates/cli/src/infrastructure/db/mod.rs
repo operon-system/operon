@@ -11,6 +11,7 @@ pub mod schema;
 pub mod seed;
 pub mod settings;
 pub mod tasks;
+pub mod workspaces;
 
 pub use browsers::{
     Browser, BrowserActivityLog, CreateBrowserRecord, DEFAULT_WORKSPACE_ID, FingerprintConfig,
@@ -24,6 +25,11 @@ pub use seed::{SeedSummary, reset_and_seed};
 pub use settings::SqliteSettingsRepository;
 pub use tasks::{
     BulkUpdateTasksRecord, CreateTaskRecord, SqliteTaskRepository, TaskRecord, UpdateTaskRecord,
+};
+pub use workspaces::{
+    ACTIVE_WORKSPACE_SETTING_KEY, CreateWorkspaceRecord, DeleteWorkspaceOutcome,
+    PatchWorkspaceRecord, SqliteWorkspaceRepository, WorkspaceRecord, is_valid_workspace_slug,
+    is_valid_workspace_status, normalize_workspace_slug,
 };
 
 /// Resolve canonical persistent SQLite path (`~/.operon/data/operon.sqlite` for default
@@ -138,6 +144,10 @@ impl OperonDb {
 
     pub fn proxies(&self) -> SqliteProxyRepository<'_> {
         SqliteProxyRepository::new(&self.conn)
+    }
+
+    pub fn workspaces(&self) -> SqliteWorkspaceRepository<'_> {
+        SqliteWorkspaceRepository::new(&self.conn)
     }
 }
 

@@ -6,7 +6,7 @@ use crate::core::browser::importer::CsvImportError;
 use crate::core::browser::manager::browser_registry;
 use crate::core::browser::profile_config::{
     deterministic_seed_for_profile, generate_fingerprint_defaults, is_valid_id,
-    normalize_extensions, validate_proxy_uri,
+    normalize_extensions, resolve_workspace_id, validate_proxy_uri,
 };
 use crate::core::error::ApiError;
 use crate::core::models::settings::AppSettings;
@@ -340,70 +340,90 @@ pub async fn sideload_extension(
     }))
 }
 
+#[derive(Deserialize, ToSchema, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct AutoDetectBrowsersRequest {
+    pub workspace_id: Option<String>,
+}
+
 #[utoipa::path(
     tag = "Browsers",
     post,
     path = "/api/v1/browsers/auto-detect",
     operation_id = "auto_detect_browsers",
     summary = "Ensure managed default Chromium browser profile",
-    description = "Ensures standard managed Chromium browser profile is registered in SQLite and configured as default.",
+    description = "Ensures standard managed Chromium browser profile is registered in SQLite for the target workspace and configured as default.",
+    request_body = AutoDetectBrowsersRequest,
     responses(
-        (status = 200, description = "List of all registered browser profiles after detection", body = Vec<BrowserResponse>),
+        (status = 200, description = "List of registered browser profiles in target workspace after detection", body = Vec<BrowserResponse>),
+        (status = 400, description = "Invalid workspaceId", body = crate::core::error::ApiErrorResponse),
         (status = 500, description = "Database error during auto-detection", body = crate::core::error::ApiErrorResponse)
     )
 )]
 pub async fn auto_detect_browsers(
     State(state): State<AppState>,
+    body: Option<Json<AutoDetectBrowsersRequest>>,
 ) -> Result<Json<Vec<BrowserResponse>>, ApiError> {
+    let target_ws = resolve_workspace_id(body.and_then(|Json(v)| v.workspace_id).as_deref())?;
     let detected = crate::core::browser::resolver::detect_host_browsers();
 
-    let (updated_browsers, settings) = state
+    let ws_for_db = target_ws.clone();
+    let (updated_browsers, settings, created_ids) = state
         .db
         .write(move |db| {
             let existing = db
                 .browsers()
-                .list_browsers(None, None, None, None)
+                .list_browsers(Some(&ws_for_db), None, None, None)
                 .map_err(|e| ApiError::DatabaseError(e.to_string()))?;
 
+            let mut created_ids = Vec::new();
             for host_browser in detected {
                 let already_exists = existing
                     .iter()
                     .any(|b| b.name.eq_ignore_ascii_case(&host_browser.name));
                 if !already_exists {
-                    let id = "default_chromium".to_string();
+                    let use_default_id = ws_for_db == DEFAULT_WORKSPACE_ID
+                        && db
+                            .browsers()
+                            .get_browser_including_trashed("default_chromium")
+                            .map_err(|e| ApiError::DatabaseError(e.to_string()))?
+                            .is_none();
+                    let id = if use_default_id {
+                        "default_chromium".to_string()
+                    } else {
+                        let raw = uuid::Uuid::new_v4().simple().to_string();
+                        format!("prf_{}", &raw[..8])
+                    };
+
+                    let mut fp =
+                        generate_fingerprint_defaults(&host_browser.name, None, None, None);
+                    fp.seed = Some(deterministic_seed_for_profile(&id));
                     if db
                         .browsers()
-                        .get_browser(&id)
-                        .map_err(|e| ApiError::DatabaseError(e.to_string()))?
-                        .is_none()
-                    {
-                        let mut fp =
-                            generate_fingerprint_defaults(&host_browser.name, None, None, None);
-                        fp.seed = Some(deterministic_seed_for_profile(&id));
-                        let _ = db.browsers().create_browser_record(&CreateBrowserRecord {
+                        .create_browser_record(&CreateBrowserRecord {
                             id: &id,
-                            workspace_id: DEFAULT_WORKSPACE_ID,
+                            workspace_id: &ws_for_db,
                             name: &host_browser.name,
                             group_name: Some("default"),
                             fingerprint_config: Some(&fp),
                             ..Default::default()
-                        });
+                        })
+                        .is_ok()
+                    {
+                        created_ids.push(id);
                     }
                 }
             }
 
             let settings = if let Ok(mut s) = db.settings().get_settings() {
-                if s.browser
-                    .get_default_profile_for(DEFAULT_WORKSPACE_ID)
-                    .is_none()
-                {
+                if s.browser.get_default_profile_for(&ws_for_db).is_none() {
                     let all = db
                         .browsers()
-                        .list_browsers(Some(DEFAULT_WORKSPACE_ID), None, None, None)
+                        .list_browsers(Some(&ws_for_db), None, None, None)
                         .unwrap_or_default();
                     if let Some(first) = all.first() {
                         s.browser
-                            .set_default_profile_for(DEFAULT_WORKSPACE_ID, Some(first.id.clone()));
+                            .set_default_profile_for(&ws_for_db, Some(first.id.clone()));
                         let _ = db.settings().save_settings(&s);
                     }
                 }
@@ -414,11 +434,15 @@ pub async fn auto_detect_browsers(
 
             let updated_browsers = db
                 .browsers()
-                .list_browsers(None, None, None, None)
+                .list_browsers(Some(&ws_for_db), None, None, None)
                 .map_err(|e| ApiError::DatabaseError(e.to_string()))?;
-            Ok((updated_browsers, settings))
+            Ok((updated_browsers, settings, created_ids))
         })
         .await?;
+
+    for id in created_ids {
+        emit_browser_event(&state, "create", &id, &target_ws, None);
+    }
 
     let online_browsers = connected_browsers().read().await.clone();
     let running_registry = browser_registry().read().await.clone();

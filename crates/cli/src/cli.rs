@@ -82,6 +82,13 @@ pub enum Commands {
         command: Option<SecretSubcommands>,
     },
 
+    /// Manage local workspaces stored in SQLite
+    #[command(name = "workspace", aliases = ["workspaces", "ws"])]
+    Workspace {
+        #[command(subcommand)]
+        command: Option<WorkspaceSubcommands>,
+    },
+
     /// Open Operon Desktop or the web host shell
     #[command(name = "desk", alias = "desktop", hide = true)]
     Desk(crate::commands::desk::DeskArgs),
@@ -107,6 +114,49 @@ pub enum Commands {
 
     #[command(name = "mcp", hide = true)]
     Mcp,
+}
+
+#[derive(Subcommand, Debug, Clone)]
+pub enum WorkspaceSubcommands {
+    /// List workspaces stored in the local SQLite DB
+    #[command(name = "list", aliases = ["ls"])]
+    List {
+        #[command(flatten)]
+        format: crate::ui::FormatArgs,
+    },
+    /// Show the active workspace
+    #[command(name = "current")]
+    Current {
+        #[command(flatten)]
+        format: crate::ui::FormatArgs,
+    },
+    /// Create a new local workspace
+    #[command(name = "create")]
+    Create {
+        /// Display name (2-64 characters)
+        name: String,
+        /// Optional lowercase URL/CLI slug
+        #[arg(short, long)]
+        slug: Option<String>,
+        /// Workspace plan label (default: local)
+        #[arg(short, long)]
+        plan: Option<String>,
+    },
+    /// Switch active workspace by ID or slug
+    #[command(name = "switch")]
+    Switch {
+        /// Workspace ID or slug
+        target: String,
+    },
+    /// Delete a non-default workspace and its owned resources
+    #[command(name = "delete", aliases = ["rm", "remove"])]
+    Delete {
+        /// Workspace ID or slug
+        target: String,
+        /// Confirm destructive deletion
+        #[arg(short = 'y', long)]
+        yes: bool,
+    },
 }
 
 #[derive(Subcommand, Debug, Clone)]

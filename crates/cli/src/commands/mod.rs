@@ -13,3 +13,4 @@ pub mod secret;
 pub mod setup;
 pub mod status;
 pub mod tui;
+pub mod workspace;

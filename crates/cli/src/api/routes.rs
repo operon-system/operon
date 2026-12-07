@@ -18,9 +18,10 @@ use crate::api::handlers::secrets::{delete_secret, get_secrets, list_credentials
 use crate::api::handlers::settings::{get_settings, patch_settings, update_settings};
 use crate::api::handlers::sse::sse;
 use crate::api::handlers::system::{
-    clear_processes, delete_all_ci_logs, delete_ci_log_by_id, get_ci_log_by_id, get_ci_logs,
-    get_metrics, get_process_output, get_system_info, kill_browsers, list_processes, post_ci_run,
-    reset_db, stop_process,
+    clear_processes, create_workspace, delete_all_ci_logs, delete_ci_log_by_id, delete_workspace,
+    get_ci_log_by_id, get_ci_logs, get_metrics, get_process_output, get_system_info, kill_browsers,
+    list_processes, list_workspaces, migrate_workspaces, post_ci_run, reset_db, stop_process,
+    switch_workspace, update_workspace,
 };
 use crate::api::handlers::tasks::{
     batch_delete_tasks, bulk_update_tasks, create_task, delete_task, list_tasks, patch_task,
@@ -50,6 +51,12 @@ use utoipa_swagger_ui::SwaggerUi;
         crate::api::handlers::system::stop_process,
         crate::api::handlers::system::get_system_info,
         crate::api::handlers::system::reset_db,
+        crate::api::handlers::system::list_workspaces,
+        crate::api::handlers::system::create_workspace,
+        crate::api::handlers::system::update_workspace,
+        crate::api::handlers::system::delete_workspace,
+        crate::api::handlers::system::switch_workspace,
+        crate::api::handlers::system::migrate_workspaces,
         crate::api::handlers::secrets::get_secrets,
         crate::api::handlers::secrets::list_credentials,
         crate::api::handlers::secrets::set_secret,
@@ -126,6 +133,15 @@ use utoipa_swagger_ui::SwaggerUi;
             crate::api::handlers::system::CiLogsResponse,
             crate::api::handlers::system::RunnerIdentityResponse,
             crate::api::handlers::system::SystemResponse,
+            crate::infrastructure::db::WorkspaceRecord,
+            crate::api::handlers::system::WorkspaceListResponse,
+            crate::api::handlers::system::CreateWorkspaceRequest,
+            crate::api::handlers::system::UpdateWorkspaceRequest,
+            crate::api::handlers::system::SwitchWorkspaceRequest,
+            crate::api::handlers::system::SwitchWorkspaceResponse,
+            crate::api::handlers::system::DeleteWorkspaceResponse,
+            crate::api::handlers::system::MigrateWorkspacesRequest,
+            crate::api::handlers::browsers::AutoDetectBrowsersRequest,
             crate::infrastructure::db::SeedSummary,
             crate::api::handlers::system::ResetDbRequest,
             crate::api::handlers::system::ResetDbResponse,
@@ -193,7 +209,8 @@ use utoipa_swagger_ui::SwaggerUi;
         (name = "Secrets", description = "Local encrypted secret store endpoints"),
         (name = "Settings", description = "Core runtime configuration endpoints"),
         (name = "System", description = "System metrics and diagnostics endpoints"),
-        (name = "Tasks", description = "SQLite tasks linked to browser profiles")
+        (name = "Tasks", description = "SQLite tasks linked to browser profiles"),
+        (name = "Workspaces", description = "Local workspace catalog and active workspace context")
     )
 )]
 pub struct ApiDoc;
@@ -231,6 +248,16 @@ pub fn create_router(state: crate::AppState) -> Router {
         .route("/system/processes/{run_id}/output", get(get_process_output))
         .route("/system/info", get(get_system_info))
         .route("/system/db/reset", post(reset_db))
+        .route(
+            "/system/workspaces",
+            get(list_workspaces).post(create_workspace),
+        )
+        .route(
+            "/system/workspaces/{id}",
+            patch(update_workspace).delete(delete_workspace),
+        )
+        .route("/system/workspaces/switch", post(switch_workspace))
+        .route("/system/workspaces/migrate", post(migrate_workspaces))
         .route(
             "/system/settings",
             get(get_settings).put(update_settings).patch(patch_settings),

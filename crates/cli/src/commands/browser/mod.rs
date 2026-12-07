@@ -30,7 +30,7 @@ pub(super) struct DaemonBrowserEntry {
     pub proxy: Option<String>,
 }
 
-pub(super) async fn active_daemon_base_url() -> Option<String> {
+pub(crate) async fn active_daemon_base_url() -> Option<String> {
     let port = crate::commands::desk::resolve_daemon_port();
     if crate::commands::desk::is_daemon_healthy(port).await {
         Some(format!("http://127.0.0.1:{port}"))
@@ -39,7 +39,7 @@ pub(super) async fn active_daemon_base_url() -> Option<String> {
     }
 }
 
-pub(super) fn daemon_http_client(timeout_secs: u64) -> Result<reqwest::Client, reqwest::Error> {
+pub(crate) fn daemon_http_client(timeout_secs: u64) -> Result<reqwest::Client, reqwest::Error> {
     let mut headers = reqwest::header::HeaderMap::new();
     if let Some(token) = crate::core::daemon_auth::read_local_daemon_token()
         && let Ok(val) = reqwest::header::HeaderValue::from_str(&format!("Bearer {token}"))

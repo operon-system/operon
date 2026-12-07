@@ -113,6 +113,21 @@ pub fn init_db(conn: &Connection) -> Result<()> {
         CREATE INDEX IF NOT EXISTS idx_browser_activity_logs_browser
             ON browser_activity_logs(browser_id, id DESC);
 
+        CREATE TABLE IF NOT EXISTS workspaces (
+            id TEXT PRIMARY KEY,
+            name TEXT NOT NULL,
+            slug TEXT NOT NULL UNIQUE,
+            plan TEXT NOT NULL DEFAULT 'local',
+            status TEXT NOT NULL DEFAULT 'active',
+            avatar_url TEXT,
+            created_by TEXT DEFAULT 'local',
+            created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+            updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+        );
+
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_workspaces_slug
+            ON workspaces(lower(slug));
+
         "#,
     )?;
 
@@ -263,6 +278,8 @@ pub fn init_db(conn: &Connection) -> Result<()> {
             )?;
         }
     }
+
+    crate::infrastructure::db::workspaces::seed_and_backfill_workspaces(conn)?;
 
     Ok(())
 }
