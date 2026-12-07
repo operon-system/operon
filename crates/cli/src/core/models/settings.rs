@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use utoipa::ToSchema;
 
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema, PartialEq)]
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema, PartialEq, Default)]
 #[schema(example = json!({
     "grid": {
         "enabled": true,
@@ -15,18 +15,11 @@ use utoipa::ToSchema;
         "executable_path": null,
         "headless": false,
         "default_user_agent": null
-    },
-    "runner": {
-        "max_concurrent_jobs": 5,
-        "timeout_ms": 30000,
-        "auto_clean_history_days": 30
     }
 }))]
-#[derive(Default)]
-pub struct AppSettings {
+pub struct BrowsersSettings {
     pub grid: GridSettings,
     pub browser: BrowserSettings,
-    pub runner: RunnerSettings,
 }
 
 // === NAMESPACE 1: GRID SYSTEM ===
@@ -180,9 +173,7 @@ impl Default for BrowserSettings {
 impl BrowserSettings {
     /// Resolves default browser profile ID for `workspace_id`.
     pub fn get_default_profile_for(&self, workspace_id: &str) -> Option<&str> {
-        self.default_profiles
-            .get(workspace_id)
-            .map(String::as_str)
+        self.default_profiles.get(workspace_id).map(String::as_str)
     }
 
     /// Sets or clears default browser profile ID for `workspace_id`.
@@ -202,33 +193,11 @@ impl BrowserSettings {
     }
 }
 
-// === NAMESPACE 3: WORKFLOW RUNNER ===
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema, PartialEq)]
-pub struct RunnerSettings {
-    #[serde(alias = "maxConcurrentJobs")]
-    pub max_concurrent_jobs: u32,
-    #[serde(alias = "timeoutMs")]
-    pub timeout_ms: u64,
-    #[serde(alias = "autoCleanHistoryDays")]
-    pub auto_clean_history_days: u32,
-}
-
-impl Default for RunnerSettings {
-    fn default() -> Self {
-        Self {
-            max_concurrent_jobs: 5,
-            timeout_ms: 30000,
-            auto_clean_history_days: 30,
-        }
-    }
-}
-
 // === PARTIAL UPDATE REQUEST DTO (For PATCH) ===
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
-pub struct UpdateAppSettingsRequest {
+pub struct UpdateBrowsersSettingsRequest {
     pub grid: Option<UpdateGridSettingsRequest>,
     pub browser: Option<UpdateBrowserSettingsRequest>,
-    pub runner: Option<UpdateRunnerSettingsRequest>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
@@ -289,18 +258,8 @@ pub struct UpdateBrowserSettingsRequest {
     pub default_user_agent: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
-pub struct UpdateRunnerSettingsRequest {
-    #[serde(alias = "maxConcurrentJobs")]
-    pub max_concurrent_jobs: Option<u32>,
-    #[serde(alias = "timeoutMs")]
-    pub timeout_ms: Option<u64>,
-    #[serde(alias = "autoCleanHistoryDays")]
-    pub auto_clean_history_days: Option<u32>,
-}
-
-impl AppSettings {
-    pub fn apply_patch(&mut self, patch: UpdateAppSettingsRequest) {
+impl BrowsersSettings {
+    pub fn apply_patch(&mut self, patch: UpdateBrowsersSettingsRequest) {
         if let Some(grid_patch) = patch.grid {
             if let Some(val) = grid_patch.enabled {
                 self.grid.enabled = val;
@@ -364,18 +323,6 @@ impl AppSettings {
             }
             if b_patch.default_user_agent.is_some() {
                 self.browser.default_user_agent = b_patch.default_user_agent;
-            }
-        }
-
-        if let Some(r_patch) = patch.runner {
-            if let Some(mcj) = r_patch.max_concurrent_jobs {
-                self.runner.max_concurrent_jobs = mcj;
-            }
-            if let Some(tms) = r_patch.timeout_ms {
-                self.runner.timeout_ms = tms;
-            }
-            if let Some(chd) = r_patch.auto_clean_history_days {
-                self.runner.auto_clean_history_days = chd;
             }
         }
     }

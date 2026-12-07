@@ -10,7 +10,7 @@ use crate::core::browser::profile_config::{
     validate_proxy_uri,
 };
 use crate::core::error::ApiError;
-use crate::core::models::settings::AppSettings;
+use crate::core::models::settings::BrowsersSettings;
 use crate::infrastructure::db::{CreateBrowserRecord, PatchBrowserRecord};
 use axum::extract::{Json, Path, State};
 use browser::connected_browsers;
@@ -428,7 +428,7 @@ pub async fn auto_detect_browsers(
                 }
                 s
             } else {
-                AppSettings::default()
+                BrowsersSettings::default()
             };
 
             let updated_browsers = db

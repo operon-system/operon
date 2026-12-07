@@ -2,7 +2,7 @@ use crate::AppState;
 use crate::core::browser::archive::get_browsers_base_path;
 use crate::core::browser::manager::browser_registry;
 use crate::core::browser::profile_config::deterministic_seed_for_profile;
-use crate::core::models::settings::AppSettings;
+use crate::core::models::settings::BrowsersSettings;
 use crate::infrastructure::db::{Browser, BrowserActivityLog, FingerprintConfig};
 use browser::connected_browsers;
 use serde::{Deserialize, Deserializer, Serialize};
@@ -88,7 +88,7 @@ pub(crate) fn seal_opt_proxy_uri(
 
 pub(crate) fn build_browser_response(
     p: Browser,
-    settings: &AppSettings,
+    settings: &BrowsersSettings,
     is_online: bool,
     session: Option<&browser::BrowserSession>,
     disk_size_bytes: Option<u64>,

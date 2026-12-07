@@ -3,7 +3,7 @@ use browser::{BrowserManager, BrowserManagerOptions, browser_registry};
 
 pub async fn ensure_browser_worker(
     browser_id: &str,
-    app_settings: &crate::core::models::settings::AppSettings,
+    app_settings: &crate::core::models::settings::BrowsersSettings,
     headless_opt: Option<bool>,
     default_browser_opt: Option<String>,
 ) {

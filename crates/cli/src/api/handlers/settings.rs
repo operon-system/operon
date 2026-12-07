@@ -1,22 +1,22 @@
 use crate::AppState;
-use crate::core::models::settings::{AppSettings, UpdateAppSettingsRequest};
+use crate::core::models::settings::{BrowsersSettings, UpdateBrowsersSettingsRequest};
 use axum::{Json, extract::State};
 
 #[utoipa::path(
-    tag = "Settings",
+    tag = "Browsers",
     get,
-    path = "/api/v1/system/settings",
-    operation_id = "get_app_settings",
-    summary = "Get current application and grid settings",
-    description = "Retrieves current daemon configuration including Grid Matrix layout, default browser preferences, and Runner concurrency settings.",
+    path = "/api/v1/browsers/settings",
+    operation_id = "get_browsers_settings",
+    summary = "Get current browser engine and grid settings",
+    description = "Retrieves current daemon browser configuration including Grid Matrix layout and default browser launch preferences.",
     responses(
-        (status = 200, description = "Current application and grid settings", body = AppSettings),
+        (status = 200, description = "Current browser engine and grid settings", body = BrowsersSettings),
         (status = 500, description = "Database query error", body = crate::core::error::ApiErrorResponse)
     )
 )]
 pub async fn get_settings(
     State(state): State<AppState>,
-) -> Result<Json<AppSettings>, crate::core::error::ApiError> {
+) -> Result<Json<BrowsersSettings>, crate::core::error::ApiError> {
     let settings = state
         .db
         .read(|db| Ok(db.settings().get_settings()?))
@@ -25,23 +25,23 @@ pub async fn get_settings(
 }
 
 #[utoipa::path(
-    tag = "Settings",
+    tag = "Browsers",
     put,
-    path = "/api/v1/system/settings",
-    operation_id = "update_app_settings",
-    summary = "Overwrite application and grid settings",
-    description = "Replaces the entire application configuration and persists new grid, browser, and runner settings.",
-    request_body = AppSettings,
+    path = "/api/v1/browsers/settings",
+    operation_id = "update_browsers_settings",
+    summary = "Overwrite browser engine and grid settings",
+    description = "Replaces the browser configuration and persists new grid matrix and browser launch defaults.",
+    request_body = BrowsersSettings,
     responses(
-        (status = 200, description = "Application settings replaced successfully", body = AppSettings),
+        (status = 200, description = "Browser settings replaced successfully", body = BrowsersSettings),
         (status = 400, description = "Invalid settings payload", body = crate::core::error::ApiErrorResponse),
         (status = 500, description = "Database write error", body = crate::core::error::ApiErrorResponse)
     )
 )]
 pub async fn update_settings(
     State(state): State<AppState>,
-    Json(payload): Json<AppSettings>,
-) -> Result<Json<AppSettings>, crate::core::error::ApiError> {
+    Json(payload): Json<BrowsersSettings>,
+) -> Result<Json<BrowsersSettings>, crate::core::error::ApiError> {
     let saved = payload.clone();
     state
         .db
@@ -50,27 +50,30 @@ pub async fn update_settings(
             Ok(())
         })
         .await?;
+    let _ = state
+        .tx
+        .send(serde_json::json!({ "type": "settings_updated" }).to_string());
     Ok(Json(payload))
 }
 
 #[utoipa::path(
-    tag = "Settings",
+    tag = "Browsers",
     patch,
-    path = "/api/v1/system/settings",
-    operation_id = "patch_app_settings",
-    summary = "Partially update application settings",
-    description = "Selectively updates specific sections of settings (e.g. grid matrix rows/columns or browser default type) without overwriting other properties.",
-    request_body = UpdateAppSettingsRequest,
+    path = "/api/v1/browsers/settings",
+    operation_id = "patch_browsers_settings",
+    summary = "Partially update browser engine and grid settings",
+    description = "Selectively updates sections of browser settings (grid matrix rows/columns, display bounds, or browser defaults) without overwriting other properties.",
+    request_body = UpdateBrowsersSettingsRequest,
     responses(
-        (status = 200, description = "Application settings patched successfully", body = AppSettings),
+        (status = 200, description = "Browser settings patched successfully", body = BrowsersSettings),
         (status = 400, description = "Invalid patch payload", body = crate::core::error::ApiErrorResponse),
         (status = 500, description = "Database update error", body = crate::core::error::ApiErrorResponse)
     )
 )]
 pub async fn patch_settings(
     State(state): State<AppState>,
-    Json(patch): Json<UpdateAppSettingsRequest>,
-) -> Result<Json<AppSettings>, crate::core::error::ApiError> {
+    Json(patch): Json<UpdateBrowsersSettingsRequest>,
+) -> Result<Json<BrowsersSettings>, crate::core::error::ApiError> {
     let settings = state
         .db
         .write(move |db| {
@@ -80,6 +83,9 @@ pub async fn patch_settings(
             Ok(settings)
         })
         .await?;
+    let _ = state
+        .tx
+        .send(serde_json::json!({ "type": "settings_updated" }).to_string());
     Ok(Json(settings))
 }
 
@@ -117,7 +123,7 @@ mod tests {
     #[tokio::test]
     async fn test_patch_grid_settings() {
         let state = create_test_state();
-        let patch = UpdateAppSettingsRequest {
+        let patch = UpdateBrowsersSettingsRequest {
             grid: Some(UpdateGridSettingsRequest {
                 enabled: Some(true),
                 matrix: Some(UpdateGridMatrixRequest {
@@ -135,7 +141,6 @@ mod tests {
                 behavior: None,
             }),
             browser: None,
-            runner: None,
         };
 
         let Json(updated) = patch_settings(State(state.clone()), Json(patch))
@@ -157,25 +162,25 @@ mod tests {
     #[tokio::test]
     async fn test_update_full_settings() {
         let state = create_test_state();
-        let mut custom = AppSettings::default();
+        let mut custom = BrowsersSettings::default();
         custom.browser.default_type = "chromium".to_string();
-        custom.runner.max_concurrent_jobs = 10;
+        custom.browser.headless = true;
 
         let Json(saved) = update_settings(State(state.clone()), Json(custom))
             .await
             .unwrap();
         assert_eq!(saved.browser.default_type, "chromium");
-        assert_eq!(saved.runner.max_concurrent_jobs, 10);
+        assert!(saved.browser.headless);
 
         let Json(fetched) = get_settings(State(state)).await.unwrap();
         assert_eq!(fetched.browser.default_type, "chromium");
-        assert_eq!(fetched.runner.max_concurrent_jobs, 10);
+        assert!(fetched.browser.headless);
     }
 
     #[tokio::test]
     async fn test_patch_browser_default_profile_id() {
         let state = create_test_state();
-        let patch = UpdateAppSettingsRequest {
+        let patch = UpdateBrowsersSettingsRequest {
             grid: None,
             browser: Some(UpdateBrowserSettingsRequest {
                 default_type: None,
@@ -185,7 +190,6 @@ mod tests {
                 headless: None,
                 default_user_agent: None,
             }),
-            runner: None,
         };
 
         let Json(updated) = patch_settings(State(state.clone()), Json(patch))

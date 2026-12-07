@@ -604,6 +604,138 @@
         }
       }
     },
+    "/api/v1/browsers/settings": {
+      "get": {
+        "tags": [
+          "Browsers"
+        ],
+        "summary": "Get current browser engine and grid settings",
+        "description": "Retrieves current daemon browser configuration including Grid Matrix layout and default browser launch preferences.",
+        "operationId": "get_browsers_settings",
+        "responses": {
+          "200": {
+            "description": "Current browser engine and grid settings",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowsersSettings"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Database query error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "Browsers"
+        ],
+        "summary": "Overwrite browser engine and grid settings",
+        "description": "Replaces the browser configuration and persists new grid matrix and browser launch defaults.",
+        "operationId": "update_browsers_settings",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BrowsersSettings"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Browser settings replaced successfully",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowsersSettings"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid settings payload",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Database write error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "Browsers"
+        ],
+        "summary": "Partially update browser engine and grid settings",
+        "description": "Selectively updates sections of browser settings (grid matrix rows/columns, display bounds, or browser defaults) without overwriting other properties.",
+        "operationId": "patch_browsers_settings",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateBrowsersSettingsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Browser settings patched successfully",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowsersSettings"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid patch payload",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Database update error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/browsers/trash": {
       "get": {
         "tags": [
@@ -2600,138 +2732,6 @@
         }
       }
     },
-    "/api/v1/system/settings": {
-      "get": {
-        "tags": [
-          "Settings"
-        ],
-        "summary": "Get current application and grid settings",
-        "description": "Retrieves current daemon configuration including Grid Matrix layout, default browser preferences, and Runner concurrency settings.",
-        "operationId": "get_app_settings",
-        "responses": {
-          "200": {
-            "description": "Current application and grid settings",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/AppSettings"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Database query error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiErrorResponse"
-                }
-              }
-            }
-          }
-        }
-      },
-      "put": {
-        "tags": [
-          "Settings"
-        ],
-        "summary": "Overwrite application and grid settings",
-        "description": "Replaces the entire application configuration and persists new grid, browser, and runner settings.",
-        "operationId": "update_app_settings",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/AppSettings"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "Application settings replaced successfully",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/AppSettings"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Invalid settings payload",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiErrorResponse"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Database write error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiErrorResponse"
-                }
-              }
-            }
-          }
-        }
-      },
-      "patch": {
-        "tags": [
-          "Settings"
-        ],
-        "summary": "Partially update application settings",
-        "description": "Selectively updates specific sections of settings (e.g. grid matrix rows/columns or browser default type) without overwriting other properties.",
-        "operationId": "patch_app_settings",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/UpdateAppSettingsRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "Application settings patched successfully",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/AppSettings"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Invalid patch payload",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiErrorResponse"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Database update error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiErrorResponse"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/api/v1/system/workspaces": {
       "get": {
         "tags": [
@@ -3319,58 +3319,6 @@
           }
         }
       },
-      "AppSettings": {
-        "type": "object",
-        "required": [
-          "grid",
-          "browser",
-          "runner"
-        ],
-        "properties": {
-          "browser": {
-            "$ref": "#/components/schemas/BrowserSettings"
-          },
-          "grid": {
-            "$ref": "#/components/schemas/GridSettings"
-          },
-          "runner": {
-            "$ref": "#/components/schemas/RunnerSettings"
-          }
-        },
-        "example": {
-          "browser": {
-            "default_type": "chromium",
-            "default_user_agent": null,
-            "executable_path": null,
-            "headless": false
-          },
-          "grid": {
-            "behavior": {
-              "auto_recycle_slots": true,
-              "enforce_cdp_bounds": true,
-              "scale_factor": 1.0
-            },
-            "display": {
-              "margin": 8,
-              "monitor_index": 0,
-              "offset_x": 0,
-              "offset_y": 0,
-              "screen_height": 1080,
-              "screen_width": 1920
-            },
-            "enabled": true,
-            "matrix": {
-              "columns": 3,
-              "rows": 2
-            }
-          },
-          "runner": {
-            "auto_clean_history_days": 30,
-            "max_concurrent_jobs": 5,
-            "timeout_ms": 30000
-          }
-        }
-      },
       "AutoDetectBrowsersRequest": {
         "type": "object",
         "properties": {
@@ -3918,6 +3866,49 @@
           },
           "headless": {
             "type": "boolean"
+          }
+        }
+      },
+      "BrowsersSettings": {
+        "type": "object",
+        "required": [
+          "grid",
+          "browser"
+        ],
+        "properties": {
+          "browser": {
+            "$ref": "#/components/schemas/BrowserSettings"
+          },
+          "grid": {
+            "$ref": "#/components/schemas/GridSettings"
+          }
+        },
+        "example": {
+          "browser": {
+            "default_type": "chromium",
+            "default_user_agent": null,
+            "executable_path": null,
+            "headless": false
+          },
+          "grid": {
+            "behavior": {
+              "auto_recycle_slots": true,
+              "enforce_cdp_bounds": true,
+              "scale_factor": 1.0
+            },
+            "display": {
+              "margin": 8,
+              "monitor_index": 0,
+              "offset_x": 0,
+              "offset_y": 0,
+              "screen_height": 1080,
+              "screen_width": 1920
+            },
+            "enabled": true,
+            "matrix": {
+              "columns": 3,
+              "rows": 2
+            }
           }
         }
       },
@@ -5790,31 +5781,6 @@
           }
         }
       },
-      "RunnerSettings": {
-        "type": "object",
-        "required": [
-          "max_concurrent_jobs",
-          "timeout_ms",
-          "auto_clean_history_days"
-        ],
-        "properties": {
-          "auto_clean_history_days": {
-            "type": "integer",
-            "format": "int32",
-            "minimum": 0
-          },
-          "max_concurrent_jobs": {
-            "type": "integer",
-            "format": "int32",
-            "minimum": 0
-          },
-          "timeout_ms": {
-            "type": "integer",
-            "format": "int64",
-            "minimum": 0
-          }
-        }
-      },
       "SecretOpResult": {
         "type": "object",
         "required": [
@@ -6289,41 +6255,6 @@
           }
         }
       },
-      "UpdateAppSettingsRequest": {
-        "type": "object",
-        "properties": {
-          "browser": {
-            "oneOf": [
-              {
-                "type": "null"
-              },
-              {
-                "$ref": "#/components/schemas/UpdateBrowserSettingsRequest"
-              }
-            ]
-          },
-          "grid": {
-            "oneOf": [
-              {
-                "type": "null"
-              },
-              {
-                "$ref": "#/components/schemas/UpdateGridSettingsRequest"
-              }
-            ]
-          },
-          "runner": {
-            "oneOf": [
-              {
-                "type": "null"
-              },
-              {
-                "$ref": "#/components/schemas/UpdateRunnerSettingsRequest"
-              }
-            ]
-          }
-        }
-      },
       "UpdateBrowserRequest": {
         "type": "object",
         "description": "Request payload for replacing an existing browser profile (PUT)",
@@ -6513,6 +6444,31 @@
           }
         }
       },
+      "UpdateBrowsersSettingsRequest": {
+        "type": "object",
+        "properties": {
+          "browser": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/UpdateBrowserSettingsRequest"
+              }
+            ]
+          },
+          "grid": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/UpdateGridSettingsRequest"
+              }
+            ]
+          }
+        }
+      },
       "UpdateDisplaySettingsRequest": {
         "type": "object",
         "properties": {
@@ -6661,35 +6617,6 @@
                 "$ref": "#/components/schemas/UpdateGridMatrixRequest"
               }
             ]
-          }
-        }
-      },
-      "UpdateRunnerSettingsRequest": {
-        "type": "object",
-        "properties": {
-          "auto_clean_history_days": {
-            "type": [
-              "integer",
-              "null"
-            ],
-            "format": "int32",
-            "minimum": 0
-          },
-          "max_concurrent_jobs": {
-            "type": [
-              "integer",
-              "null"
-            ],
-            "format": "int32",
-            "minimum": 0
-          },
-          "timeout_ms": {
-            "type": [
-              "integer",
-              "null"
-            ],
-            "format": "int64",
-            "minimum": 0
           }
         }
       },
@@ -6939,10 +6866,6 @@
     {
       "name": "Secrets",
       "description": "Local encrypted secret store endpoints"
-    },
-    {
-      "name": "Settings",
-      "description": "Core runtime configuration endpoints"
     },
     {
       "name": "System",

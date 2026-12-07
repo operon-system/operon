@@ -199,15 +199,14 @@ use utoipa_swagger_ui::SwaggerUi;
             crate::api::handlers::tasks::BulkUpdateTasksRequest,
             crate::api::handlers::tasks::BatchDeleteTasksRequest,
             crate::api::handlers::tasks::TaskMutationCountResponse,
-            crate::core::models::settings::AppSettings,
-            crate::core::models::settings::UpdateAppSettingsRequest
+            crate::core::models::settings::BrowsersSettings,
+            crate::core::models::settings::UpdateBrowsersSettingsRequest
         )
     ),
     tags(
         (name = "Browsers", description = "Chromium instance lifecycle and profile isolation endpoints"),
         (name = "Events", description = "Real-time SSE telemetry endpoints"),
         (name = "Secrets", description = "Local encrypted secret store endpoints"),
-        (name = "Settings", description = "Core runtime configuration endpoints"),
         (name = "System", description = "System metrics and diagnostics endpoints"),
         (name = "Tasks", description = "SQLite tasks linked to browser profiles"),
         (name = "Workspaces", description = "Local workspace catalog and active workspace context")
@@ -259,7 +258,7 @@ pub fn create_router(state: crate::AppState) -> Router {
         .route("/system/workspaces/switch", post(switch_workspace))
         .route("/system/workspaces/migrate", post(migrate_workspaces))
         .route(
-            "/system/settings",
+            "/browsers/settings",
             get(get_settings).put(update_settings).patch(patch_settings),
         )
         // Secret Store — local AES-256-GCM store

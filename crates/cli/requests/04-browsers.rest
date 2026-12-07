@@ -87,3 +87,15 @@ DELETE {{baseUrl}}/api/v1/browsers/{{targetProfileId}}?force=false
 
 ### 4.13 Negative Test - Missing Browser Profile (Expect 404 Not Found)
 GET {{baseUrl}}/api/v1/browsers/non-existent-profile-uuid
+
+### 4.14 Get Browser Engine & Grid Settings
+GET {{baseUrl}}/api/v1/browsers/settings
+
+### 4.15 Patch Browser Engine & Grid Settings
+PATCH {{baseUrl}}/api/v1/browsers/settings
+Content-Type: {{contentType}}
+
+{
+  "browser": { "headless": false },
+  "grid": { "enabled": true, "matrix": { "columns": 3, "rows": 2 } }
+}
