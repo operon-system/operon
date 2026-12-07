@@ -11,6 +11,24 @@ pub struct BrowserLauncherOptions {
     pub debugging_port: u16,
     pub extension_paths: Vec<String>,
     pub custom_args: Vec<String>,
+    /// Max seconds waiting for the CDP WebSocket endpoint before failing (0 = 30s).
+    pub launch_timeout_secs: u64,
+    /// Grace window in ms after closing child process before shutdown finishes (0 = 5000ms).
+    pub graceful_shutdown_timeout_ms: u64,
+}
+
+impl Default for BrowserLauncherOptions {
+    fn default() -> Self {
+        Self {
+            executable_path: String::new(),
+            user_data_dir: String::new(),
+            debugging_port: 0,
+            extension_paths: Vec::new(),
+            custom_args: Vec::new(),
+            launch_timeout_secs: 30,
+            graceful_shutdown_timeout_ms: 5000,
+        }
+    }
 }
 
 pub struct BrowserLauncher {
@@ -192,7 +210,14 @@ impl BrowserLauncher {
             .build()
             .unwrap_or_else(|_| reqwest::Client::new());
 
-        for _ in 0..60 {
+        let timeout_secs = if self.options.launch_timeout_secs == 0 {
+            30
+        } else {
+            self.options.launch_timeout_secs.clamp(10, 120)
+        };
+        let max_attempts = (timeout_secs * 2) as usize;
+
+        for _ in 0..max_attempts {
             if let Some(child) = self.process.as_mut()
                 && let Ok(Some(_status)) = child.try_wait()
             {
@@ -210,15 +235,21 @@ impl BrowserLauncher {
         }
 
         Err(anyhow!(
-            "Timeout: Không thể kết nối tới Chrome CDP Endpoint."
+            "Timeout ({}s): Unable to connect to Chrome CDP endpoint.",
+            timeout_secs
         ))
     }
 
     /// Đóng trình duyệt (Kill tiến trình chính và toàn bộ tiến trình con thông qua command-group)
     pub async fn close(&mut self) -> Result<()> {
+        let wait_ms = if self.options.graceful_shutdown_timeout_ms == 0 {
+            5000
+        } else {
+            self.options.graceful_shutdown_timeout_ms.clamp(500, 30_000)
+        };
         if let Some(mut child) = self.process.take() {
             let _ = child.kill().await;
-            let _ = tokio::time::timeout(Duration::from_millis(2000), child.wait()).await;
+            let _ = tokio::time::timeout(Duration::from_millis(wait_ms), child.wait()).await;
         }
         Ok(())
     }
@@ -258,8 +289,7 @@ mod tests {
             executable_path: "dummy".to_string(),
             user_data_dir: "dummy_dir".to_string(),
             debugging_port: 9222,
-            extension_paths: vec![],
-            custom_args: vec![],
+            ..Default::default()
         };
         let launcher = BrowserLauncher::new(options);
         drop(launcher);
@@ -271,8 +301,7 @@ mod tests {
             executable_path: "dummy".to_string(),
             user_data_dir: "dummy_dir".to_string(),
             debugging_port: 9222,
-            extension_paths: vec![],
-            custom_args: vec![],
+            ..Default::default()
         };
         let mut launcher = BrowserLauncher::new(options);
         assert!(launcher.close().await.is_ok());
@@ -284,8 +313,7 @@ mod tests {
             executable_path: "chrome.exe".to_string(),
             user_data_dir: "data_dir".to_string(),
             debugging_port: 9222,
-            extension_paths: vec![],
-            custom_args: vec![],
+            ..Default::default()
         };
         let launcher = BrowserLauncher::new(options);
         let args = launcher.build_args();
@@ -299,8 +327,7 @@ mod tests {
             executable_path: "chrome.exe".to_string(),
             user_data_dir: "data_dir".to_string(),
             debugging_port: 0, // Zero-Port Ultra-Stealth
-            extension_paths: vec![],
-            custom_args: vec![],
+            ..Default::default()
         };
         let launcher = BrowserLauncher::new(options);
         let args = launcher.build_args();
@@ -318,8 +345,8 @@ mod tests {
             executable_path: "chrome.exe".to_string(),
             user_data_dir: "data_dir".to_string(),
             debugging_port: 9222,
-            extension_paths: vec![],
             custom_args: vec!["--headless=new".to_string()],
+            ..Default::default()
         };
         let launcher = BrowserLauncher::new(options);
         let args = launcher.build_args();

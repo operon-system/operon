@@ -415,14 +415,13 @@ pub async fn auto_detect_browsers(
             }
 
             let settings = if let Ok(mut s) = db.settings().get_settings() {
-                if s.browser.get_default_profile_for(&ws_for_db).is_none() {
+                if s.get_default_profile_for(&ws_for_db).is_none() {
                     let all = db
                         .browsers()
                         .list_browsers(Some(&ws_for_db), None, None, None)
                         .unwrap_or_default();
                     if let Some(first) = all.first() {
-                        s.browser
-                            .set_default_profile_for(&ws_for_db, Some(first.id.clone()));
+                        s.set_default_profile_for(&ws_for_db, Some(first.id.clone()));
                         let _ = db.settings().save_settings(&s);
                     }
                 }

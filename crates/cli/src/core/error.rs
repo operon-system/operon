@@ -22,6 +22,9 @@ pub enum ApiError {
     #[error("Conflict: {0}")]
     Conflict(String),
 
+    #[error("Too many requests: {0}")]
+    TooManyRequests(String),
+
     #[error("Execution failed: {0}")]
     ExecutionFailed(String),
 
@@ -50,6 +53,7 @@ impl IntoResponse for ApiError {
             ApiError::NotFound(ref msg) => (StatusCode::NOT_FOUND, msg.clone()),
             ApiError::BadRequest(ref msg) => (StatusCode::BAD_REQUEST, msg.clone()),
             ApiError::Conflict(ref msg) => (StatusCode::CONFLICT, msg.clone()),
+            ApiError::TooManyRequests(ref msg) => (StatusCode::TOO_MANY_REQUESTS, msg.clone()),
             ApiError::ExecutionFailed(ref msg) => (StatusCode::INTERNAL_SERVER_ERROR, msg.clone()),
             ApiError::DatabaseError(ref msg) => (StatusCode::INTERNAL_SERVER_ERROR, msg.clone()),
             ApiError::IoError(ref err) => (StatusCode::INTERNAL_SERVER_ERROR, err.to_string()),

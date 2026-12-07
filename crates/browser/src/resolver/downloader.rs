@@ -661,19 +661,39 @@ pub async fn download_chromium_runtime(
     Ok(abs_path.to_string_lossy().to_string())
 }
 
-/// Resolves the executable path of the antidetect Chromium runtime.
+/// Resolves the executable path of a specific or active antidetect Chromium runtime.
 ///
-/// Priority (Zero Host Scanning Standard):
-/// 1. CHROME_PATH environment variable override.
-/// 2. Dedicated standalone C++ Antidetect Chromium in <data_dir>/runtimes/<version>/
-/// 3. Auto-provision Golden LTS dedicated antidetect runtime on first execution.
-pub async fn resolve_executable_path(_default_browser: &str) -> Result<String> {
+/// Priority:
+/// 1. `CHROME_PATH` environment variable override (explicit debug/CI binary).
+/// 2. Explicit `runtime_version` installed under `~/.operon/browser/runtimes/` (fails fast if missing).
+/// 3. Active standalone C++ Antidetect Chromium runtime (`download_stealth_runtime` if missing).
+pub async fn resolve_runtime_executable_path(runtime_version: Option<&str>) -> Result<String> {
     if let Ok(path) = env::var("CHROME_PATH") {
         let trimmed = path.trim();
         if !trimmed.is_empty() {
             return Ok(trimmed.to_string());
         }
     }
+
+    if let Some(target_ver) = runtime_version.map(str::trim).filter(|s| !s.is_empty()) {
+        let stripped = target_ver.strip_prefix('v').unwrap_or(target_ver);
+        let installed = super::detector::list_installed_runtimes();
+        if let Some(matched) = installed.into_iter().find(|r| {
+            r.version == stripped
+                || r.major_version == stripped
+                || r.id == target_ver
+                || r.id == stripped
+                || r.channel.eq_ignore_ascii_case(stripped)
+        }) {
+            return Ok(matched.path);
+        }
+        return Err(anyhow!(
+            "Antidetect Chromium runtime '{}' is not installed. Run 'opn browser install {}' first.",
+            target_ver,
+            target_ver
+        ));
+    }
+
     let cached_exe = get_runtime_exe_path();
     if cached_exe.exists() {
         let abs_path = if !cached_exe.is_absolute() {
@@ -686,23 +706,20 @@ pub async fn resolve_executable_path(_default_browser: &str) -> Result<String> {
         return Ok(abs_path.to_string_lossy().to_string());
     }
 
-    // Auto-detect host scoop chromium if available before downloading 180MB
-    #[cfg(windows)]
-    {
-        if let Ok(home) = env::var("USERPROFILE") {
-            let scoop_chromium =
-                std::path::PathBuf::from(home).join("scoop\\apps\\chromium\\current\\chrome.exe");
-            if scoop_chromium.exists() {
-                return Ok(scoop_chromium.to_string_lossy().to_string());
-            }
-        }
-    }
-
-    // Auto-provision dedicated C++ Antidetect Chromium on first run
-    println!(
+    tracing::info!(
         "Dedicated C++ Antidetect Chromium runtime not found. Auto-provisioning Golden LTS..."
     );
     download_stealth_runtime(false, Some("lts")).await
+}
+
+/// Resolves the executable path of the antidetect Chromium runtime.
+///
+/// Priority (Zero Host Scanning Standard):
+/// 1. CHROME_PATH environment variable override.
+/// 2. Dedicated standalone C++ Antidetect Chromium in <data_dir>/runtimes/<version>/
+/// 3. Auto-provision Golden LTS dedicated antidetect runtime on first execution.
+pub async fn resolve_executable_path(_default_browser: &str) -> Result<String> {
+    resolve_runtime_executable_path(None).await
 }
 
 pub(crate) fn verify_expected_sha256(expected: Option<&str>, actual_hex: &str) -> Result<()> {

@@ -94,7 +94,7 @@ pub(crate) fn build_browser_response(
     disk_size_bytes: Option<u64>,
     data_dir: &str,
 ) -> BrowserResponse {
-    let default_for_workspace = settings.browser.get_default_profile_for(&p.workspace_id);
+    let default_for_workspace = settings.get_default_profile_for(&p.workspace_id);
     let is_default = default_for_workspace == Some(p.id.as_str())
         || (default_for_workspace.is_none() && p.id == "default");
     let extensions = p.extensions.unwrap_or_default();

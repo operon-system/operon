@@ -52,7 +52,7 @@ Because Chromium encrypts cookie files with OS keys, cookie import and export us
 
 ## 7. Interfaces and Verification
 
-Rest endpoints under `/api/v1/browsers*`, `/api/v1/proxies*`, and `/api/v1/browsers/drivers*` are mirrored in [`openapi.json`](../../../crates/cli/openapi.json). SSE `/api/v1/events` emits `browser_changed`, `browser_online`, `browser_offline`, `proxy_changed`, `driver_download_progress`, and `workspace_switched`.
+Rest endpoints under `/api/v1/browsers*`, `/api/v1/browsers/settings` ([`SPEC-0303`](03-browser-settings.md)), `/api/v1/proxies*`, and `/api/v1/browsers/drivers*` are mirrored in [`openapi.json`](../../../crates/cli/openapi.json). SSE `/api/v1/events` emits `browser_changed`, `browser_online`, `browser_offline`, `proxy_changed`, `driver_download_progress`, `settings_updated`, and `workspace_switched`.
 
 ```bash
 node scripts/local-ci.mjs glossary --no-cache

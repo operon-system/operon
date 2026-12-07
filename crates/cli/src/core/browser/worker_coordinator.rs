@@ -74,18 +74,24 @@ pub async fn ensure_browser_worker(
     let ext_path_strings: Vec<String> = Vec::new();
     tracing::info!("[submit_job] Launching browser daemon with zero extensions (pure native CDP)");
 
-    let headless = headless_opt.unwrap_or(app_settings.browser.headless);
+    let headless = headless_opt.unwrap_or(app_settings.engine.headless);
 
-    let default_browser = default_browser_opt.unwrap_or_else(|| {
-        if app_settings.browser.default_type.is_empty() {
-            "chromium".to_string()
-        } else {
-            app_settings.browser.default_type.clone()
-        }
-    });
+    let default_browser = default_browser_opt.unwrap_or_else(|| "chromium".to_string());
 
-    let mut custom_args = Vec::new();
-    if app_settings.grid.enabled {
+    if let Err(err) =
+        crate::core::browser::admission::check_and_reserve_launch_slot(app_settings).await
+    {
+        tracing::warn!(
+            "[ensure_browser_worker] Launch blocked by hardware guard for {}: {}",
+            browser_id,
+            err
+        );
+        return;
+    }
+
+    let mut custom_args =
+        crate::core::browser::admission::build_global_engine_args(app_settings, headless, false);
+    if app_settings.grid.enabled && !headless {
         let active_browsers_count = connected_browsers().read().await.len() as u32;
         let (pos_x, pos_y, slot_w, slot_h) = app_settings
             .grid
@@ -94,7 +100,7 @@ pub async fn ensure_browser_worker(
         custom_args.push(format!("--window-size={},{}", slot_w, slot_h));
     }
 
-    if let Some(ref ua) = app_settings.browser.default_user_agent
+    if let Some(ref ua) = app_settings.engine.user_agent
         && !ua.is_empty()
     {
         custom_args.push(format!("--user-agent={}", ua));
@@ -102,11 +108,16 @@ pub async fn ensure_browser_worker(
 
     let mut manager = BrowserManager::new(BrowserManagerOptions {
         default_browser,
+        runtime_version: app_settings.engine.runtime_version.clone(),
         browser_id: browser_id.to_string(),
         headless,
         extension_paths: ext_path_strings,
         custom_args,
         user_data_dir: None,
+        launch_timeout_secs: u64::from(app_settings.lifecycle.launch_timeout_secs),
+        graceful_shutdown_timeout_ms: u64::from(
+            app_settings.lifecycle.graceful_shutdown_timeout_secs,
+        ) * 1000,
     });
 
     match manager.launch().await {

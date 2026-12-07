@@ -44,6 +44,10 @@ pub struct MachineInfo {
     pub os_version: String,
     /// CPU hardware architecture
     pub cpu_arch: String,
+    /// Physical CPU core count
+    pub cpu_cores: usize,
+    /// Logical CPU thread count
+    pub cpu_threads: usize,
     /// Total installed physical RAM in bytes
     pub total_memory: u64,
 }

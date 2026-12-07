@@ -389,9 +389,7 @@ pub fn reset_and_seed(db: &OperonDb, workspace_id: &str, clear_all: bool) -> Res
     tx.commit()?;
 
     if let Ok(mut settings) = db.settings().get_settings() {
-        settings
-            .browser
-            .set_default_profile_for(target_ws, Some("prf_seed_tiktok_01".to_string()));
+        settings.set_default_profile_for(target_ws, Some("prf_seed_tiktok_01".to_string()));
         let _ = db.settings().save_settings(&settings);
     }
 
@@ -437,12 +435,7 @@ mod tests {
 
         let unassigned = db
             .tasks()
-            .list_tasks(
-                Some(&default_ws),
-                Some("__unassigned__"),
-                None,
-                None,
-            )
+            .list_tasks(Some(&default_ws), Some("__unassigned__"), None, None)
             .unwrap();
         assert_eq!(unassigned.len(), 2);
     }

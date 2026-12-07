@@ -3,27 +3,147 @@ use std::collections::HashMap;
 use utoipa::ToSchema;
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema, PartialEq, Default)]
+#[serde(rename_all = "camelCase", default)]
 #[schema(example = json!({
+    "engine": {
+        "type": "chromium",
+        "runtimeVersion": null,
+        "headless": false,
+        "userAgent": null,
+        "extraFlags": []
+    },
+    "resources": {
+        "cpuThreads": 0,
+        "maxConcurrentSessions": 0,
+        "minFreeMemoryMb": 1024,
+        "maxCpuPercent": 90,
+        "launchStaggerMs": 500,
+        "jsHeapLimitMb": 0
+    },
     "grid": {
         "enabled": true,
         "matrix": { "columns": 3, "rows": 2 },
-        "display": { "screen_width": 1920, "screen_height": 1080, "offset_x": 0, "offset_y": 0, "margin": 8, "monitor_index": 0 },
-        "behavior": { "auto_recycle_slots": true, "enforce_cdp_bounds": true, "scale_factor": 1.0 }
+        "display": { "screenWidth": 1920, "screenHeight": 1080, "offsetX": 0, "offsetY": 0, "margin": 8, "monitorIndex": 0 },
+        "behavior": { "autoRecycleSlots": true, "enforceCdpBounds": true, "scaleFactor": 1.0 }
     },
-    "browser": {
-        "default_type": "chromium",
-        "executable_path": null,
-        "headless": false,
-        "default_user_agent": null
-    }
+    "optimization": {
+        "muteAudio": true,
+        "disableDevShmUsage": true,
+        "diskCacheSizeMb": 0,
+        "blockImages": false,
+        "disableGpu": false
+    },
+    "network": {
+        "proxyFailClosed": true,
+        "proxyProbeTimeoutSecs": 10,
+        "webrtcMode": "proxy_shielded",
+        "bypassList": null
+    },
+    "lifecycle": {
+        "launchTimeoutSecs": 30,
+        "gracefulShutdownTimeoutSecs": 5,
+        "idleSessionTimeoutSecs": 0,
+        "autoClearCacheOnStop": true
+    },
+    "workspaceDefaults": {}
 }))]
 pub struct BrowsersSettings {
+    pub engine: EngineSettings,
+    pub resources: ResourceSettings,
     pub grid: GridSettings,
-    pub browser: BrowserSettings,
+    pub optimization: OptimizationSettings,
+    pub network: NetworkSettings,
+    pub lifecycle: LifecycleSettings,
+    pub workspace_defaults: HashMap<String, String>,
 }
 
-// === NAMESPACE 1: GRID SYSTEM ===
+// === NAMESPACE 1: ANTIDETECT ENGINE ===
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema, PartialEq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct EngineSettings {
+    /// Locked antidetect engine identifier ("chromium")
+    #[serde(rename = "type")]
+    pub engine_type: String,
+    /// Optional installed antidetect runtime version under ~/.operon/browser/runtimes/
+    pub runtime_version: Option<String>,
+    pub headless: bool,
+    pub user_agent: Option<String>,
+    pub extra_flags: Vec<String>,
+}
+
+impl Default for EngineSettings {
+    fn default() -> Self {
+        Self {
+            engine_type: "chromium".to_string(),
+            runtime_version: None,
+            headless: false,
+            user_agent: None,
+            extra_flags: Vec::new(),
+        }
+    }
+}
+
+// === NAMESPACE 2: HARDWARE & CONCURRENCY GUARDRAILS ===
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema, PartialEq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct ResourceSettings {
+    /// Renderer thread/process ceiling per browser (0 = auto)
+    pub cpu_threads: u32,
+    /// Max active browser sessions allowed concurrently (0 = auto)
+    pub max_concurrent_sessions: u32,
+    /// Refuse new sessions when host free RAM drops below this MB floor (0 = disable guard)
+    pub min_free_memory_mb: u32,
+    /// Refuse new sessions while host CPU load stays at or above this percentage (0 = disable guard)
+    pub max_cpu_percent: u8,
+    /// Minimum delay in ms between sequential Chromium launches (0..=10000)
+    pub launch_stagger_ms: u32,
+    /// Optional V8 old-space heap limit in MB per renderer (0 = Chromium default)
+    pub js_heap_limit_mb: u32,
+}
+
+impl Default for ResourceSettings {
+    fn default() -> Self {
+        Self {
+            cpu_threads: 0,
+            max_concurrent_sessions: 0,
+            min_free_memory_mb: 1024,
+            max_cpu_percent: 90,
+            launch_stagger_ms: 500,
+            js_heap_limit_mb: 0,
+        }
+    }
+}
+
+impl ResourceSettings {
+    /// Resolves effective Chromium `--renderer-process-limit` clamped to host logical threads.
+    pub fn effective_cpu_threads(&self, host_logical_threads: usize) -> u32 {
+        let max_threads = host_logical_threads.max(1) as u32;
+        if self.cpu_threads == 0 {
+            (max_threads / 2).clamp(1, 4)
+        } else {
+            self.cpu_threads.clamp(1, max_threads)
+        }
+    }
+
+    /// Resolves effective concurrent session cap from host RAM and logical threads when auto (0).
+    pub fn effective_max_sessions(
+        &self,
+        host_logical_threads: usize,
+        total_memory_bytes: u64,
+    ) -> u32 {
+        if self.max_concurrent_sessions > 0 {
+            return self.max_concurrent_sessions;
+        }
+        let total_mb = total_memory_bytes / (1024 * 1024);
+        let mem_cap = (total_mb.saturating_sub(2048) / 450) as u32;
+        let cpu_cap = (host_logical_threads.max(1) * 2) as u32;
+        mem_cap.min(cpu_cap).max(1)
+    }
+}
+
+// === NAMESPACE 3: GRID SYSTEM ===
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema, PartialEq)]
+#[serde(rename_all = "camelCase", default)]
 pub struct GridSettings {
     pub enabled: bool,
     pub matrix: GridMatrix,
@@ -43,7 +163,7 @@ impl Default for GridSettings {
 }
 
 impl GridSettings {
-    /// Computes (left, top, width, height) for a given slot index
+    /// Computes (left, top, width, height) for a given slot index, clamped to display bounds.
     pub fn calculate_slot_bounds(&self, slot_index: u32) -> (i32, i32, u32, u32) {
         let cols = self.matrix.columns.max(1);
         let rows = self.matrix.rows.max(1);
@@ -75,6 +195,7 @@ impl GridSettings {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema, PartialEq)]
+#[serde(rename_all = "camelCase", default)]
 pub struct GridMatrix {
     pub columns: u32,
     pub rows: u32,
@@ -90,17 +211,13 @@ impl Default for GridMatrix {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema, PartialEq)]
+#[serde(rename_all = "camelCase", default)]
 pub struct DisplaySettings {
-    #[serde(alias = "screenWidth")]
     pub screen_width: u32,
-    #[serde(alias = "screenHeight")]
     pub screen_height: u32,
-    #[serde(alias = "offsetX")]
     pub offset_x: i32,
-    #[serde(alias = "offsetY")]
     pub offset_y: i32,
     pub margin: u32,
-    #[serde(alias = "monitorIndex")]
     pub monitor_index: u32,
 }
 
@@ -118,12 +235,10 @@ impl Default for DisplaySettings {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema, PartialEq)]
+#[serde(rename_all = "camelCase", default)]
 pub struct GridBehavior {
-    #[serde(alias = "autoRecycleSlots")]
     pub auto_recycle_slots: bool,
-    #[serde(alias = "enforceCdpBounds")]
     pub enforce_cdp_bounds: bool,
-    #[serde(alias = "scaleFactor")]
     pub scale_factor: f64,
 }
 
@@ -137,43 +252,90 @@ impl Default for GridBehavior {
     }
 }
 
-// === NAMESPACE 2: BROWSER ENGINE ===
+// === NAMESPACE 4: OPTIMIZATION & RENDER FLAGS ===
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema, PartialEq)]
-pub struct BrowserSettings {
-    #[serde(alias = "defaultType")]
-    pub default_type: String,
-    #[serde(
-        alias = "defaultProfileId",
-        alias = "defaultBrowser",
-        alias = "default_browser"
-    )]
-    pub default_profile_id: Option<String>,
-    #[serde(default, alias = "defaultProfiles")]
-    pub default_profiles: HashMap<String, String>,
-    #[serde(alias = "executablePath")]
-    pub executable_path: Option<String>,
-    pub headless: bool,
-    #[serde(alias = "defaultUserAgent")]
-    pub default_user_agent: Option<String>,
+#[serde(rename_all = "camelCase", default)]
+pub struct OptimizationSettings {
+    /// Safe antidetect flag: mute audio output (--mute-audio)
+    pub mute_audio: bool,
+    /// Safe antidetect flag on Linux/Docker: use /tmp instead of 64MB /dev/shm
+    pub disable_dev_shm_usage: bool,
+    /// Optional per-profile disk cache cap in MB (0 = Chromium default)
+    pub disk_cache_size_mb: u32,
+    /// Scraping/headless flag (alters fingerprint): disable image loading
+    pub block_images: bool,
+    /// Headless/scraping flag (alters Canvas/WebGL fingerprint): disable GPU compositing
+    pub disable_gpu: bool,
 }
 
-impl Default for BrowserSettings {
+impl Default for OptimizationSettings {
     fn default() -> Self {
         Self {
-            default_type: "chromium".to_string(),
-            default_profile_id: None,
-            default_profiles: HashMap::new(),
-            executable_path: None,
-            headless: false,
-            default_user_agent: None,
+            mute_audio: true,
+            disable_dev_shm_usage: true,
+            disk_cache_size_mb: 0,
+            block_images: false,
+            disable_gpu: false,
         }
     }
 }
 
-impl BrowserSettings {
+// === NAMESPACE 5: NETWORK & LEAK PROTECTION ===
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema, PartialEq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct NetworkSettings {
+    /// Never fall back to direct egress if profile proxy fails probe or bind
+    pub proxy_fail_closed: bool,
+    /// Pre-launch proxy probe timeout in seconds (2..=60)
+    pub proxy_probe_timeout_secs: u32,
+    /// Default WebRTC policy: "proxy_shielded" | "disabled" | "default"
+    pub webrtc_mode: String,
+    /// Optional proxy bypass hosts merged cleanly while preserving loopback exemptions
+    pub bypass_list: Option<String>,
+}
+
+impl Default for NetworkSettings {
+    fn default() -> Self {
+        Self {
+            proxy_fail_closed: true,
+            proxy_probe_timeout_secs: 10,
+            webrtc_mode: "proxy_shielded".to_string(),
+            bypass_list: None,
+        }
+    }
+}
+
+// === NAMESPACE 6: LIFECYCLE & CACHE HYGIENE ===
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema, PartialEq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct LifecycleSettings {
+    /// Max seconds waiting for Chromium CDP endpoint readiness (10..=120)
+    pub launch_timeout_secs: u32,
+    /// Wait seconds on graceful close so cookies flush before killing tree (1..=30)
+    pub graceful_shutdown_timeout_secs: u32,
+    /// Auto-stop idle sessions after N seconds with no CDP/job activity (0 = disabled)
+    pub idle_session_timeout_secs: u32,
+    /// Purge volatile Cache/Code Cache/GPUCache on graceful stop (preserves cookies)
+    pub auto_clear_cache_on_stop: bool,
+}
+
+impl Default for LifecycleSettings {
+    fn default() -> Self {
+        Self {
+            launch_timeout_secs: 30,
+            graceful_shutdown_timeout_secs: 5,
+            idle_session_timeout_secs: 0,
+            auto_clear_cache_on_stop: true,
+        }
+    }
+}
+
+impl BrowsersSettings {
     /// Resolves default browser profile ID for `workspace_id`.
     pub fn get_default_profile_for(&self, workspace_id: &str) -> Option<&str> {
-        self.default_profiles.get(workspace_id).map(String::as_str)
+        self.workspace_defaults
+            .get(workspace_id)
+            .map(String::as_str)
     }
 
     /// Sets or clears default browser profile ID for `workspace_id`.
@@ -184,23 +346,106 @@ impl BrowserSettings {
         }
         match profile_id {
             Some(ref id) => {
-                self.default_profiles.insert(tid.to_string(), id.clone());
+                self.workspace_defaults.insert(tid.to_string(), id.clone());
             }
             None => {
-                self.default_profiles.remove(tid);
+                self.workspace_defaults.remove(tid);
             }
         }
     }
+
+    /// Validates invariants, locks antidetect engine type, and normalizes bounded inputs.
+    pub fn normalize_and_validate(&mut self) -> Result<(), String> {
+        let et = self.engine.engine_type.trim().to_ascii_lowercase();
+        if !et.is_empty() && et != "chromium" {
+            return Err("engine.type is locked to \"chromium\" (Antidetect Engine)".to_string());
+        }
+        self.engine.engine_type = "chromium".to_string();
+        self.engine.runtime_version = self
+            .engine
+            .runtime_version
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string);
+        self.engine.user_agent = self
+            .engine
+            .user_agent
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string);
+
+        if self.resources.max_cpu_percent > 100 {
+            return Err("resources.maxCpuPercent must be between 0 and 100".to_string());
+        }
+        self.resources.launch_stagger_ms = self.resources.launch_stagger_ms.min(10_000);
+
+        self.network.proxy_probe_timeout_secs = self.network.proxy_probe_timeout_secs.clamp(2, 60);
+        match self.network.webrtc_mode.trim() {
+            "proxy_shielded" | "disabled" | "default" => {
+                self.network.webrtc_mode = self.network.webrtc_mode.trim().to_string();
+            }
+            _ => {
+                return Err(
+                    "network.webrtcMode must be one of proxy_shielded, disabled, default"
+                        .to_string(),
+                );
+            }
+        }
+        self.network.bypass_list = self
+            .network
+            .bypass_list
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string);
+
+        self.lifecycle.launch_timeout_secs = self.lifecycle.launch_timeout_secs.clamp(10, 120);
+        self.lifecycle.graceful_shutdown_timeout_secs =
+            self.lifecycle.graceful_shutdown_timeout_secs.clamp(1, 30);
+
+        Ok(())
+    }
 }
 
-// === PARTIAL UPDATE REQUEST DTO (For PATCH) ===
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+// === PARTIAL UPDATE REQUEST DTOs (For PATCH) ===
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema, Default)]
+#[serde(rename_all = "camelCase")]
 pub struct UpdateBrowsersSettingsRequest {
+    pub engine: Option<UpdateEngineSettingsRequest>,
+    pub resources: Option<UpdateResourceSettingsRequest>,
     pub grid: Option<UpdateGridSettingsRequest>,
-    pub browser: Option<UpdateBrowserSettingsRequest>,
+    pub optimization: Option<UpdateOptimizationSettingsRequest>,
+    pub network: Option<UpdateNetworkSettingsRequest>,
+    pub lifecycle: Option<UpdateLifecycleSettingsRequest>,
+    pub workspace_defaults: Option<HashMap<String, String>>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateEngineSettingsRequest {
+    #[serde(rename = "type")]
+    pub engine_type: Option<String>,
+    pub runtime_version: Option<Option<String>>,
+    pub headless: Option<bool>,
+    pub user_agent: Option<Option<String>>,
+    pub extra_flags: Option<Vec<String>>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateResourceSettingsRequest {
+    pub cpu_threads: Option<u32>,
+    pub max_concurrent_sessions: Option<u32>,
+    pub min_free_memory_mb: Option<u32>,
+    pub max_cpu_percent: Option<u8>,
+    pub launch_stagger_ms: Option<u32>,
+    pub js_heap_limit_mb: Option<u32>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema, Default)]
+#[serde(rename_all = "camelCase")]
 pub struct UpdateGridSettingsRequest {
     pub enabled: Option<bool>,
     pub matrix: Option<UpdateGridMatrixRequest>,
@@ -208,58 +453,101 @@ pub struct UpdateGridSettingsRequest {
     pub behavior: Option<UpdateGridBehaviorRequest>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema, Default)]
+#[serde(rename_all = "camelCase")]
 pub struct UpdateGridMatrixRequest {
     pub columns: Option<u32>,
     pub rows: Option<u32>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema, Default)]
+#[serde(rename_all = "camelCase")]
 pub struct UpdateDisplaySettingsRequest {
-    #[serde(alias = "screenWidth")]
     pub screen_width: Option<u32>,
-    #[serde(alias = "screenHeight")]
     pub screen_height: Option<u32>,
-    #[serde(alias = "offsetX")]
     pub offset_x: Option<i32>,
-    #[serde(alias = "offsetY")]
     pub offset_y: Option<i32>,
     pub margin: Option<u32>,
-    #[serde(alias = "monitorIndex")]
     pub monitor_index: Option<u32>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema, Default)]
+#[serde(rename_all = "camelCase")]
 pub struct UpdateGridBehaviorRequest {
-    #[serde(alias = "autoRecycleSlots")]
     pub auto_recycle_slots: Option<bool>,
-    #[serde(alias = "enforceCdpBounds")]
     pub enforce_cdp_bounds: Option<bool>,
-    #[serde(alias = "scaleFactor")]
     pub scale_factor: Option<f64>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
-pub struct UpdateBrowserSettingsRequest {
-    #[serde(alias = "defaultType")]
-    pub default_type: Option<String>,
-    #[serde(
-        alias = "defaultProfileId",
-        alias = "defaultBrowser",
-        alias = "default_browser"
-    )]
-    pub default_profile_id: Option<String>,
-    #[serde(default, alias = "defaultProfiles")]
-    pub default_profiles: Option<HashMap<String, String>>,
-    #[serde(alias = "executablePath")]
-    pub executable_path: Option<String>,
-    pub headless: Option<bool>,
-    #[serde(alias = "defaultUserAgent")]
-    pub default_user_agent: Option<String>,
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateOptimizationSettingsRequest {
+    pub mute_audio: Option<bool>,
+    pub disable_dev_shm_usage: Option<bool>,
+    pub disk_cache_size_mb: Option<u32>,
+    pub block_images: Option<bool>,
+    pub disable_gpu: Option<bool>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateNetworkSettingsRequest {
+    pub proxy_fail_closed: Option<bool>,
+    pub proxy_probe_timeout_secs: Option<u32>,
+    pub webrtc_mode: Option<String>,
+    pub bypass_list: Option<Option<String>>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateLifecycleSettingsRequest {
+    pub launch_timeout_secs: Option<u32>,
+    pub graceful_shutdown_timeout_secs: Option<u32>,
+    pub idle_session_timeout_secs: Option<u32>,
+    pub auto_clear_cache_on_stop: Option<bool>,
 }
 
 impl BrowsersSettings {
     pub fn apply_patch(&mut self, patch: UpdateBrowsersSettingsRequest) {
+        if let Some(e) = patch.engine {
+            if let Some(t) = e.engine_type {
+                self.engine.engine_type = t;
+            }
+            if let Some(rv) = e.runtime_version {
+                self.engine.runtime_version = rv;
+            }
+            if let Some(hl) = e.headless {
+                self.engine.headless = hl;
+            }
+            if let Some(ua) = e.user_agent {
+                self.engine.user_agent = ua;
+            }
+            if let Some(flags) = e.extra_flags {
+                self.engine.extra_flags = flags;
+            }
+        }
+
+        if let Some(r) = patch.resources {
+            if let Some(v) = r.cpu_threads {
+                self.resources.cpu_threads = v;
+            }
+            if let Some(v) = r.max_concurrent_sessions {
+                self.resources.max_concurrent_sessions = v;
+            }
+            if let Some(v) = r.min_free_memory_mb {
+                self.resources.min_free_memory_mb = v;
+            }
+            if let Some(v) = r.max_cpu_percent {
+                self.resources.max_cpu_percent = v;
+            }
+            if let Some(v) = r.launch_stagger_ms {
+                self.resources.launch_stagger_ms = v;
+            }
+            if let Some(v) = r.js_heap_limit_mb {
+                self.resources.js_heap_limit_mb = v;
+            }
+        }
+
         if let Some(grid_patch) = patch.grid {
             if let Some(val) = grid_patch.enabled {
                 self.grid.enabled = val;
@@ -305,25 +593,56 @@ impl BrowsersSettings {
             }
         }
 
-        if let Some(b_patch) = patch.browser {
-            if let Some(dt) = b_patch.default_type {
-                self.browser.default_type = dt;
+        if let Some(opt) = patch.optimization {
+            if let Some(v) = opt.mute_audio {
+                self.optimization.mute_audio = v;
             }
-            if b_patch.default_profile_id.is_some() {
-                self.browser.default_profile_id = b_patch.default_profile_id;
+            if let Some(v) = opt.disable_dev_shm_usage {
+                self.optimization.disable_dev_shm_usage = v;
             }
-            if let Some(dps) = b_patch.default_profiles {
-                self.browser.default_profiles.extend(dps);
+            if let Some(v) = opt.disk_cache_size_mb {
+                self.optimization.disk_cache_size_mb = v;
             }
-            if b_patch.executable_path.is_some() {
-                self.browser.executable_path = b_patch.executable_path;
+            if let Some(v) = opt.block_images {
+                self.optimization.block_images = v;
             }
-            if let Some(hl) = b_patch.headless {
-                self.browser.headless = hl;
+            if let Some(v) = opt.disable_gpu {
+                self.optimization.disable_gpu = v;
             }
-            if b_patch.default_user_agent.is_some() {
-                self.browser.default_user_agent = b_patch.default_user_agent;
+        }
+
+        if let Some(net) = patch.network {
+            if let Some(v) = net.proxy_fail_closed {
+                self.network.proxy_fail_closed = v;
             }
+            if let Some(v) = net.proxy_probe_timeout_secs {
+                self.network.proxy_probe_timeout_secs = v;
+            }
+            if let Some(v) = net.webrtc_mode {
+                self.network.webrtc_mode = v;
+            }
+            if let Some(v) = net.bypass_list {
+                self.network.bypass_list = v;
+            }
+        }
+
+        if let Some(lc) = patch.lifecycle {
+            if let Some(v) = lc.launch_timeout_secs {
+                self.lifecycle.launch_timeout_secs = v;
+            }
+            if let Some(v) = lc.graceful_shutdown_timeout_secs {
+                self.lifecycle.graceful_shutdown_timeout_secs = v;
+            }
+            if let Some(v) = lc.idle_session_timeout_secs {
+                self.lifecycle.idle_session_timeout_secs = v;
+            }
+            if let Some(v) = lc.auto_clear_cache_on_stop {
+                self.lifecycle.auto_clear_cache_on_stop = v;
+            }
+        }
+
+        if let Some(wd) = patch.workspace_defaults {
+            self.workspace_defaults.extend(wd);
         }
     }
 }
@@ -355,28 +674,24 @@ mod tests {
             },
         };
 
-        // Slot 0 (col 0, row 0)
         let (x0, y0, w0, h0) = grid.calculate_slot_bounds(0);
         assert_eq!(x0, 8);
         assert_eq!(y0, 8);
         assert_eq!(w0, 629);
         assert_eq!(h0, 528);
 
-        // Slot 1 (col 1, row 0)
         let (x1, y1, w1, h1) = grid.calculate_slot_bounds(1);
         assert_eq!(x1, 8 + 629 + 8);
         assert_eq!(y1, 8);
         assert_eq!(w1, 629);
         assert_eq!(h1, 528);
 
-        // Slot 3 (col 0, row 1)
         let (x3, y3, w3, h3) = grid.calculate_slot_bounds(3);
         assert_eq!(x3, 8);
         assert_eq!(y3, 8 + 528 + 8);
         assert_eq!(w3, 629);
         assert_eq!(h3, 528);
 
-        // Slot 6 (recycles back to slot 0)
         let (x6, y6, _, _) = grid.calculate_slot_bounds(6);
         assert_eq!(x6, x0);
         assert_eq!(y6, y0);
@@ -405,7 +720,6 @@ mod tests {
             },
         };
 
-        // Must not panic on zero dimensions
         let (x, y, w, h) = grid.calculate_slot_bounds(999);
         assert!(w >= 200);
         assert!(h >= 150);
@@ -433,5 +747,46 @@ mod tests {
         let (x_huge, y_huge, _, _) = grid.calculate_slot_bounds(9999);
         assert_eq!(x_last, x_huge);
         assert_eq!(y_last, y_huge);
+    }
+
+    #[test]
+    fn test_resource_effective_calculations_and_clamping() {
+        let auto = ResourceSettings::default();
+        assert_eq!(auto.effective_cpu_threads(2), 1);
+        assert_eq!(auto.effective_cpu_threads(8), 4);
+        assert_eq!(auto.effective_cpu_threads(32), 4);
+        assert_eq!(auto.effective_max_sessions(8, 8 * 1024 * 1024 * 1024), 13);
+        assert_eq!(auto.effective_max_sessions(2, 2 * 1024 * 1024 * 1024), 1);
+
+        let manual = ResourceSettings {
+            cpu_threads: 99,
+            max_concurrent_sessions: 3,
+            ..Default::default()
+        };
+        assert_eq!(manual.effective_cpu_threads(12), 12);
+        assert_eq!(
+            manual.effective_max_sessions(12, 32 * 1024 * 1024 * 1024),
+            3
+        );
+    }
+
+    #[test]
+    fn test_validate_locks_engine_type_and_rejects_bad_limits() {
+        let mut s = BrowsersSettings::default();
+        s.engine.engine_type = "edge".to_string();
+        assert!(s.normalize_and_validate().is_err());
+
+        s.engine.engine_type = "chromium".to_string();
+        s.resources.max_cpu_percent = 105;
+        assert!(s.normalize_and_validate().is_err());
+
+        s.resources.max_cpu_percent = 85;
+        s.network.webrtc_mode = "invalid".to_string();
+        assert!(s.normalize_and_validate().is_err());
+
+        s.network.webrtc_mode = "disabled".to_string();
+        s.lifecycle.launch_timeout_secs = 2;
+        assert!(s.normalize_and_validate().is_ok());
+        assert_eq!(s.lifecycle.launch_timeout_secs, 10);
     }
 }

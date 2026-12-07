@@ -32,6 +32,7 @@ where
             "--headless=new".to_string(),
             "--no-default-browser-check".to_string(),
         ],
+        ..Default::default()
     });
 
     let ws_url = launcher.launch().await?;

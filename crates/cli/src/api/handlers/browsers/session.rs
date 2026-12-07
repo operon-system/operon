@@ -64,6 +64,7 @@ pub struct StartBrowserSessionResponse {
         (status = 200, description = "Browser session started", body = StartBrowserSessionResponse),
         (status = 400, description = "Invalid browser ID or configuration error", body = crate::core::error::ApiErrorResponse),
         (status = 409, description = "Profile is currently locked on Cloud by another device", body = crate::core::error::ApiErrorResponse),
+        (status = 429, description = "Host concurrency limit or hardware safety guard reached", body = crate::core::error::ApiErrorResponse),
         (status = 500, description = "Process spawn failure", body = crate::core::error::ApiErrorResponse)
     )
 )]
@@ -226,6 +227,7 @@ pub(crate) async fn launch_browser_session(
         db_user_agent,
         db_timezone,
         db_proxy,
+        db_proxy_id,
         db_extensions,
         mut db_fp,
         db_flags,
@@ -237,6 +239,7 @@ pub(crate) async fn launch_browser_session(
             p.user_agent,
             p.timezone,
             p.proxy,
+            p.proxy_id,
             p.extensions,
             p.fingerprint_config,
             p.startup_flags,
@@ -245,6 +248,7 @@ pub(crate) async fn launch_browser_session(
         ),
         None => (
             String::new(),
+            None,
             None,
             None,
             None,
@@ -263,8 +267,34 @@ pub(crate) async fn launch_browser_session(
         .await
         .map_err(ApiError::Conflict)?;
 
-    let mut custom_args = Vec::new();
-    if app_settings.grid.enabled {
+    let headless = req.headless.unwrap_or(app_settings.engine.headless);
+    let use_grid = app_settings.grid.enabled && !headless;
+
+    let secret_store = crate::core::secrets::SecretStore::for_data_dir(&state.config.data_dir);
+    let unsealed_db_proxy = db_proxy
+        .as_deref()
+        .map(|raw| secret_store.unseal_proxy_uri(raw));
+    let effective_proxy = validated_proxy.or(unsealed_db_proxy).or(pool_proxy_uri);
+    let has_proxy = effective_proxy
+        .as_deref()
+        .is_some_and(|p| !p.trim().is_empty());
+
+    if app_settings.network.proxy_fail_closed && db_proxy_id.is_some() && !has_proxy {
+        return Err(ApiError::Conflict(
+            "Assigned proxy pool has no available proxy and network.proxyFailClosed is enabled."
+                .to_string(),
+        ));
+    }
+
+    // Reserve capacity slot & enforce CPU/RAM crash guards before spawning Chromium
+    crate::core::browser::admission::check_and_reserve_launch_slot(&app_settings).await?;
+
+    let mut custom_args = crate::core::browser::admission::build_global_engine_args(
+        &app_settings,
+        headless,
+        has_proxy,
+    );
+    if use_grid {
         let active_browsers_count = connected_browsers().read().await.len() as u32;
         let (pos_x, pos_y, slot_w, slot_h) = app_settings
             .grid
@@ -273,7 +303,7 @@ pub(crate) async fn launch_browser_session(
         custom_args.push(format!("--window-size={},{}", slot_w, slot_h));
     }
 
-    let effective_ua = db_user_agent.or(app_settings.browser.default_user_agent);
+    let effective_ua = db_user_agent.or(app_settings.engine.user_agent.clone());
     if let Some(ref ua) = effective_ua
         && !ua.is_empty()
     {
@@ -286,14 +316,6 @@ pub(crate) async fn launch_browser_session(
         custom_args.push(format!("--timezone={}", tz));
     }
 
-    let secret_store = crate::core::secrets::SecretStore::for_data_dir(&state.config.data_dir);
-    let unsealed_db_proxy = db_proxy
-        .as_deref()
-        .map(|raw| secret_store.unseal_proxy_uri(raw));
-    let effective_proxy = validated_proxy.or(unsealed_db_proxy).or(pool_proxy_uri);
-    let has_proxy = effective_proxy
-        .as_deref()
-        .is_some_and(|p| !p.trim().is_empty());
     if let Some(ref proxy) = effective_proxy
         && !proxy.trim().is_empty()
     {
@@ -303,13 +325,11 @@ pub(crate) async fn launch_browser_session(
     if db_fp.seed.unwrap_or(0) == 0 {
         db_fp.seed = Some(deterministic_seed_for_profile(&browser_id));
     }
+    if db_fp.webrtc_mode.is_none() {
+        db_fp.webrtc_mode = Some(app_settings.network.webrtc_mode.clone());
+    }
 
-    push_antidetect_args(
-        &mut custom_args,
-        &db_fp,
-        has_proxy,
-        app_settings.grid.enabled,
-    );
+    push_antidetect_args(&mut custom_args, &db_fp, has_proxy, use_grid);
 
     if let Some(ref vp) = req.viewport
         && vp.len() >= 2
@@ -341,13 +361,6 @@ pub(crate) async fn launch_browser_session(
         custom_args.push(start_url.clone());
     }
 
-    let headless = req.headless.unwrap_or(app_settings.browser.headless);
-    let default_browser = if app_settings.browser.default_type.is_empty() {
-        "chromium".to_string()
-    } else {
-        app_settings.browser.default_type.clone()
-    };
-
     let profile_ext_ids = db_extensions.unwrap_or_default();
     let resolved_ext_paths = browser::resolve_profile_extension_paths(&profile_ext_ids).await;
     let ext_path_strings: Vec<String> = resolved_ext_paths
@@ -356,12 +369,17 @@ pub(crate) async fn launch_browser_session(
         .collect();
 
     let mut manager = BrowserManager::new(BrowserManagerOptions {
-        default_browser,
+        default_browser: "chromium".to_string(),
+        runtime_version: app_settings.engine.runtime_version.clone(),
         browser_id: browser_id.clone(),
         headless,
         extension_paths: ext_path_strings,
         custom_args,
         user_data_dir: Some(target_dir.to_string_lossy().to_string()),
+        launch_timeout_secs: u64::from(app_settings.lifecycle.launch_timeout_secs),
+        graceful_shutdown_timeout_ms: u64::from(
+            app_settings.lifecycle.graceful_shutdown_timeout_secs,
+        ) * 1000,
     });
 
     let ws_url = manager
@@ -476,12 +494,26 @@ pub async fn stop_browser(
         .join(&browsers_base_path)
         .join(&browser_id);
 
+    let auto_clear_cache = state
+        .db
+        .read(|db| {
+            Ok(db
+                .settings()
+                .get_settings()
+                .unwrap_or_default()
+                .lifecycle
+                .auto_clear_cache_on_stop)
+        })
+        .await
+        .unwrap_or(true);
+
     if is_force {
         crate::core::browser::manager::kill_browser_processes(&browser_id, pid).await;
         crate::core::browser::manager::sanitize_browser_profile(&target_dir, true).await;
     } else {
         crate::core::browser::manager::graceful_stop_browser(&browser_id, pid).await;
-        crate::core::browser::manager::sanitize_browser_profile(&target_dir, false).await;
+        crate::core::browser::manager::sanitize_browser_profile(&target_dir, !auto_clear_cache)
+            .await;
     }
 
     {

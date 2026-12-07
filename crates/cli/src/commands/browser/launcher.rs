@@ -244,6 +244,7 @@ pub async fn launch_browser(
             debugging_port: effective_port,
             extension_paths: extension_paths.clone(),
             custom_args: custom_args.clone(),
+            ..Default::default()
         });
 
     if effective_detach {

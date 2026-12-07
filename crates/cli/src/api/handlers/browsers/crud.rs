@@ -669,12 +669,9 @@ async fn perform_delete_browser(
 
             let mut cleared_default = false;
             if let Ok(mut settings) = db.settings().get_settings()
-                && settings.browser.get_default_profile_for(&ws_for_write)
-                    == Some(id_for_write.as_str())
+                && settings.get_default_profile_for(&ws_for_write) == Some(id_for_write.as_str())
             {
-                settings
-                    .browser
-                    .set_default_profile_for(&ws_for_write, None);
+                settings.set_default_profile_for(&ws_for_write, None);
                 let _ = db.settings().save_settings(&settings);
                 cleared_default = true;
             }
@@ -874,7 +871,8 @@ pub async fn clone_browser(
         )));
     }
 
-    let target_workspace = match validate_optional_workspace_id(req.target_workspace_id.as_deref())? {
+    let target_workspace = match validate_optional_workspace_id(req.target_workspace_id.as_deref())?
+    {
         Some(t) => t,
         None => source.workspace_id.clone(),
     };
@@ -1043,12 +1041,9 @@ pub async fn move_browser(
 
             let mut settings = db.settings().get_settings().unwrap_or_default();
             if old_workspace != target_ws_clone
-                && settings.browser.get_default_profile_for(&old_workspace)
-                    == Some(id_clone.as_str())
+                && settings.get_default_profile_for(&old_workspace) == Some(id_clone.as_str())
             {
-                settings
-                    .browser
-                    .set_default_profile_for(&old_workspace, None);
+                settings.set_default_profile_for(&old_workspace, None);
                 let _ = db.settings().save_settings(&settings);
             }
 
@@ -1215,9 +1210,7 @@ pub async fn set_default_browser(
             };
 
             let mut settings = db.settings().get_settings().unwrap_or_default();
-            settings
-                .browser
-                .set_default_profile_for(&workspace_id, Some(id_clone));
+            settings.set_default_profile_for(&workspace_id, Some(id_clone));
             db.settings()
                 .save_settings(&settings)
                 .map_err(|e| ApiError::DatabaseError(e.to_string()))?;

@@ -3,8 +3,8 @@
 use crate::cli::WorkspaceSubcommands;
 use crate::commands::browser::{active_daemon_base_url, daemon_http_client};
 use crate::infrastructure::db::{
-    CreateWorkspaceRecord, DeleteWorkspaceOutcome, WorkspaceRecord,
-    is_valid_workspace_slug, normalize_workspace_slug, open_persistent_db,
+    CreateWorkspaceRecord, DeleteWorkspaceOutcome, WorkspaceRecord, is_valid_workspace_slug,
+    normalize_workspace_slug, open_persistent_db,
 };
 use crate::ui::{Column, Notify, Table};
 use serde::Deserialize;

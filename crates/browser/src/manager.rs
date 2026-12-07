@@ -72,11 +72,30 @@ pub async fn reap_exited_browsers() -> Vec<String> {
 #[derive(Debug, Clone)]
 pub struct BrowserManagerOptions {
     pub default_browser: String,
+    pub runtime_version: Option<String>,
     pub browser_id: String,
     pub headless: bool,
     pub extension_paths: Vec<String>,
     pub custom_args: Vec<String>,
     pub user_data_dir: Option<String>,
+    pub launch_timeout_secs: u64,
+    pub graceful_shutdown_timeout_ms: u64,
+}
+
+impl Default for BrowserManagerOptions {
+    fn default() -> Self {
+        Self {
+            default_browser: "chromium".to_string(),
+            runtime_version: None,
+            browser_id: String::new(),
+            headless: false,
+            extension_paths: Vec::new(),
+            custom_args: Vec::new(),
+            user_data_dir: None,
+            launch_timeout_secs: 30,
+            graceful_shutdown_timeout_ms: 5000,
+        }
+    }
 }
 
 pub struct BrowserManager {
@@ -97,8 +116,10 @@ impl BrowserManager {
     }
 
     pub async fn launch(&mut self) -> Result<String> {
-        let executable_path =
-            crate::resolver::resolve_executable_path(&self.options.default_browser).await?;
+        let executable_path = crate::resolver::resolve_runtime_executable_path(
+            self.options.runtime_version.as_deref(),
+        )
+        .await?;
 
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
         let debugging_port = listener.local_addr()?.port();
@@ -176,6 +197,8 @@ impl BrowserManager {
             debugging_port,
             extension_paths: final_ext_paths,
             custom_args,
+            launch_timeout_secs: self.options.launch_timeout_secs,
+            graceful_shutdown_timeout_ms: self.options.graceful_shutdown_timeout_ms,
         });
 
         let ws_url = launcher.launch().await?;

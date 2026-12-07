@@ -1,3 +1,4 @@
+pub mod admission;
 pub mod archive;
 pub mod importer;
 pub mod pid_tracker;

@@ -407,11 +407,7 @@ pub async fn delete_workspace(
             };
 
             if let Ok(mut settings) = db.settings().get_settings()
-                && settings
-                    .browser
-                    .default_profiles
-                    .remove(&id_for_delete)
-                    .is_some()
+                && settings.workspace_defaults.remove(&id_for_delete).is_some()
             {
                 let _ = db.settings().save_settings(&settings);
             }

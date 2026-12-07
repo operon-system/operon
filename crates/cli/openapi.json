@@ -609,12 +609,12 @@
         "tags": [
           "Browsers"
         ],
-        "summary": "Get current browser engine and grid settings",
-        "description": "Retrieves current daemon browser configuration including Grid Matrix layout and default browser launch preferences.",
+        "summary": "Get browser engine, hardware guard, and grid settings",
+        "description": "Returns the current browser engine configuration, hardware safety limits, grid matrix layout, network defaults, and lifecycle rules.",
         "operationId": "get_browsers_settings",
         "responses": {
           "200": {
-            "description": "Current browser engine and grid settings",
+            "description": "Current browser settings",
             "content": {
               "application/json": {
                 "schema": {
@@ -639,8 +639,8 @@
         "tags": [
           "Browsers"
         ],
-        "summary": "Overwrite browser engine and grid settings",
-        "description": "Replaces the browser configuration and persists new grid matrix and browser launch defaults.",
+        "summary": "Overwrite browser settings",
+        "description": "Validates and persists full browser engine, resource guard, grid, optimization, network, and lifecycle settings.",
         "operationId": "update_browsers_settings",
         "requestBody": {
           "content": {
@@ -689,8 +689,8 @@
         "tags": [
           "Browsers"
         ],
-        "summary": "Partially update browser engine and grid settings",
-        "description": "Selectively updates sections of browser settings (grid matrix rows/columns, display bounds, or browser defaults) without overwriting other properties.",
+        "summary": "Partially update browser settings",
+        "description": "Selectively updates browser settings sections without overwriting other properties.",
         "operationId": "patch_browsers_settings",
         "requestBody": {
           "content": {
@@ -1662,6 +1662,16 @@
           },
           "409": {
             "description": "Profile is currently locked on Cloud by another device",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Host concurrency limit or hardware safety guard reached",
             "content": {
               "application/json": {
                 "schema": {
@@ -3827,89 +3837,172 @@
           "workspaceId": "550e8400-e29b-41d4-a716-446655440000"
         }
       },
-      "BrowserSettings": {
+      "BrowsersSettings": {
         "type": "object",
-        "required": [
-          "default_type",
-          "headless"
-        ],
         "properties": {
-          "default_profile_id": {
-            "type": [
-              "string",
-              "null"
-            ]
+          "engine": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/EngineSettings"
+              }
+            ],
+            "default": {
+              "extraFlags": [],
+              "headless": false,
+              "runtimeVersion": null,
+              "type": "chromium",
+              "userAgent": null
+            }
           },
-          "default_profiles": {
+          "grid": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/GridSettings"
+              }
+            ],
+            "default": {
+              "behavior": {
+                "autoRecycleSlots": true,
+                "enforceCdpBounds": true,
+                "scaleFactor": 1.0
+              },
+              "display": {
+                "margin": 8,
+                "monitorIndex": 0,
+                "offsetX": 0,
+                "offsetY": 0,
+                "screenHeight": 1080,
+                "screenWidth": 1920
+              },
+              "enabled": true,
+              "matrix": {
+                "columns": 3,
+                "rows": 2
+              }
+            }
+          },
+          "lifecycle": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/LifecycleSettings"
+              }
+            ],
+            "default": {
+              "autoClearCacheOnStop": true,
+              "gracefulShutdownTimeoutSecs": 5,
+              "idleSessionTimeoutSecs": 0,
+              "launchTimeoutSecs": 30
+            }
+          },
+          "network": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/NetworkSettings"
+              }
+            ],
+            "default": {
+              "bypassList": null,
+              "proxyFailClosed": true,
+              "proxyProbeTimeoutSecs": 10,
+              "webrtcMode": "proxy_shielded"
+            }
+          },
+          "optimization": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/OptimizationSettings"
+              }
+            ],
+            "default": {
+              "blockImages": false,
+              "disableDevShmUsage": true,
+              "disableGpu": false,
+              "diskCacheSizeMb": 0,
+              "muteAudio": true
+            }
+          },
+          "resources": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ResourceSettings"
+              }
+            ],
+            "default": {
+              "cpuThreads": 0,
+              "jsHeapLimitMb": 0,
+              "launchStaggerMs": 500,
+              "maxConcurrentSessions": 0,
+              "maxCpuPercent": 90,
+              "minFreeMemoryMb": 1024
+            }
+          },
+          "workspaceDefaults": {
             "type": "object",
+            "default": {},
             "additionalProperties": {
               "type": "string"
             },
             "propertyNames": {
               "type": "string"
             }
-          },
-          "default_type": {
-            "type": "string"
-          },
-          "default_user_agent": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "executable_path": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "headless": {
-            "type": "boolean"
-          }
-        }
-      },
-      "BrowsersSettings": {
-        "type": "object",
-        "required": [
-          "grid",
-          "browser"
-        ],
-        "properties": {
-          "browser": {
-            "$ref": "#/components/schemas/BrowserSettings"
-          },
-          "grid": {
-            "$ref": "#/components/schemas/GridSettings"
           }
         },
         "example": {
-          "browser": {
-            "default_type": "chromium",
-            "default_user_agent": null,
-            "executable_path": null,
-            "headless": false
+          "engine": {
+            "extraFlags": [],
+            "headless": false,
+            "runtimeVersion": null,
+            "type": "chromium",
+            "userAgent": null
           },
           "grid": {
             "behavior": {
-              "auto_recycle_slots": true,
-              "enforce_cdp_bounds": true,
-              "scale_factor": 1.0
+              "autoRecycleSlots": true,
+              "enforceCdpBounds": true,
+              "scaleFactor": 1.0
             },
             "display": {
               "margin": 8,
-              "monitor_index": 0,
-              "offset_x": 0,
-              "offset_y": 0,
-              "screen_height": 1080,
-              "screen_width": 1920
+              "monitorIndex": 0,
+              "offsetX": 0,
+              "offsetY": 0,
+              "screenHeight": 1080,
+              "screenWidth": 1920
             },
             "enabled": true,
             "matrix": {
               "columns": 3,
               "rows": 2
             }
-          }
+          },
+          "lifecycle": {
+            "autoClearCacheOnStop": true,
+            "gracefulShutdownTimeoutSecs": 5,
+            "idleSessionTimeoutSecs": 0,
+            "launchTimeoutSecs": 30
+          },
+          "network": {
+            "bypassList": null,
+            "proxyFailClosed": true,
+            "proxyProbeTimeoutSecs": 10,
+            "webrtcMode": "proxy_shielded"
+          },
+          "optimization": {
+            "blockImages": false,
+            "disableDevShmUsage": true,
+            "disableGpu": false,
+            "diskCacheSizeMb": 0,
+            "muteAudio": true
+          },
+          "resources": {
+            "cpuThreads": 0,
+            "jsHeapLimitMb": 0,
+            "launchStaggerMs": 500,
+            "maxConcurrentSessions": 0,
+            "maxCpuPercent": 90,
+            "minFreeMemoryMb": 1024
+          },
+          "workspaceDefaults": {}
         }
       },
       "BulkUpdateTasksRequest": {
@@ -4660,41 +4753,39 @@
       },
       "DisplaySettings": {
         "type": "object",
-        "required": [
-          "screen_width",
-          "screen_height",
-          "offset_x",
-          "offset_y",
-          "margin",
-          "monitor_index"
-        ],
         "properties": {
           "margin": {
             "type": "integer",
             "format": "int32",
+            "default": 8,
             "minimum": 0
           },
-          "monitor_index": {
+          "monitorIndex": {
             "type": "integer",
             "format": "int32",
+            "default": 0,
             "minimum": 0
           },
-          "offset_x": {
-            "type": "integer",
-            "format": "int32"
-          },
-          "offset_y": {
-            "type": "integer",
-            "format": "int32"
-          },
-          "screen_height": {
+          "offsetX": {
             "type": "integer",
             "format": "int32",
+            "default": 0
+          },
+          "offsetY": {
+            "type": "integer",
+            "format": "int32",
+            "default": 0
+          },
+          "screenHeight": {
+            "type": "integer",
+            "format": "int32",
+            "default": 1080,
             "minimum": 0
           },
-          "screen_width": {
+          "screenWidth": {
             "type": "integer",
             "format": "int32",
+            "default": 1920,
             "minimum": 0
           }
         }
@@ -4757,6 +4848,42 @@
           },
           "version": {
             "type": "string"
+          }
+        }
+      },
+      "EngineSettings": {
+        "type": "object",
+        "properties": {
+          "extraFlags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "default": []
+          },
+          "headless": {
+            "type": "boolean",
+            "default": false
+          },
+          "runtimeVersion": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional installed antidetect runtime version under ~/.operon/browser/runtimes/",
+            "default": null
+          },
+          "type": {
+            "type": "string",
+            "description": "Locked antidetect engine identifier (\"chromium\")",
+            "default": "chromium"
+          },
+          "userAgent": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null
           }
         }
       },
@@ -4881,63 +5008,83 @@
       },
       "GridBehavior": {
         "type": "object",
-        "required": [
-          "auto_recycle_slots",
-          "enforce_cdp_bounds",
-          "scale_factor"
-        ],
         "properties": {
-          "auto_recycle_slots": {
-            "type": "boolean"
+          "autoRecycleSlots": {
+            "type": "boolean",
+            "default": true
           },
-          "enforce_cdp_bounds": {
-            "type": "boolean"
+          "enforceCdpBounds": {
+            "type": "boolean",
+            "default": true
           },
-          "scale_factor": {
+          "scaleFactor": {
             "type": "number",
-            "format": "double"
+            "format": "double",
+            "default": 1.0
           }
         }
       },
       "GridMatrix": {
         "type": "object",
-        "required": [
-          "columns",
-          "rows"
-        ],
         "properties": {
           "columns": {
             "type": "integer",
             "format": "int32",
+            "default": 3,
             "minimum": 0
           },
           "rows": {
             "type": "integer",
             "format": "int32",
+            "default": 2,
             "minimum": 0
           }
         }
       },
       "GridSettings": {
         "type": "object",
-        "required": [
-          "enabled",
-          "matrix",
-          "display",
-          "behavior"
-        ],
         "properties": {
           "behavior": {
-            "$ref": "#/components/schemas/GridBehavior"
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/GridBehavior"
+              }
+            ],
+            "default": {
+              "autoRecycleSlots": true,
+              "enforceCdpBounds": true,
+              "scaleFactor": 1.0
+            }
           },
           "display": {
-            "$ref": "#/components/schemas/DisplaySettings"
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/DisplaySettings"
+              }
+            ],
+            "default": {
+              "margin": 8,
+              "monitorIndex": 0,
+              "offsetX": 0,
+              "offsetY": 0,
+              "screenHeight": 1080,
+              "screenWidth": 1920
+            }
           },
           "enabled": {
-            "type": "boolean"
+            "type": "boolean",
+            "default": true
           },
           "matrix": {
-            "$ref": "#/components/schemas/GridMatrix"
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/GridMatrix"
+              }
+            ],
+            "default": {
+              "columns": 3,
+              "rows": 2
+            }
           }
         }
       },
@@ -5079,6 +5226,37 @@
           }
         }
       },
+      "LifecycleSettings": {
+        "type": "object",
+        "properties": {
+          "autoClearCacheOnStop": {
+            "type": "boolean",
+            "description": "Purge volatile Cache/Code Cache/GPUCache on graceful stop (preserves cookies)",
+            "default": true
+          },
+          "gracefulShutdownTimeoutSecs": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Wait seconds on graceful close so cookies flush before killing tree (1..=30)",
+            "default": 5,
+            "minimum": 0
+          },
+          "idleSessionTimeoutSecs": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Auto-stop idle sessions after N seconds with no CDP/job activity (0 = disabled)",
+            "default": 0,
+            "minimum": 0
+          },
+          "launchTimeoutSecs": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Max seconds waiting for Chromium CDP endpoint readiness (10..=120)",
+            "default": 30,
+            "minimum": 0
+          }
+        }
+      },
       "ListDriversResponse": {
         "type": "object",
         "required": [
@@ -5105,12 +5283,24 @@
           "os",
           "osVersion",
           "cpuArch",
+          "cpuCores",
+          "cpuThreads",
           "totalMemory"
         ],
         "properties": {
           "cpuArch": {
             "type": "string",
             "description": "CPU hardware architecture"
+          },
+          "cpuCores": {
+            "type": "integer",
+            "description": "Physical CPU core count",
+            "minimum": 0
+          },
+          "cpuThreads": {
+            "type": "integer",
+            "description": "Logical CPU thread count",
+            "minimum": 0
           },
           "hostname": {
             "type": "string",
@@ -5157,6 +5347,68 @@
         "properties": {
           "targetWorkspaceId": {
             "type": "string"
+          }
+        }
+      },
+      "NetworkSettings": {
+        "type": "object",
+        "properties": {
+          "bypassList": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional proxy bypass hosts merged cleanly while preserving loopback exemptions",
+            "default": null
+          },
+          "proxyFailClosed": {
+            "type": "boolean",
+            "description": "Never fall back to direct egress if profile proxy fails probe or bind",
+            "default": true
+          },
+          "proxyProbeTimeoutSecs": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Pre-launch proxy probe timeout in seconds (2..=60)",
+            "default": 10,
+            "minimum": 0
+          },
+          "webrtcMode": {
+            "type": "string",
+            "description": "Default WebRTC policy: \"proxy_shielded\" | \"disabled\" | \"default\"",
+            "default": "proxy_shielded"
+          }
+        }
+      },
+      "OptimizationSettings": {
+        "type": "object",
+        "properties": {
+          "blockImages": {
+            "type": "boolean",
+            "description": "Scraping/headless flag (alters fingerprint): disable image loading",
+            "default": false
+          },
+          "disableDevShmUsage": {
+            "type": "boolean",
+            "description": "Safe antidetect flag on Linux/Docker: use /tmp instead of 64MB /dev/shm",
+            "default": true
+          },
+          "disableGpu": {
+            "type": "boolean",
+            "description": "Headless/scraping flag (alters Canvas/WebGL fingerprint): disable GPU compositing",
+            "default": false
+          },
+          "diskCacheSizeMb": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Optional per-profile disk cache cap in MB (0 = Chromium default)",
+            "default": 0,
+            "minimum": 0
+          },
+          "muteAudio": {
+            "type": "boolean",
+            "description": "Safe antidetect flag: mute audio output (--mute-audio)",
+            "default": true
           }
         }
       },
@@ -5727,6 +5979,53 @@
           },
           "summary": {
             "$ref": "#/components/schemas/SeedSummary"
+          }
+        }
+      },
+      "ResourceSettings": {
+        "type": "object",
+        "properties": {
+          "cpuThreads": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Renderer thread/process ceiling per browser (0 = auto)",
+            "default": 0,
+            "minimum": 0
+          },
+          "jsHeapLimitMb": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Optional V8 old-space heap limit in MB per renderer (0 = Chromium default)",
+            "default": 0,
+            "minimum": 0
+          },
+          "launchStaggerMs": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Minimum delay in ms between sequential Chromium launches (0..=10000)",
+            "default": 500,
+            "minimum": 0
+          },
+          "maxConcurrentSessions": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Max active browser sessions allowed concurrently (0 = auto)",
+            "default": 0,
+            "minimum": 0
+          },
+          "maxCpuPercent": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Refuse new sessions while host CPU load stays at or above this percentage (0 = disable guard)",
+            "default": 90,
+            "minimum": 0
+          },
+          "minFreeMemoryMb": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Refuse new sessions when host free RAM drops below this MB floor (0 = disable guard)",
+            "default": 1024,
+            "minimum": 0
           }
         }
       },
@@ -6397,63 +6696,16 @@
           }
         }
       },
-      "UpdateBrowserSettingsRequest": {
-        "type": "object",
-        "properties": {
-          "default_profile_id": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "default_profiles": {
-            "type": [
-              "object",
-              "null"
-            ],
-            "additionalProperties": {
-              "type": "string"
-            },
-            "propertyNames": {
-              "type": "string"
-            }
-          },
-          "default_type": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "default_user_agent": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "executable_path": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "headless": {
-            "type": [
-              "boolean",
-              "null"
-            ]
-          }
-        }
-      },
       "UpdateBrowsersSettingsRequest": {
         "type": "object",
         "properties": {
-          "browser": {
+          "engine": {
             "oneOf": [
               {
                 "type": "null"
               },
               {
-                "$ref": "#/components/schemas/UpdateBrowserSettingsRequest"
+                "$ref": "#/components/schemas/UpdateEngineSettingsRequest"
               }
             ]
           },
@@ -6466,6 +6718,58 @@
                 "$ref": "#/components/schemas/UpdateGridSettingsRequest"
               }
             ]
+          },
+          "lifecycle": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/UpdateLifecycleSettingsRequest"
+              }
+            ]
+          },
+          "network": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/UpdateNetworkSettingsRequest"
+              }
+            ]
+          },
+          "optimization": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/UpdateOptimizationSettingsRequest"
+              }
+            ]
+          },
+          "resources": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/UpdateResourceSettingsRequest"
+              }
+            ]
+          },
+          "workspaceDefaults": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
           }
         }
       },
@@ -6480,7 +6784,7 @@
             "format": "int32",
             "minimum": 0
           },
-          "monitor_index": {
+          "monitorIndex": {
             "type": [
               "integer",
               "null"
@@ -6488,21 +6792,21 @@
             "format": "int32",
             "minimum": 0
           },
-          "offset_x": {
+          "offsetX": {
             "type": [
               "integer",
               "null"
             ],
             "format": "int32"
           },
-          "offset_y": {
+          "offsetY": {
             "type": [
               "integer",
               "null"
             ],
             "format": "int32"
           },
-          "screen_height": {
+          "screenHeight": {
             "type": [
               "integer",
               "null"
@@ -6510,13 +6814,51 @@
             "format": "int32",
             "minimum": 0
           },
-          "screen_width": {
+          "screenWidth": {
             "type": [
               "integer",
               "null"
             ],
             "format": "int32",
             "minimum": 0
+          }
+        }
+      },
+      "UpdateEngineSettingsRequest": {
+        "type": "object",
+        "properties": {
+          "extraFlags": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            }
+          },
+          "headless": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "runtimeVersion": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "type": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "userAgent": {
+            "type": [
+              "string",
+              "null"
+            ]
           }
         }
       },
@@ -6537,19 +6879,19 @@
       "UpdateGridBehaviorRequest": {
         "type": "object",
         "properties": {
-          "auto_recycle_slots": {
+          "autoRecycleSlots": {
             "type": [
               "boolean",
               "null"
             ]
           },
-          "enforce_cdp_bounds": {
+          "enforceCdpBounds": {
             "type": [
               "boolean",
               "null"
             ]
           },
-          "scale_factor": {
+          "scaleFactor": {
             "type": [
               "number",
               "null"
@@ -6617,6 +6959,162 @@
                 "$ref": "#/components/schemas/UpdateGridMatrixRequest"
               }
             ]
+          }
+        }
+      },
+      "UpdateLifecycleSettingsRequest": {
+        "type": "object",
+        "properties": {
+          "autoClearCacheOnStop": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "gracefulShutdownTimeoutSecs": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 0
+          },
+          "idleSessionTimeoutSecs": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 0
+          },
+          "launchTimeoutSecs": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 0
+          }
+        }
+      },
+      "UpdateNetworkSettingsRequest": {
+        "type": "object",
+        "properties": {
+          "bypassList": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "proxyFailClosed": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "proxyProbeTimeoutSecs": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 0
+          },
+          "webrtcMode": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "UpdateOptimizationSettingsRequest": {
+        "type": "object",
+        "properties": {
+          "blockImages": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "disableDevShmUsage": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "disableGpu": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "diskCacheSizeMb": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 0
+          },
+          "muteAudio": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          }
+        }
+      },
+      "UpdateResourceSettingsRequest": {
+        "type": "object",
+        "properties": {
+          "cpuThreads": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 0
+          },
+          "jsHeapLimitMb": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 0
+          },
+          "launchStaggerMs": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 0
+          },
+          "maxConcurrentSessions": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 0
+          },
+          "maxCpuPercent": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 0
+          },
+          "minFreeMemoryMb": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 0
           }
         }
       },

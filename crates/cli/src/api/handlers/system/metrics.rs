@@ -70,6 +70,10 @@ pub async fn get_system_info(State(state): State<crate::AppState>) -> impl IntoR
         }
     };
     let total_memory = sys.total_memory();
+    let cpu_threads = sys.cpus().len().max(1);
+    let cpu_cores = sysinfo::System::physical_core_count()
+        .unwrap_or(cpu_threads)
+        .max(1);
 
     let active_runners = {
         let guard = browser::connected_browsers().read().await;
@@ -88,6 +92,8 @@ pub async fn get_system_info(State(state): State<crate::AppState>) -> impl IntoR
                 os,
                 os_version,
                 cpu_arch,
+                cpu_cores,
+                cpu_threads,
                 total_memory,
             },
             active_runners,
