@@ -17,10 +17,11 @@ Local-first browser manager and Chrome DevTools Protocol (CDP) server in Rust.
 
 ## Overview
 
-Operon is a local-first browser manager and Chrome DevTools Protocol (CDP) server written in Rust. It uses a Supabase cloud control plane and a Vue 3 and Tauri v2 Console (`host shell`, `kernel`, `micro-app`).
+Operon is a free, offline-first browser manager and Chrome DevTools Protocol (CDP) server written in Rust. It uses a local SQLite database, a Vue 3 and Tauri v2 `console` (`host shell`, `kernel`, `micro-app`), and optional Cloud sync ports.
 
-- **Docs & Specs:** [docs/README.md](docs/README.md)
-- **Standard Glossary:** [GLOSSARY.json](GLOSSARY.json)
+- Docs and specs: [docs/README.md](docs/README.md)
+- Newcomer workspace Q&A: [docs/WORKSPACE_QNA.md](docs/WORKSPACE_QNA.md)
+- Standard glossary: [GLOSSARY.json](GLOSSARY.json)
 
 ## Structure
 
@@ -28,7 +29,7 @@ Operon is a local-first browser manager and Chrome DevTools Protocol (CDP) serve
 operon/
 ├── .github/             # Centralized CI/CD workflows
 ├── crates/              # Rust workspace (cli, browser)
-├── console/             # Submodule (operon-system/console) — Vue 3 host shell, micro-apps, Tauri v2
+├── console/             # Submodule (operon-system/console) for Vue 3 host shell, micro-apps, Tauri v2
 ├── docs/                # Glossary, ADRs, specs, index (docs/README.md)
 └── docker-compose.yml   # Local stack
 ```
