@@ -60,11 +60,67 @@ pub struct CiLogsQuery {
     pub include_content: Option<bool>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct RawHistoryFile {
     #[serde(default)]
     entries: Vec<CiRunHistoryEntry>,
+}
+
+struct HistoryLockGuard(PathBuf);
+
+impl Drop for HistoryLockGuard {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
+}
+
+fn acquire_history_lock(runs_dir: &Path) -> Result<HistoryLockGuard, ApiError> {
+    std::fs::create_dir_all(runs_dir)
+        .map_err(|e| ApiError::ExecutionFailed(format!("Failed to prepare runs dir: {e}")))?;
+    let lock_path = runs_dir.join(".history.lock");
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    loop {
+        match std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&lock_path)
+        {
+            Ok(_) => return Ok(HistoryLockGuard(lock_path)),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+                if let Ok(meta) = std::fs::metadata(&lock_path)
+                    && let Ok(modified) = meta.modified()
+                    && modified
+                        .elapsed()
+                        .is_ok_and(|age| age > std::time::Duration::from_secs(30))
+                {
+                    let _ = std::fs::remove_file(&lock_path);
+                    continue;
+                }
+                if std::time::Instant::now() >= deadline {
+                    return Err(ApiError::ExecutionFailed(
+                        "Timed out waiting for CI history lock".to_string(),
+                    ));
+                }
+                std::thread::sleep(std::time::Duration::from_millis(25));
+            }
+            Err(e) => {
+                return Err(ApiError::ExecutionFailed(format!(
+                    "Failed to lock CI history: {e}"
+                )));
+            }
+        }
+    }
+}
+
+fn write_json_atomic(path: &Path, body: &str) -> Result<(), ApiError> {
+    let tmp = path.with_extension(format!("json.tmp.{}", std::process::id()));
+    std::fs::write(&tmp, body)
+        .map_err(|e| ApiError::ExecutionFailed(format!("Failed to write temp CI history: {e}")))?;
+    std::fs::rename(&tmp, path).map_err(|e| {
+        let _ = std::fs::remove_file(&tmp);
+        ApiError::ExecutionFailed(format!("Failed to replace CI history: {e}"))
+    })
 }
 
 #[derive(Debug, Serialize, Deserialize, ToSchema)]
@@ -217,7 +273,11 @@ fn read_run_history(ci_dir: &Path, include_content: bool) -> Vec<CiRunHistoryEnt
                 let log_path = runs_dir.join(&entry.log_file);
                 if include_content {
                     entry.content = std::fs::read_to_string(&log_path).unwrap_or_default();
-                } else {
+                } else if entry.status == "running"
+                    || entry.jobs_count.is_none()
+                    || entry.error_count.is_none()
+                    || entry.warn_count.is_none()
+                {
                     let (jobs, errors, warns) = summarize_run_log_metrics(&log_path);
                     entry.jobs_count = Some(jobs);
                     entry.error_count = Some(errors);
@@ -505,30 +565,31 @@ fn delete_ci_log_in_dir(logs_dir: &Path, run_id: &str) -> Result<usize, ApiError
     let runs_dir = logs_dir.join("runs");
     let history_path = runs_dir.join("history.json");
 
-    if let Ok(raw) = std::fs::read_to_string(&history_path)
-        && let Ok(mut doc) = serde_json::from_str::<serde_json::Value>(&raw)
-        && let Some(entries) = doc.get_mut("entries").and_then(|v| v.as_array_mut())
-    {
-        let before = entries.len();
-        entries.retain(|entry| {
-            let matches = entry.get("runId").and_then(|v| v.as_str()) == Some(run_id);
-            if matches
-                && let Some(log_file) = entry.get("logFile").and_then(|v| v.as_str())
-                && is_safe_log_filename(log_file)
-            {
-                let _ = std::fs::remove_file(runs_dir.join(log_file));
+    if history_path.is_file() {
+        let _lock = acquire_history_lock(&runs_dir)?;
+        if let Ok(raw) = std::fs::read_to_string(&history_path)
+            && let Ok(mut doc) = serde_json::from_str::<serde_json::Value>(&raw)
+            && let Some(entries) = doc.get_mut("entries").and_then(|v| v.as_array_mut())
+        {
+            let before = entries.len();
+            entries.retain(|entry| {
+                let matches = entry.get("runId").and_then(|v| v.as_str()) == Some(run_id);
+                if matches
+                    && let Some(log_file) = entry.get("logFile").and_then(|v| v.as_str())
+                    && is_safe_log_filename(log_file)
+                {
+                    let _ = std::fs::remove_file(runs_dir.join(log_file));
+                }
+                !matches
+            });
+            let removed = before.saturating_sub(entries.len());
+            if removed > 0 {
+                let serialized = serde_json::to_string_pretty(&doc).map_err(|err| {
+                    ApiError::ExecutionFailed(format!("Failed to serialize CI history: {err}"))
+                })?;
+                write_json_atomic(&history_path, &format!("{serialized}\n"))?;
+                return Ok(removed);
             }
-            !matches
-        });
-        let removed = before.saturating_sub(entries.len());
-        if removed > 0 {
-            let serialized = serde_json::to_string_pretty(&doc).map_err(|err| {
-                ApiError::ExecutionFailed(format!("Failed to serialize CI history: {err}"))
-            })?;
-            std::fs::write(&history_path, format!("{serialized}\n")).map_err(|err| {
-                ApiError::ExecutionFailed(format!("Failed to update CI history: {err}"))
-            })?;
-            return Ok(removed);
         }
     }
 
@@ -567,15 +628,18 @@ fn clear_ci_logs_in_dir(logs_dir: &Path) -> Result<usize, ApiError> {
             }
         }
         let history_path = runs_dir.join("history.json");
-        if let Ok(raw) = std::fs::read_to_string(&history_path)
-            && let Ok(mut doc) = serde_json::from_str::<serde_json::Value>(&raw)
-        {
-            if let Some(entries) = doc.get_mut("entries").and_then(|v| v.as_array_mut()) {
-                deleted = deleted.max(entries.len());
-                entries.clear();
-            }
-            if let Ok(serialized) = serde_json::to_string_pretty(&doc) {
-                let _ = std::fs::write(&history_path, format!("{serialized}\n"));
+        if history_path.is_file() {
+            let _lock = acquire_history_lock(&runs_dir)?;
+            if let Ok(raw) = std::fs::read_to_string(&history_path)
+                && let Ok(mut doc) = serde_json::from_str::<serde_json::Value>(&raw)
+            {
+                if let Some(entries) = doc.get_mut("entries").and_then(|v| v.as_array_mut()) {
+                    deleted = deleted.max(entries.len());
+                    entries.clear();
+                }
+                if let Ok(serialized) = serde_json::to_string_pretty(&doc) {
+                    write_json_atomic(&history_path, &format!("{serialized}\n"))?;
+                }
             }
         }
     }
@@ -709,6 +773,27 @@ mod tests {
                 .unwrap();
         assert_eq!(hist["nextRunNumber"], 3);
         assert_eq!(hist["entries"].as_array().unwrap().len(), 0);
+
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn read_run_history_prefers_cached_metrics_for_finished_runs() {
+        let tmp =
+            std::env::temp_dir().join(format!("operon_ci_metrics_test_{}", uuid::Uuid::new_v4()));
+        let runs_dir = tmp.join("runs");
+        std::fs::create_dir_all(&runs_dir).unwrap();
+        std::fs::write(
+            runs_dir.join("history.json"),
+            r#"{"nextRunNumber":2,"entries":[{"runNumber":1,"runId":"uuid-cached","workflowId":null,"jobId":null,"target":"core","title":"Core","gitRef":"main","status":"pass","startedAt":"2026-12-05T10:00:00Z","finishedAt":"2026-12-05T10:01:00Z","durationSeconds":12.3,"logFile":"missing-on-disk.log","jobsCount":3,"errorCount":1,"warnCount":2}]}"#,
+        )
+        .unwrap();
+
+        let entries = read_run_history(&tmp, false);
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].jobs_count, Some(3));
+        assert_eq!(entries[0].error_count, Some(1));
+        assert_eq!(entries[0].warn_count, Some(2));
 
         let _ = std::fs::remove_dir_all(&tmp);
     }

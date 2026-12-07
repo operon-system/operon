@@ -86,16 +86,7 @@ where
     );
     let max_time = timeout_secs.to_string();
     let output = tokio::process::Command::new(curl_bin)
-        .args([
-            "-fsSL",
-            "--noproxy",
-            "*",
-            "--max-time",
-            &max_time,
-            "-H",
-            &ua,
-            url,
-        ])
+        .args(["-fsSL", "--max-time", &max_time, "-H", &ua, url])
         .output()
         .await
         .map_err(|e| format!("Failed to spawn {}: {}", curl_bin, e))?;

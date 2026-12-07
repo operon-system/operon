@@ -252,3 +252,92 @@ async fn test_set_default_browser_per_workspace() {
         .unwrap();
     assert!(detail.is_default);
 }
+
+#[tokio::test]
+async fn test_profile_launch_lock_serializes_concurrent_calls() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    let active = Arc::new(AtomicUsize::new(0));
+    let max_seen = Arc::new(AtomicUsize::new(0));
+    let profile_id = format!("prf_lock_test_{}", uuid::Uuid::new_v4().simple());
+
+    let mut handles = Vec::new();
+    for _ in 0..4 {
+        let active_c = Arc::clone(&active);
+        let max_c = Arc::clone(&max_seen);
+        let pid = profile_id.clone();
+        handles.push(tokio::spawn(async move {
+            let lock =
+                crate::core::browser::worker_coordinator::get_browser_launcher_lock(&pid).await;
+            let _guard = lock.lock().await;
+            let prev = active_c.fetch_add(1, Ordering::SeqCst);
+            max_c.fetch_max(prev + 1, Ordering::SeqCst);
+            tokio::time::sleep(std::time::Duration::from_millis(15)).await;
+            active_c.fetch_sub(1, Ordering::SeqCst);
+        }));
+    }
+
+    for h in handles {
+        h.await.unwrap();
+    }
+    assert_eq!(max_seen.load(Ordering::SeqCst), 1);
+}
+
+#[tokio::test]
+async fn test_browser_proxy_credentials_encrypted_in_db_and_redacted_in_api() {
+    let tmp_root = std::env::temp_dir().join(format!("operon_proxy_sec_{}", uuid::Uuid::new_v4()));
+    let data_dir = tmp_root.join("data");
+    std::fs::create_dir_all(&data_dir).unwrap();
+
+    let mut cfg = AppConfig::load();
+    cfg.data_dir = data_dir.to_string_lossy().to_string();
+    let (tx, _rx) = tokio::sync::broadcast::channel(16);
+    let state = AppState {
+        db: OperonDbPool::new_in_memory().unwrap(),
+        config: Arc::new(cfg),
+        tx,
+        profile_sync: Arc::new(crate::core::ports::NoopProfileSync),
+        daemon_token: None,
+    };
+
+    let res = create_browser(
+        State(state.clone()),
+        Json(CreateBrowserRequest {
+            id: Some("prf_proxy_sec_1".to_string()),
+            name: "Proxy Secret Profile".to_string(),
+            proxy: Some("socks5://alice:s3cr3t@1.2.3.4:1080".to_string()),
+            ..Default::default()
+        }),
+    )
+    .await
+    .unwrap();
+
+    assert_eq!(
+        res.0.browser.as_ref().and_then(|b| b.proxy.as_deref()),
+        Some("socks5://***@1.2.3.4:1080")
+    );
+
+    let stored = state
+        .db
+        .read(|db| {
+            Ok(db
+                .browsers()
+                .get_browser("prf_proxy_sec_1")
+                .unwrap()
+                .unwrap())
+        })
+        .await
+        .unwrap();
+    let stored_proxy = stored.proxy.expect("proxy stored in db");
+    assert!(
+        stored_proxy.starts_with("enc:v1:"),
+        "expected encrypted proxy envelope in SQLite, got: {stored_proxy}"
+    );
+    assert!(!stored_proxy.contains("s3cr3t"));
+
+    let unsealed = crate::core::secrets::SecretStore::for_data_dir(&state.config.data_dir)
+        .unseal_proxy_uri(&stored_proxy);
+    assert_eq!(unsealed, "socks5://alice:s3cr3t@1.2.3.4:1080");
+
+    let _ = std::fs::remove_dir_all(&tmp_root);
+}

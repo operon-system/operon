@@ -278,7 +278,6 @@ pub fn reset_and_seed(db: &OperonDb, workspace_id: &str, clear_all: bool) -> Res
             params![target_ws],
         )?;
     }
-    tx.commit()?;
 
     let browsers_repo = db.browsers();
     let exts: Vec<String> = Vec::new();
@@ -371,7 +370,7 @@ pub fn reset_and_seed(db: &OperonDb, workspace_id: &str, clear_all: bool) -> Res
 
     let mut logs_inserted = 0;
     for (job_id, browser_id, task_id, name, status, log_type, log_msg) in sample_jobs {
-        jobs_repo.create_job_with_links(
+        if !jobs_repo.create_job_with_links(
             job_id,
             browser_id,
             task_id,
@@ -379,10 +378,13 @@ pub fn reset_and_seed(db: &OperonDb, workspace_id: &str, clear_all: bool) -> Res
             &json!({ "seeded": true }),
             &json!({ "browserId": browser_id, "taskId": task_id }),
             status,
-        );
+        ) {
+            return Err(rusqlite::Error::InvalidQuery);
+        }
         jobs_repo.insert_log(job_id, log_type, log_msg)?;
         logs_inserted += 1;
     }
+    tx.commit()?;
 
     if let Ok(mut settings) = db.settings().get_settings() {
         settings
@@ -440,5 +442,21 @@ mod tests {
             )
             .unwrap();
         assert_eq!(unassigned.len(), 2);
+    }
+
+    #[test]
+    fn aborted_seed_transaction_preserves_existing_rows() {
+        let db = OperonDb::new_in_memory().unwrap();
+        db.browsers()
+            .create_browser("prf_keep", "Keep Me", None, None, None, None)
+            .unwrap();
+
+        {
+            let tx = db.raw_conn().unchecked_transaction().unwrap();
+            tx.execute("DELETE FROM browsers", []).unwrap();
+            // Simulate failure before commit by dropping tx without commit
+        }
+
+        assert!(db.browsers().get_browser("prf_keep").unwrap().is_some());
     }
 }

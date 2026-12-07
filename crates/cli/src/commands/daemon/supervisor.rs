@@ -197,8 +197,44 @@ pub async fn check_status(
     }
 }
 
+pub fn is_daemon_start_cmd(args: &[String]) -> bool {
+    args.windows(2)
+        .any(|pair| matches!(pair[0].as_str(), "daemon" | "worker") && pair[1].as_str() == "start")
+}
+
+fn is_port_free(host: &str, port: u16) -> bool {
+    std::net::TcpListener::bind((host, port)).is_ok()
+}
+
+async fn wait_for_daemon_stopped(pids: &[u32], host: &str, port: u16) {
+    let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(5);
+    loop {
+        let any_alive = if pids.is_empty() {
+            false
+        } else {
+            let mut sys = sysinfo::System::new();
+            let sys_pids: Vec<sysinfo::Pid> = pids
+                .iter()
+                .map(|&p| sysinfo::Pid::from(p as usize))
+                .collect();
+            sys.refresh_processes(sysinfo::ProcessesToUpdate::Some(&sys_pids), false);
+            sys_pids.iter().any(|sp| sys.process(*sp).is_some())
+        };
+        if !any_alive && is_port_free(host, port) {
+            return;
+        }
+        if tokio::time::Instant::now() >= deadline {
+            return;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+}
+
 pub async fn stop_daemon(force: bool) -> Result<(), Box<dyn std::error::Error>> {
-    let _ = force;
+    stop_daemon_inner(force).await.map(|_| ())
+}
+
+async fn stop_daemon_inner(force: bool) -> Result<Vec<u32>, Box<dyn std::error::Error>> {
     let config = AppConfig::load();
     let pid_file = get_pid_file_path(&config.data_dir);
 
@@ -222,16 +258,12 @@ pub async fn stop_daemon(force: bool) -> Result<(), Box<dyn std::error::Error>> 
         }
         let name = proc.name().to_string_lossy();
         if is_valid_daemon_name(&name) {
-            let cmd = proc
+            let args: Vec<String> = proc
                 .cmd()
                 .iter()
-                .map(|s| s.to_string_lossy())
-                .collect::<Vec<_>>()
-                .join(" ");
-            if (cmd.contains("daemon") || cmd.contains("operon"))
-                && cmd.contains("start")
-                && !found_pids.contains(&p_u32)
-            {
+                .map(|s| s.to_string_lossy().to_string())
+                .collect();
+            if is_daemon_start_cmd(&args) && !found_pids.contains(&p_u32) {
                 found_pids.push(p_u32);
             }
         }
@@ -261,7 +293,7 @@ pub async fn stop_daemon(force: bool) -> Result<(), Box<dyn std::error::Error>> 
             card.print();
             println!();
             let _ = std::fs::remove_file(&pid_file);
-            return Ok(());
+            return Ok(Vec::new());
         }
     }
 
@@ -338,13 +370,14 @@ pub async fn stop_daemon(force: bool) -> Result<(), Box<dyn std::error::Error>> 
     card.print();
     println!();
 
-    Ok(())
+    Ok(terminated_pids)
 }
 
 pub async fn restart_daemon(detach: bool) -> Result<(), Box<dyn std::error::Error>> {
+    let config = AppConfig::load();
     crate::ui::Notify::info(crate::constants::MSG_SERVER_STOPPING);
-    let _ = stop_daemon(false).await;
-    tokio::time::sleep(std::time::Duration::from_millis(1200)).await;
+    let stopped_pids = stop_daemon_inner(false).await.unwrap_or_default();
+    wait_for_daemon_stopped(&stopped_pids, &config.server_host, config.server_port).await;
     crate::ui::Notify::info(crate::constants::MSG_SERVER_STARTING);
     run_server(None, None, detach, None, None).await
 }
@@ -642,5 +675,30 @@ mod tests {
         assert!(ensure_no_live_daemon_with(&pid_file, 1, |_| Some("opn".to_string())).is_err());
 
         let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn test_is_daemon_start_cmd_matches_only_daemon_start() {
+        let ok1: Vec<String> = ["operon", "daemon", "start"]
+            .into_iter()
+            .map(String::from)
+            .collect();
+        let ok2: Vec<String> = ["opn", "daemon", "start", "-p", "8765"]
+            .into_iter()
+            .map(String::from)
+            .collect();
+        let bad1: Vec<String> = ["operon", "browser", "start", "prf_123"]
+            .into_iter()
+            .map(String::from)
+            .collect();
+        let bad2: Vec<String> = ["operon", "daemon", "status"]
+            .into_iter()
+            .map(String::from)
+            .collect();
+
+        assert!(is_daemon_start_cmd(&ok1));
+        assert!(is_daemon_start_cmd(&ok2));
+        assert!(!is_daemon_start_cmd(&bad1));
+        assert!(!is_daemon_start_cmd(&bad2));
     }
 }

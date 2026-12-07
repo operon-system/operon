@@ -230,6 +230,15 @@ pub async fn create_proxy(
     };
 
     let tags = req.tags.as_deref().map(normalize_tags).unwrap_or_default();
+    let store = crate::core::secrets::SecretStore::for_data_dir(&state.config.data_dir);
+    let sealed_password = match password.as_deref() {
+        Some(pw) if !pw.is_empty() => Some(
+            store
+                .seal_value(pw)
+                .map_err(|e| ApiError::Internal(format!("Failed to encrypt proxy secret: {e}")))?,
+        ),
+        other => other.map(str::to_string),
+    };
     let id_clone = id.clone();
     let ws_clone = workspace_id.clone();
     let created = state
@@ -244,7 +253,7 @@ pub async fn create_proxy(
                     host: &host,
                     port,
                     username: username.as_deref(),
-                    password: password.as_deref(),
+                    password: sealed_password.as_deref(),
                     country_code: req.country_code.as_deref(),
                     tags: Some(&tags),
                 })
@@ -291,6 +300,17 @@ pub async fn patch_proxy(
     }
 
     let tags_opt = req.tags.as_deref().map(normalize_tags);
+    let store = crate::core::secrets::SecretStore::for_data_dir(&state.config.data_dir);
+    let sealed_password: Option<Option<String>> = match req.password {
+        None => None,
+        Some(None) => Some(None),
+        Some(Some(ref pw)) if !pw.is_empty() => {
+            Some(Some(store.seal_value(pw).map_err(|e| {
+                ApiError::Internal(format!("Failed to encrypt proxy secret: {e}"))
+            })?))
+        }
+        Some(Some(pw)) => Some(Some(pw)),
+    };
     let id_clone = id.clone();
     let updated = state
         .db
@@ -305,7 +325,7 @@ pub async fn patch_proxy(
                         host: req.host.as_deref(),
                         port: req.port,
                         username: req.username.as_ref().map(|o| o.as_deref()),
-                        password: req.password.as_ref().map(|o| o.as_deref()),
+                        password: sealed_password.as_ref().map(|o| o.as_deref()),
                         is_active: req.is_active,
                         tags: tags_opt.as_deref(),
                     },
@@ -389,12 +409,26 @@ pub async fn batch_import_proxies(
         ));
     }
 
+    let store = crate::core::secrets::SecretStore::for_data_dir(&state.config.data_dir);
+    let mut sealed_endpoints = Vec::with_capacity(endpoints.len());
+    for mut ep in endpoints {
+        if let Some(ref pw) = ep.password
+            && !pw.is_empty()
+        {
+            ep.password =
+                Some(store.seal_value(pw).map_err(|e| {
+                    ApiError::Internal(format!("Failed to encrypt proxy secret: {e}"))
+                })?);
+        }
+        sealed_endpoints.push(ep);
+    }
+
     let ws_clone = workspace_id.clone();
     let items = state
         .db
         .write(move |db| {
-            let mut created = Vec::with_capacity(endpoints.len());
-            for ep in endpoints {
+            let mut created = Vec::with_capacity(sealed_endpoints.len());
+            for ep in sealed_endpoints {
                 let id = format!("px_{}", &uuid::Uuid::new_v4().simple().to_string()[..12]);
                 db.proxies()
                     .create_proxy(&CreateProxyRecord {
@@ -451,7 +485,17 @@ pub async fn probe_pool_proxy(
         })
         .await?;
 
-    let probe = browser::ProxyProbe::probe(&rec.to_uri(), 6).await;
+    let store = crate::core::secrets::SecretStore::for_data_dir(&state.config.data_dir);
+    let unsealed_pw = match rec.password.as_deref() {
+        Some(pw) => Some(
+            store
+                .unseal_value(pw)
+                .map_err(|e| ApiError::Internal(format!("Failed to decrypt proxy secret: {e}")))?,
+        ),
+        None => None,
+    };
+    let probe =
+        browser::ProxyProbe::probe(&rec.to_uri_with_password(unsealed_pw.as_deref()), 6).await;
     let status_label = if probe.alive { "alive" } else { "dead" }.to_string();
     let id_for_write = id.clone();
     let updated = state

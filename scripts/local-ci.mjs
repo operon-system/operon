@@ -11,6 +11,7 @@ const SSOT_DIR = process.env.DATA_DIR?.trim() || path.join(os.homedir(), '.opero
 const LOGS_DIR = path.join(SSOT_DIR, 'logs', 'ci');
 const RUNS_DIR = path.join(LOGS_DIR, 'runs');
 const HISTORY_PATH = path.join(RUNS_DIR, 'history.json');
+const HISTORY_LOCK_PATH = path.join(RUNS_DIR, '.history.lock');
 const MAX_RUN_HISTORY = 20;
 const CACHE_PATH = path.join(LOGS_DIR, '.ci-cache.json');
 const SCANNED_WORKFLOWS = scanGithubWorkflows(ROOT);
@@ -72,6 +73,40 @@ function readHistory() {
   }
 }
 
+function withHistoryLock(fn) {
+  fs.mkdirSync(RUNS_DIR, { recursive: true });
+  const deadline = Date.now() + 5000;
+  let fd;
+  while (true) {
+    try {
+      fd = fs.openSync(HISTORY_LOCK_PATH, 'wx');
+      break;
+    } catch (err) {
+      if (err?.code !== 'EEXIST') throw err;
+      try {
+        const stat = fs.statSync(HISTORY_LOCK_PATH);
+        if (Date.now() - stat.mtimeMs > 30000) {
+          fs.rmSync(HISTORY_LOCK_PATH, { force: true });
+          continue;
+        }
+      } catch {
+        continue;
+      }
+      if (Date.now() >= deadline) {
+        throw new Error('Timed out waiting for CI history lock');
+      }
+      const sleepBuf = new Int32Array(new SharedArrayBuffer(4));
+      Atomics.wait(sleepBuf, 0, 0, 25);
+    }
+  }
+  try {
+    fs.closeSync(fd);
+    return fn();
+  } finally {
+    fs.rmSync(HISTORY_LOCK_PATH, { force: true });
+  }
+}
+
 function writeHistory(state) {
   fs.mkdirSync(RUNS_DIR, { recursive: true });
   while (state.entries.length > MAX_RUN_HISTORY) {
@@ -80,41 +115,80 @@ function writeHistory(state) {
       fs.rmSync(path.join(RUNS_DIR, dropped.logFile), { force: true });
     }
   }
-  fs.writeFileSync(HISTORY_PATH, `${JSON.stringify(state, null, 2)}\n`);
+  const tmpPath = `${HISTORY_PATH}.tmp.${process.pid}`;
+  fs.writeFileSync(tmpPath, `${JSON.stringify(state, null, 2)}\n`);
+  fs.renameSync(tmpPath, HISTORY_PATH);
+}
+
+function summarizeRunLogMetrics(logPath) {
+  try {
+    const lines = fs.readFileSync(logPath, 'utf8').split(/\r?\n/);
+    let jobsCount = 0;
+    let errorCount = 0;
+    let warnCount = 0;
+    for (const rawLine of lines) {
+      const t = rawLine.trimStart();
+      if (t.startsWith('=== local-ci:')) {
+        jobsCount += 1;
+      } else if (
+        t.startsWith('error:') ||
+        t.startsWith('error[') ||
+        t.startsWith('FAIL ') ||
+        t.startsWith('[FAIL ') ||
+        t.startsWith('TypeError:')
+      ) {
+        errorCount += 1;
+      } else if (t.startsWith('warning:') || t.startsWith('warning[')) {
+        warnCount += 1;
+      }
+    }
+    return { jobsCount: Math.max(jobsCount, 1), errorCount, warnCount };
+  } catch {
+    return { jobsCount: 0, errorCount: 0, warnCount: 0 };
+  }
 }
 
 function createHistoryEntry(meta) {
-  const state = readHistory();
-  const runNumber = state.nextRunNumber;
-  state.nextRunNumber += 1;
-  const logFile = `run-${runNumber}.log`;
-  const entry = {
-    durationSeconds: null,
-    finishedAt: null,
-    gitRef: readGitMeta(),
-    jobId: meta.jobId ?? null,
-    logFile,
-    runId: process.env.OPERON_RUN_ID?.trim() || crypto.randomUUID(),
-    runNumber,
-    startedAt: new Date().toISOString(),
-    status: 'running',
-    target: meta.target,
-    title: meta.title,
-    workflowId: meta.workflowId ?? null,
-  };
-  state.entries.unshift(entry);
-  writeHistory(state);
-  return { entry, logPath: path.join(RUNS_DIR, logFile) };
+  return withHistoryLock(() => {
+    const state = readHistory();
+    const runNumber = state.nextRunNumber;
+    state.nextRunNumber += 1;
+    const logFile = `run-${runNumber}.log`;
+    const entry = {
+      durationSeconds: null,
+      finishedAt: null,
+      gitRef: readGitMeta(),
+      jobId: meta.jobId ?? null,
+      logFile,
+      runId: process.env.OPERON_RUN_ID?.trim() || crypto.randomUUID(),
+      runNumber,
+      startedAt: new Date().toISOString(),
+      status: 'running',
+      target: meta.target,
+      title: meta.title,
+      workflowId: meta.workflowId ?? null,
+    };
+    state.entries.unshift(entry);
+    writeHistory(state);
+    return { entry, logPath: path.join(RUNS_DIR, logFile) };
+  });
 }
 
-function finalizeHistoryEntry(runId, status, durationSeconds) {
-  const state = readHistory();
-  const target = state.entries.find((e) => e.runId === runId);
-  if (!target) return;
-  target.status = status;
-  target.finishedAt = new Date().toISOString();
-  target.durationSeconds = Number(durationSeconds.toFixed(1));
-  writeHistory(state);
+function finalizeHistoryEntry(runId, status, durationSeconds, metrics) {
+  withHistoryLock(() => {
+    const state = readHistory();
+    const target = state.entries.find((e) => e.runId === runId);
+    if (!target) return;
+    target.status = status;
+    target.finishedAt = new Date().toISOString();
+    target.durationSeconds = Number(durationSeconds.toFixed(1));
+    if (metrics) {
+      target.jobsCount = metrics.jobsCount;
+      target.errorCount = metrics.errorCount;
+      target.warnCount = metrics.warnCount;
+    }
+    writeHistory(state);
+  });
 }
 
 function parseFlag(args, flag) {
@@ -370,7 +444,12 @@ async function main() {
   await new Promise((r) => runStream.end(r));
   const totalAll = results.reduce((s, r) => s + r.seconds, 0);
   const fail = results.find((r) => r.code !== 0);
-  finalizeHistoryEntry(entry.runId, fail ? 'fail' : 'pass', totalAll);
+  finalizeHistoryEntry(
+    entry.runId,
+    fail ? 'fail' : 'pass',
+    totalAll,
+    summarizeRunLogMetrics(logPath),
+  );
 
   if (executionPlan.length > 1) {
     console.log(`\n=== local-ci: ${meta.target} (${totalAll.toFixed(1)}s) ===`);

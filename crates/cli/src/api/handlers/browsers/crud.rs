@@ -169,7 +169,8 @@ pub async fn get_browsers(
             }
             let sess = running_sessions.get(&p.id);
             let last_log = latest_activities.get(&p.id);
-            let mut item = build_browser_response(p, &settings, is_online, sess, None);
+            let mut item =
+                build_browser_response(p, &settings, is_online, sess, None, &state.config.data_dir);
             apply_persisted_last_activity(&mut item, last_log);
             Some(item)
         })
@@ -224,6 +225,7 @@ pub async fn create_browser(
     let name = validate_name(&req.name)?;
     let workspace_id = resolve_workspace_id(req.workspace_id.as_deref())?;
     let proxy = validate_proxy_uri(req.proxy.as_deref())?;
+    let stored_proxy = super::types::seal_opt_proxy_uri(&state.config.data_dir, proxy.clone())?;
     let user_agent = req
         .user_agent
         .as_deref()
@@ -295,7 +297,7 @@ pub async fn create_browser(
                     tags: Some(&tags),
                     user_agent: user_agent.as_deref(),
                     timezone: timezone.as_deref(),
-                    proxy: proxy.as_deref(),
+                    proxy: stored_proxy.as_deref(),
                     proxy_id: proxy_id.as_deref(),
                     extensions: Some(&extensions),
                     fingerprint_config: Some(&fp),
@@ -319,7 +321,9 @@ pub async fn create_browser(
         success: true,
         id: final_id,
         message: "Browser created".to_string(),
-        browser: created_browser.map(|b| build_browser_response(b, &settings, false, None, None)),
+        browser: created_browser.map(|b| {
+            build_browser_response(b, &settings, false, None, None, &state.config.data_dir)
+        }),
     }))
 }
 
@@ -350,7 +354,10 @@ pub async fn update_browser(
         return Err(ApiError::BadRequest("Invalid browser ID".to_string()));
     }
     let name = validate_name(req.name.as_deref().unwrap_or(""))?;
-    let proxy = validate_proxy_uri(req.proxy.as_deref())?;
+    let proxy = super::types::seal_opt_proxy_uri(
+        &state.config.data_dir,
+        validate_proxy_uri(req.proxy.as_deref())?,
+    )?;
     let ua = req
         .user_agent
         .as_deref()
@@ -444,7 +451,9 @@ pub async fn update_browser(
     Ok(Json(UpdateBrowserResponse {
         success: true,
         message: "Browser updated".to_string(),
-        browser: updated.map(|b| build_browser_response(b, &settings, is_online, None, None)),
+        browser: updated.map(|b| {
+            build_browser_response(b, &settings, is_online, None, None, &state.config.data_dir)
+        }),
     }))
 }
 
@@ -481,7 +490,10 @@ pub async fn patch_browser(
     let proxy_opt = match req.proxy {
         None => None,
         Some(None) => Some(None),
-        Some(Some(ref raw)) => Some(validate_proxy_uri(Some(raw))?),
+        Some(Some(ref raw)) => Some(super::types::seal_opt_proxy_uri(
+            &state.config.data_dir,
+            validate_proxy_uri(Some(raw))?,
+        )?),
     };
     let flags_opt = match req.startup_flags {
         Some(ref raw) => Some(sanitize_startup_flags(raw)?),
@@ -586,6 +598,7 @@ pub async fn patch_browser(
         is_online,
         sess.as_ref(),
         None,
+        &state.config.data_dir,
     )))
 }
 
@@ -792,7 +805,14 @@ pub async fn get_browser_detail(
     let ssot_dir = browser::BrowserProfile::default_profiles_dir().join(&p.id);
     let disk_size = dir_size_bytes(&legacy_dir).saturating_add(dir_size_bytes(&ssot_dir));
 
-    let mut resp = build_browser_response(p, &settings, is_online, sess.as_ref(), Some(disk_size));
+    let mut resp = build_browser_response(
+        p,
+        &settings,
+        is_online,
+        sess.as_ref(),
+        Some(disk_size),
+        &state.config.data_dir,
+    );
     apply_persisted_last_activity(&mut resp, latest_log.as_ref());
     enrich_live_activity(&state, &mut resp).await;
 
@@ -941,7 +961,12 @@ pub async fn clone_browser(
 
     emit_browser_event(&state, "create", &clone_id, &target_workspace, None);
     Ok(Json(build_browser_response(
-        cloned, &settings, false, None, None,
+        cloned,
+        &settings,
+        false,
+        None,
+        None,
+        &state.config.data_dir,
     )))
 }
 
@@ -1053,7 +1078,12 @@ pub async fn move_browser(
         Some(json!({ "sourceWorkspaceId": old_workspace })),
     );
     Ok(Json(build_browser_response(
-        moved, &settings, false, None, None,
+        moved,
+        &settings,
+        false,
+        None,
+        None,
+        &state.config.data_dir,
     )))
 }
 

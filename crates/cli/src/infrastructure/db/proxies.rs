@@ -23,23 +23,28 @@ pub struct ProxyRecord {
 }
 
 impl ProxyRecord {
-    /// Formats a full upstream proxy URI (`scheme://[user:pass@]host:port`).
-    pub fn to_uri(&self) -> String {
+    /// Formats a full upstream proxy URI (`scheme://[user:pass@]host:port`) with an override password.
+    pub fn to_uri_with_password(&self, password: Option<&str>) -> String {
         let scheme = self.protocol.trim().to_ascii_lowercase();
         let has_creds = self.username.as_deref().is_some_and(|u| !u.is_empty())
-            || self.password.as_deref().is_some_and(|p| !p.is_empty());
+            || password.is_some_and(|p| !p.is_empty());
         if has_creds {
             format!(
                 "{}://{}:{}@{}:{}",
                 scheme,
                 self.username.as_deref().unwrap_or(""),
-                self.password.as_deref().unwrap_or(""),
+                password.unwrap_or(""),
                 self.host,
                 self.port
             )
         } else {
             format!("{}://{}:{}", scheme, self.host, self.port)
         }
+    }
+
+    /// Formats a full upstream proxy URI (`scheme://[user:pass@]host:port`).
+    pub fn to_uri(&self) -> String {
+        self.to_uri_with_password(self.password.as_deref())
     }
 
     pub fn redacted_uri(&self) -> String {

@@ -247,17 +247,11 @@ where
         calculated_hash
     );
 
-    if let Some(expected_sha) = &asset.sha256 {
-        if !calculated_hash.eq_ignore_ascii_case(expected_sha) {
-            let _ = tokio::fs::remove_file(&temp_archive_path).await;
-            return Err(anyhow!(
-                "SHA256 checksum mismatch!\nExpected: {}\nComputed: {}",
-                expected_sha,
-                calculated_hash
-            ));
-        }
-        println!("[StealthDownloader] ✓ SHA256 checksum verified successfully.");
+    if let Err(err) = verify_expected_sha256(asset.sha256.as_deref(), &calculated_hash) {
+        let _ = tokio::fs::remove_file(&temp_archive_path).await;
+        return Err(err);
     }
+    println!("[StealthDownloader] ✓ SHA256 checksum verified successfully.");
 
     println!("[StealthDownloader] Extracting archive...");
     on_progress(DownloadProgressEvent {
@@ -709,4 +703,37 @@ pub async fn resolve_executable_path(_default_browser: &str) -> Result<String> {
         "Dedicated C++ Antidetect Chromium runtime not found. Auto-provisioning Golden LTS..."
     );
     download_stealth_runtime(false, Some("lts")).await
+}
+
+pub(crate) fn verify_expected_sha256(expected: Option<&str>, actual_hex: &str) -> Result<()> {
+    let expected = expected
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| anyhow!("Missing expected SHA256 checksum for runtime asset"))?;
+
+    if !actual_hex.eq_ignore_ascii_case(expected) {
+        return Err(anyhow!(
+            "SHA256 checksum mismatch!\nExpected: {}\nComputed: {}",
+            expected,
+            actual_hex
+        ));
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn verify_expected_sha256_requires_and_matches_digest() {
+        let digest = "70d239830332e5820aa34dfcb284161cac0429eee25da642830afe04bda717f4";
+        assert!(verify_expected_sha256(None, digest).is_err());
+        assert!(verify_expected_sha256(Some("   "), digest).is_err());
+        assert!(
+            verify_expected_sha256(Some("0000"), digest).is_err(),
+            "mismatched checksum must fail"
+        );
+        assert!(verify_expected_sha256(Some(&digest.to_uppercase()), digest).is_ok());
+    }
 }

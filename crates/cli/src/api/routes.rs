@@ -301,27 +301,7 @@ pub fn create_router(state: crate::AppState) -> Router {
     let cors = CorsLayer::new()
         .allow_origin(tower_http::cors::AllowOrigin::predicate(
             |origin: &axum::http::HeaderValue, _parts: &axum::http::request::Parts| {
-                if let Ok(s) = origin.to_str() {
-                    let s_trimmed = s.trim_end_matches('/');
-                    let host_with_port = s_trimmed
-                        .strip_prefix("https://")
-                        .or_else(|| s_trimmed.strip_prefix("http://"))
-                        .unwrap_or(s_trimmed);
-                    let host = host_with_port.split(':').next().unwrap_or(host_with_port);
-
-                    s_trimmed.starts_with("chrome-extension://")
-                        || s_trimmed.starts_with("moz-extension://")
-                        || s_trimmed.starts_with("tauri://")
-                        || host == "localhost"
-                        || host == "127.0.0.1"
-                        || host == "tauri.localhost"
-                        || host == "asset.localhost"
-                        || host == "tuquet.com"
-                        || host.ends_with(".tuquet.com")
-                        || host == "operon.github.io"
-                } else {
-                    false
-                }
+                origin.to_str().is_ok_and(is_allowed_cors_origin)
             },
         ))
         .allow_methods(Any)
@@ -335,6 +315,41 @@ pub fn create_router(state: crate::AppState) -> Router {
         .nest("/api", v1_router)
         .with_state(state)
         .layer(cors)
+}
+
+pub(crate) fn is_allowed_cors_origin(origin: &str) -> bool {
+    let s = origin.trim_end_matches('/');
+    if s.starts_with("chrome-extension://")
+        || s.starts_with("moz-extension://")
+        || s.starts_with("tauri://")
+    {
+        return true;
+    }
+
+    fn extract_host(rest: &str) -> &str {
+        rest.split(':').next().unwrap_or(rest)
+    }
+
+    if let Some(rest) = s.strip_prefix("http://") {
+        let host = extract_host(rest);
+        return matches!(
+            host,
+            "localhost" | "127.0.0.1" | "tauri.localhost" | "asset.localhost"
+        );
+    }
+
+    if let Some(rest) = s.strip_prefix("https://") {
+        let host = extract_host(rest);
+        return host == "localhost"
+            || host == "127.0.0.1"
+            || host == "tauri.localhost"
+            || host == "asset.localhost"
+            || host == "tuquet.com"
+            || host.ends_with(".tuquet.com")
+            || host == "operon.github.io";
+    }
+
+    false
 }
 
 #[cfg(test)]
@@ -717,5 +732,22 @@ mod tests {
             .unwrap();
         let res = app.oneshot(req).await.unwrap();
         assert_eq!(res.status(), StatusCode::BAD_REQUEST);
+    }
+
+    #[test]
+    fn cors_origin_requires_https_for_remote_domains() {
+        assert!(is_allowed_cors_origin("http://localhost:5320"));
+        assert!(is_allowed_cors_origin("http://127.0.0.1:8765"));
+        assert!(is_allowed_cors_origin("http://tauri.localhost"));
+        assert!(is_allowed_cors_origin("https://operon.tuquet.com"));
+        assert!(is_allowed_cors_origin("https://tuquet.com"));
+        assert!(is_allowed_cors_origin("https://operon.github.io"));
+        assert!(is_allowed_cors_origin("chrome-extension://abcdef"));
+        assert!(is_allowed_cors_origin("tauri://localhost"));
+
+        assert!(!is_allowed_cors_origin("http://tuquet.com"));
+        assert!(!is_allowed_cors_origin("http://operon.tuquet.com"));
+        assert!(!is_allowed_cors_origin("http://operon.github.io"));
+        assert!(!is_allowed_cors_origin("https://evil-tuquet.com"));
     }
 }

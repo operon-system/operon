@@ -27,6 +27,7 @@ pub const SSOT_DIR_NAME: &str = ".operon";
 const WIRE_VERSION: u64 = 1;
 const NONCE_LEN: usize = 12;
 const KEY_LEN: usize = 32;
+const FIELD_ENVELOPE_PREFIX: &str = "enc:v1:";
 
 /// Resolves the Secret Store directory (`<ssot>/system`).
 pub fn resolve_system_dir() -> PathBuf {
@@ -65,6 +66,16 @@ impl SecretStore {
 
     pub fn with_dir(dir: PathBuf) -> Self {
         Self { dir }
+    }
+
+    pub fn for_data_dir(data_dir: &str) -> Self {
+        let base = std::path::Path::new(data_dir);
+        let system_dir = if base.file_name().and_then(|s| s.to_str()) == Some("data") {
+            base.parent().unwrap_or(base).join("system")
+        } else {
+            base.join("system")
+        };
+        Self::with_dir(system_dir)
     }
 
     pub fn dir(&self) -> &PathBuf {
@@ -220,6 +231,58 @@ impl SecretStore {
 
     pub fn list(&self) -> Result<Vec<String>, String> {
         Ok(self.load_all()?.into_keys().collect())
+    }
+
+    /// Encrypts an individual sensitive field value into an `enc:v1:<nonce>:<ct>` envelope.
+    pub fn seal_value(&self, plaintext: &str) -> Result<String, String> {
+        if plaintext.is_empty() || plaintext.starts_with(FIELD_ENVELOPE_PREFIX) {
+            return Ok(plaintext.to_string());
+        }
+        let key = self.ensure_key()?;
+        let (nonce_b64, ct_b64) = encrypt(&key, plaintext)?;
+        Ok(format!("{FIELD_ENVELOPE_PREFIX}{nonce_b64}:{ct_b64}"))
+    }
+
+    /// Decrypts a sealed `enc:v1:` value; legacy unencrypted strings pass through unchanged.
+    pub fn unseal_value(&self, stored: &str) -> Result<String, String> {
+        let Some(rest) = stored.strip_prefix(FIELD_ENVELOPE_PREFIX) else {
+            return Ok(stored.to_string());
+        };
+        let (nonce_b64, ct_b64) = rest
+            .split_once(':')
+            .ok_or_else(|| "Malformed encrypted field envelope".to_string())?;
+        let key = self.load_key()?;
+        decrypt(&key, nonce_b64, ct_b64)
+    }
+
+    /// Encrypts a proxy URI only when it carries credentials (`user[:pass]@host:port`).
+    pub fn seal_proxy_uri(&self, uri: &str) -> Result<String, String> {
+        let trimmed = uri.trim();
+        let has_creds = browser::ProxyEndpoint::parse(trimmed)
+            .is_ok_and(|ep| ep.username.is_some() || ep.password.is_some());
+        if has_creds {
+            self.seal_value(trimmed)
+        } else {
+            Ok(trimmed.to_string())
+        }
+    }
+
+    /// Unseals a stored proxy URI for runtime upstream use (passing through plain URIs).
+    pub fn unseal_proxy_uri(&self, stored: &str) -> String {
+        self.unseal_value(stored)
+            .unwrap_or_else(|_| stored.to_string())
+    }
+
+    /// Returns a credential-masked display URI without exposing plaintext credentials or ciphertext.
+    pub fn redact_stored_proxy_uri(&self, stored: &str) -> String {
+        if stored.starts_with(FIELD_ENVELOPE_PREFIX) {
+            match self.unseal_value(stored) {
+                Ok(plain) => browser::redact_proxy_url(&plain),
+                Err(_) => "***".to_string(),
+            }
+        } else {
+            browser::redact_proxy_url(stored)
+        }
     }
 }
 

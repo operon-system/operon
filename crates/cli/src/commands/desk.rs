@@ -237,7 +237,11 @@ fn spawn_desktop_app(path: &Path, route: &str) -> Result<(), Box<dyn std::error:
         "Opening Operon Desktop (route: {route}) -> {}",
         path.display()
     ));
-    std::process::Command::new(path).spawn()?;
+    let mut cmd = std::process::Command::new(path);
+    if !route.trim().is_empty() && route != "/" {
+        cmd.env("OPERON_INITIAL_ROUTE", route);
+    }
+    cmd.spawn()?;
     Ok(())
 }
 

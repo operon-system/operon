@@ -142,6 +142,7 @@ pub(crate) async fn launch_browser_session(
 
     let _lock =
         crate::core::browser::worker_coordinator::get_browser_launcher_lock(&browser_id).await;
+    let _guard = _lock.lock().await;
 
     let existing_session = {
         let registry = browser_registry().read().await;
@@ -199,6 +200,7 @@ pub(crate) async fn launch_browser_session(
     }
 
     let id_for_read = browser_id.clone();
+    let secret_store = crate::core::secrets::SecretStore::for_data_dir(&state.config.data_dir);
     let (profile_opt, pool_proxy_uri, app_settings) = state
         .db
         .read(move |db| {
@@ -207,7 +209,13 @@ pub(crate) async fn launch_browser_session(
                 .as_ref()
                 .and_then(|p| p.proxy_id.as_deref())
                 .and_then(|pid| db.proxies().get_proxy(pid).ok().flatten())
-                .map(|px| px.to_uri());
+                .map(|px| {
+                    let unsealed_pw = px
+                        .password
+                        .as_deref()
+                        .and_then(|pw| secret_store.unseal_value(pw).ok());
+                    px.to_uri_with_password(unsealed_pw.as_deref())
+                });
             let settings = db.settings().get_settings().unwrap_or_default();
             Ok((prof, pool_uri, settings))
         })
@@ -278,7 +286,11 @@ pub(crate) async fn launch_browser_session(
         custom_args.push(format!("--timezone={}", tz));
     }
 
-    let effective_proxy = validated_proxy.or(db_proxy).or(pool_proxy_uri);
+    let secret_store = crate::core::secrets::SecretStore::for_data_dir(&state.config.data_dir);
+    let unsealed_db_proxy = db_proxy
+        .as_deref()
+        .map(|raw| secret_store.unseal_proxy_uri(raw));
+    let effective_proxy = validated_proxy.or(unsealed_db_proxy).or(pool_proxy_uri);
     let has_proxy = effective_proxy
         .as_deref()
         .is_some_and(|p| !p.trim().is_empty());

@@ -42,6 +42,7 @@ where
     }
 
     let _lock = crate::core::browser::worker_coordinator::get_browser_launcher_lock(id).await;
+    let _guard = _lock.lock().await;
     let sandbox_dir = resolve_profile_sandbox_dir(state, id).await;
     let _ = tokio::fs::create_dir_all(&sandbox_dir).await;
     crate::core::browser::manager::sanitize_browser_profile(&sandbox_dir, false).await;
@@ -179,7 +180,9 @@ pub async fn list_trashed_browsers(
     Ok(Json(
         items
             .into_iter()
-            .map(|p| build_browser_response(p, &settings, false, None, None))
+            .map(|p| {
+                build_browser_response(p, &settings, false, None, None, &state.config.data_dir)
+            })
             .collect(),
     ))
 }
@@ -228,7 +231,12 @@ pub async fn restore_browser(
         .await?;
     emit_browser_event(&state, "restore", &id, &restored.workspace_id, None);
     Ok(Json(build_browser_response(
-        restored, &settings, false, None, None,
+        restored,
+        &settings,
+        false,
+        None,
+        None,
+        &state.config.data_dir,
     )))
 }
 

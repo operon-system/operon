@@ -212,7 +212,7 @@ async fn perform_in_place_self_update(
     let prefix = format!("{}-{}", os, arch);
 
     // Match release binary asset (prefer canonical `operon-<prefix>`, fallback to `opn-<prefix>`)
-    let mut selected_asset: Option<(String, String, u64)> = None;
+    let mut selected_asset: Option<(String, String, u64, Option<String>)> = None;
     let mut checksum_asset: Option<(String, String)> = None;
     let preferred_names = [format!("operon-{prefix}.exe"), format!("operon-{prefix}")];
     let fallback_names = [format!("opn-{prefix}.exe"), format!("opn-{prefix}")];
@@ -223,6 +223,10 @@ async fn perform_in_place_self_update(
             asset.get("browser_download_url").and_then(|v| v.as_str()),
         ) {
             let size = asset.get("size").and_then(|v| v.as_u64()).unwrap_or(0);
+            let digest = asset
+                .get("digest")
+                .and_then(|v| v.as_str())
+                .map(str::to_string);
 
             if name.eq_ignore_ascii_case("sha256sums.txt")
                 || name.eq_ignore_ascii_case("checksums.txt")
@@ -232,7 +236,7 @@ async fn perform_in_place_self_update(
             }
 
             if preferred_names.iter().any(|p| p == name) {
-                selected_asset = Some((name.to_string(), download_url.to_string(), size));
+                selected_asset = Some((name.to_string(), download_url.to_string(), size, digest));
                 continue;
             }
             if selected_asset.is_none()
@@ -245,12 +249,12 @@ async fn perform_in_place_self_update(
                         && name.ends_with(".zip"))
                     || matches!(name, "operon.exe" | "operon" | "opn.exe" | "opn"))
             {
-                selected_asset = Some((name.to_string(), download_url.to_string(), size));
+                selected_asset = Some((name.to_string(), download_url.to_string(), size, digest));
             }
         }
     }
 
-    let (asset_name, download_url, asset_size) = selected_asset.ok_or_else(|| {
+    let (asset_name, download_url, asset_size, asset_digest) = selected_asset.ok_or_else(|| {
         format!(
             "No compatible release binary found for target: {} ({}) on GitHub",
             os, arch
@@ -283,30 +287,27 @@ async fn perform_in_place_self_update(
         downloaded_bytes.len() as f64 / 1_048_576.0
     ));
 
-    // Optional SHA-256 verification when checksum asset exists
-    if let Some((_, csum_url)) = checksum_asset
-        && let Ok(csum_bytes) = fetch_bytes_with_fallback(&csum_url, 30).await
-        && let Ok(csum_text) = String::from_utf8(csum_bytes)
-    {
-        let actual_hash = hex::encode(sha2::Sha256::digest(&downloaded_bytes));
-        for line in csum_text.lines() {
-            let parts: Vec<&str> = line.split_whitespace().collect();
-            if parts.len() >= 2 && parts[1].contains(&asset_name) {
-                let expected_hash = parts[0].trim();
-                if !expected_hash.eq_ignore_ascii_case(&actual_hash) {
-                    return Err(format!(
-                        "Security Alert: SHA256 checksum mismatch for {}! Expected {}, got {}",
-                        asset_name, expected_hash, actual_hash
-                    )
-                    .into());
-                }
-                crate::ui::prompt::clack_step_ok(
-                    "Verified SHA256 checksum: \x1b[38;2;34;197;94mMATCH\x1b[0m",
-                );
-                break;
-            }
-        }
-    }
+    let checksum_text = if let Some((_, csum_url)) = checksum_asset {
+        let csum_bytes = fetch_bytes_with_fallback(&csum_url, 30)
+            .await
+            .map_err(|e| {
+                format!("Security Alert: Failed to download checksum manifest from {csum_url}: {e}")
+            })?;
+        Some(
+            String::from_utf8(csum_bytes)
+                .map_err(|e| format!("Security Alert: Invalid UTF-8 in checksum manifest: {e}"))?,
+        )
+    } else {
+        None
+    };
+
+    verify_binary_sha256(
+        &asset_name,
+        &downloaded_bytes,
+        checksum_text.as_deref(),
+        asset_digest.as_deref(),
+    )?;
+    crate::ui::prompt::clack_step_ok("Verified SHA256 checksum: \x1b[38;2;34;197;94mMATCH\x1b[0m");
 
     // Extract binary in-memory from archive if needed
     let binary_bytes = if asset_name.ends_with(".zip") {
@@ -507,4 +508,97 @@ pub(super) fn atomic_swap_binary(
     }
 
     Ok(())
+}
+
+pub(super) fn verify_binary_sha256(
+    asset_name: &str,
+    downloaded_bytes: &[u8],
+    checksum_text: Option<&str>,
+    asset_digest: Option<&str>,
+) -> Result<(), String> {
+    let actual_hash = hex::encode(sha2::Sha256::digest(downloaded_bytes));
+    let mut expected_hash: Option<&str> = None;
+
+    if let Some(text) = checksum_text {
+        for line in text.lines() {
+            let parts: Vec<&str> = line.split_whitespace().collect();
+            if parts.len() >= 2 && parts[1].contains(asset_name) {
+                expected_hash = Some(parts[0].trim());
+                break;
+            }
+        }
+    }
+
+    if expected_hash.is_none()
+        && let Some(raw_digest) = asset_digest
+    {
+        let stripped = raw_digest
+            .trim()
+            .strip_prefix("sha256:")
+            .unwrap_or(raw_digest.trim());
+        if !stripped.is_empty() {
+            expected_hash = Some(stripped);
+        }
+    }
+
+    let expected = expected_hash.ok_or_else(|| {
+        format!("Security Alert: No SHA256 checksum published for release asset '{asset_name}'")
+    })?;
+
+    if !expected.eq_ignore_ascii_case(&actual_hash) {
+        return Err(format!(
+            "Security Alert: SHA256 checksum mismatch for {asset_name}! Expected {expected}, got {actual_hash}"
+        ));
+    }
+
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn verify_binary_sha256_fails_without_checksum_and_on_mismatch() {
+        let payload = b"operon-binary-bytes";
+        let valid_digest = hex::encode(sha2::Sha256::digest(payload));
+
+        assert!(verify_binary_sha256("operon-linux-x64", payload, None, None).is_err());
+        assert!(
+            verify_binary_sha256(
+                "operon-linux-x64",
+                payload,
+                Some("deadbeef  other-file.tar.gz\n"),
+                None
+            )
+            .is_err()
+        );
+        assert!(
+            verify_binary_sha256(
+                "operon-linux-x64",
+                payload,
+                Some("00000000  operon-linux-x64\n"),
+                None
+            )
+            .is_err()
+        );
+        assert!(
+            verify_binary_sha256(
+                "operon-linux-x64",
+                payload,
+                Some(&format!("{valid_digest}  operon-linux-x64\n")),
+                None
+            )
+            .is_ok()
+        );
+        assert!(
+            verify_binary_sha256(
+                "operon-linux-x64",
+                payload,
+                None,
+                Some(&format!("sha256:{valid_digest}"))
+            )
+            .is_ok()
+        );
+    }
 }

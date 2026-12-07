@@ -75,12 +75,26 @@ pub(crate) async fn cleanup_profile_disk(id: &str, data_dir: &str) {
     }
 }
 
+pub(crate) fn seal_opt_proxy_uri(
+    data_dir: &str,
+    proxy: Option<String>,
+) -> Result<Option<String>, crate::core::error::ApiError> {
+    let Some(raw) = proxy else {
+        return Ok(None);
+    };
+    let store = crate::core::secrets::SecretStore::for_data_dir(data_dir);
+    store.seal_proxy_uri(&raw).map(Some).map_err(|e| {
+        crate::core::error::ApiError::Internal(format!("Failed to encrypt proxy: {e}"))
+    })
+}
+
 pub(crate) fn build_browser_response(
     p: Browser,
     settings: &AppSettings,
     is_online: bool,
     session: Option<&browser::BrowserSession>,
     disk_size_bytes: Option<u64>,
+    data_dir: &str,
 ) -> BrowserResponse {
     let default_for_workspace = settings.browser.get_default_profile_for(&p.workspace_id);
     let is_default = default_for_workspace == Some(p.id.as_str())
@@ -100,6 +114,12 @@ pub(crate) fn build_browser_response(
         fp.seed = Some(deterministic_seed_for_profile(&p.id));
     }
 
+    let proxy_store = crate::core::secrets::SecretStore::for_data_dir(data_dir);
+    let redacted_proxy = p
+        .proxy
+        .as_deref()
+        .map(|raw| proxy_store.redact_stored_proxy_uri(raw));
+
     BrowserResponse {
         id: p.id,
         workspace_id: p.workspace_id,
@@ -109,7 +129,7 @@ pub(crate) fn build_browser_response(
         tags: p.tags,
         user_agent: p.user_agent,
         timezone: p.timezone,
-        proxy: p.proxy,
+        proxy: redacted_proxy,
         proxy_id: p.proxy_id,
         extensions,
         fingerprint_config: fp,

@@ -2,7 +2,7 @@ use super::types::{
     BrowserResponse, build_browser_response, emit_browser_event, is_browser_running,
 };
 use crate::AppState;
-use crate::core::browser::importer::{CsvImportError, import_csv_into_db_with_workspace};
+use crate::core::browser::importer::CsvImportError;
 use crate::core::browser::manager::browser_registry;
 use crate::core::browser::profile_config::{
     deterministic_seed_for_profile, generate_fingerprint_defaults, is_valid_id,
@@ -140,7 +140,12 @@ pub async fn update_browser_extensions(
     emit_browser_event(&state, "update", &updated.id, &updated.workspace_id, None);
     let is_online = is_browser_running(&id).await;
     Ok(Json(build_browser_response(
-        updated, &settings, is_online, None, None,
+        updated,
+        &settings,
+        is_online,
+        None,
+        None,
+        &state.config.data_dir,
     )))
 }
 
@@ -189,14 +194,18 @@ pub async fn import_csv(
         .to_string();
     let csv_string = payload.csv_string;
     let ws_clone = payload.workspace_id;
+    let store = crate::core::secrets::SecretStore::for_data_dir(&state.config.data_dir);
     let report = state
         .db
         .write(move |db| {
-            Ok(import_csv_into_db_with_workspace(
-                db,
-                &csv_string,
-                ws_clone.as_deref(),
-            ))
+            Ok(
+                crate::core::browser::importer::import_csv_into_db_with_store(
+                    db,
+                    &csv_string,
+                    ws_clone.as_deref(),
+                    Some(&store),
+                ),
+            )
         })
         .await?;
 
@@ -424,7 +433,7 @@ pub async fn auto_detect_browsers(
         .map(|p| {
             let is_online = online_browsers.contains(&p.id) || running_registry.contains_key(&p.id);
             let sess = running_sessions.get(&p.id);
-            build_browser_response(p, &settings, is_online, sess, None)
+            build_browser_response(p, &settings, is_online, sess, None, &state.config.data_dir)
         })
         .collect();
 

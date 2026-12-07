@@ -12,8 +12,24 @@ pub async fn get_browsers_base_path(data_dir: &str) -> String {
     "browsers".to_string()
 }
 
-pub fn should_skip_zip_entry(name: &str, skip_folders: &[&str]) -> bool {
-    skip_folders.iter().any(|skip| name.starts_with(skip))
+pub fn should_skip_zip_entry(name: &str, ignore_patterns: &[&str]) -> bool {
+    let norm = name.trim_matches('/');
+    let file_name = norm.rsplit('/').next().unwrap_or(norm);
+
+    ignore_patterns.iter().any(|&raw_pat| {
+        if let Some(dir_pat) = raw_pat.strip_suffix('/') {
+            norm == dir_pat
+                || norm.starts_with(&format!("{dir_pat}/"))
+                || norm.ends_with(&format!("/{dir_pat}"))
+                || norm.contains(&format!("/{dir_pat}/"))
+        } else if let Some(ext_pat) = raw_pat.strip_prefix('*') {
+            file_name.ends_with(ext_pat)
+        } else if let Some(prefix_pat) = raw_pat.strip_suffix('*') {
+            file_name.starts_with(prefix_pat)
+        } else {
+            file_name == raw_pat || norm == raw_pat
+        }
+    })
 }
 
 pub fn append_entry_to_zip<W: std::io::Write + std::io::Seek>(
@@ -67,21 +83,6 @@ pub async fn zip_browser_folder(
                 .compression_method(zip::CompressionMethod::Deflated)
                 .unix_permissions(0o755);
 
-            // Note: NEVER skip "Network" as modern Chromium (96+) stores cookies in Default/Network/Cookies!
-            let skip_folders = vec![
-                "Cache",
-                "Code Cache",
-                "GPUCache",
-                "DawnCache",
-                "ShaderCache",
-                "Crashpad",
-                "Default/Cache",
-                "Default/Code Cache",
-                "Default/GPUCache",
-                "Default/DawnCache",
-                "Default/ShaderCache",
-            ];
-
             let mut dirs = vec![user_data_dir_clone.clone()];
             while let Some(dir) = dirs.pop() {
                 let entries = std::fs::read_dir(&dir)?;
@@ -95,7 +96,8 @@ pub async fn zip_browser_folder(
                         .to_string_lossy()
                         .replace("\\", "/");
 
-                    if should_skip_zip_entry(&name, &skip_folders) {
+                    // Note: `DEFAULT_PROFILE_IGNORE` never skips `Network/` (Chrome 96+ cookies live in `Default/Network/Cookies`).
+                    if should_skip_zip_entry(&name, browser::DEFAULT_PROFILE_IGNORE) {
                         continue;
                     }
                     if entry.file_type()?.is_symlink() {

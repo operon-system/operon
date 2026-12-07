@@ -49,13 +49,7 @@ pub struct SecretOpResult {
 }
 
 fn store_for_state(state: &AppState) -> SecretStore {
-    let base = std::path::Path::new(&state.config.data_dir);
-    let system_dir = if base.file_name().and_then(|s| s.to_str()) == Some("data") {
-        base.parent().unwrap_or(base).join("system")
-    } else {
-        base.join("system")
-    };
-    SecretStore::with_dir(system_dir)
+    SecretStore::for_data_dir(&state.config.data_dir)
 }
 
 /// GET /api/v1/secrets — local Secret Store status (no secret material).

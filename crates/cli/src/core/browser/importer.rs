@@ -140,6 +140,16 @@ pub fn import_csv_into_db_with_workspace(
     csv_string: &str,
     default_workspace_id: Option<&str>,
 ) -> CsvImportReport {
+    import_csv_into_db_with_store(db, csv_string, default_workspace_id, None)
+}
+
+/// Batch import parsed browser profiles with optional SecretStore encryption for proxy URIs.
+pub fn import_csv_into_db_with_store(
+    db: &OperonDb,
+    csv_string: &str,
+    default_workspace_id: Option<&str>,
+    secret_store: Option<&crate::core::secrets::SecretStore>,
+) -> CsvImportReport {
     let csv_string = csv_string.trim_start_matches('\u{FEFF}');
     let resolved_workspace = default_workspace_id
         .map(str::trim)
@@ -235,6 +245,11 @@ pub fn import_csv_into_db_with_workspace(
             ..Default::default()
         };
 
+        let stored_proxy = proxy.as_deref().map(|raw| {
+            secret_store
+                .and_then(|s| s.seal_proxy_uri(raw).ok())
+                .unwrap_or_else(|| raw.to_string())
+        });
         match db.browsers().create_browser_record(&CreateBrowserRecord {
             id: &final_id,
             workspace_id: &workspace_id,
@@ -243,7 +258,7 @@ pub fn import_csv_into_db_with_workspace(
             tags: Some(&tags),
             user_agent: user_agent.as_deref(),
             timezone: timezone.as_deref(),
-            proxy: proxy.as_deref(),
+            proxy: stored_proxy.as_deref(),
             extensions: Some(&default_exts),
             fingerprint_config: Some(&fp),
             startup_flags: None,
