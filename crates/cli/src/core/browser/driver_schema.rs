@@ -73,6 +73,66 @@ pub struct DriverSchemaRegistryResponse {
     pub schemas: BTreeMap<String, DriverCapabilitySchema>,
 }
 
+fn locale_options() -> Vec<DriverFieldOption> {
+    vec![
+        opt("English (US) · en-US", "en-US"),
+        opt("English (UK) · en-GB", "en-GB"),
+        opt("Tiếng Việt · vi-VN", "vi-VN"),
+        opt("日本語 · ja-JP", "ja-JP"),
+        opt("한국어 · ko-KR", "ko-KR"),
+        opt("Deutsch · de-DE", "de-DE"),
+        opt("Français · fr-FR", "fr-FR"),
+        opt("Español · es-ES", "es-ES"),
+        opt("简体中文 · zh-CN", "zh-CN"),
+        opt("Português (BR) · pt-BR", "pt-BR"),
+    ]
+}
+
+fn accept_lang_options() -> Vec<DriverFieldOption> {
+    vec![
+        opt("en-US,en;q=0.9", "en-US,en;q=0.9"),
+        opt("en-GB,en-US;q=0.9,en;q=0.8", "en-GB,en-US;q=0.9,en;q=0.8"),
+        opt(
+            "vi-VN,vi;q=0.9,en-US;q=0.8,en;q=0.7",
+            "vi-VN,vi;q=0.9,en-US;q=0.8,en;q=0.7",
+        ),
+        opt(
+            "ja-JP,ja;q=0.9,en-US;q=0.8,en;q=0.7",
+            "ja-JP,ja;q=0.9,en-US;q=0.8,en;q=0.7",
+        ),
+        opt(
+            "ko-KR,ko;q=0.9,en-US;q=0.8,en;q=0.7",
+            "ko-KR,ko;q=0.9,en-US;q=0.8,en;q=0.7",
+        ),
+        opt(
+            "de-DE,de;q=0.9,en-US;q=0.8,en;q=0.7",
+            "de-DE,de;q=0.9,en-US;q=0.8,en;q=0.7",
+        ),
+        opt(
+            "fr-FR,fr;q=0.9,en-US;q=0.8,en;q=0.7",
+            "fr-FR,fr;q=0.9,en-US;q=0.8,en;q=0.7",
+        ),
+        opt(
+            "zh-CN,zh;q=0.9,en-US;q=0.8,en;q=0.7",
+            "zh-CN,zh;q=0.9,en-US;q=0.8,en;q=0.7",
+        ),
+    ]
+}
+
+fn os_version_options() -> Vec<DriverFieldOption> {
+    vec![
+        opt("15.0.0 (Windows 11 24H2)", "15.0.0"),
+        opt("14.0.0 (Windows 11 23H2)", "14.0.0"),
+        opt("10.0.0 (Windows 10)", "10.0.0"),
+        opt("15.3.0 (macOS Sequoia)", "15.3.0"),
+        opt("15.2.0 (macOS Sequoia)", "15.2.0"),
+        opt("14.7.0 (macOS Sonoma)", "14.7.0"),
+        opt("6.8.0 (Linux Ubuntu LTS)", "6.8.0"),
+        opt("6.11.0 (Linux Kernel)", "6.11.0"),
+        opt("6.6.0 (Linux LTS)", "6.6.0"),
+    ]
+}
+
 fn opt(label: &str, value: &str) -> DriverFieldOption {
     DriverFieldOption {
         label: label.to_string(),
@@ -182,9 +242,9 @@ fn common_base_fields(major: u32) -> Vec<DriverSchemaField> {
             description: None,
             cli_flag: Some("--lang".to_string()),
             storage: DriverFieldStorage::Typed,
-            widget: DriverSchemaWidget::Text,
+            widget: DriverSchemaWidget::Select,
             group: "locale".to_string(),
-            options: None,
+            options: Some(locale_options()),
             default_value: None,
             min: None,
             max: None,
@@ -234,9 +294,14 @@ fn common_base_fields(major: u32) -> Vec<DriverSchemaField> {
             description: Some("Legacy override supported on Chromium <=142.".to_string()),
             cli_flag: Some("--fingerprint-gpu-vendor".to_string()),
             storage: DriverFieldStorage::CustomParam,
-            widget: DriverSchemaWidget::Text,
+            widget: DriverSchemaWidget::Select,
             group: "advanced".to_string(),
-            options: None,
+            options: Some(vec![
+                opt("Google Inc. (NVIDIA)", "Google Inc. (NVIDIA)"),
+                opt("Google Inc. (Intel)", "Google Inc. (Intel)"),
+                opt("Google Inc. (AMD)", "Google Inc. (AMD)"),
+                opt("Google Inc. (Apple)", "Google Inc. (Apple)"),
+            ]),
             default_value: None,
             min: None,
             max: None,
@@ -251,9 +316,30 @@ fn common_base_fields(major: u32) -> Vec<DriverSchemaField> {
             description: Some("Legacy override supported on Chromium <=142.".to_string()),
             cli_flag: Some("--fingerprint-gpu-renderer".to_string()),
             storage: DriverFieldStorage::CustomParam,
-            widget: DriverSchemaWidget::Text,
+            widget: DriverSchemaWidget::Select,
             group: "advanced".to_string(),
-            options: None,
+            options: Some(vec![
+                opt(
+                    "NVIDIA GeForce RTX 4060 (D3D11)",
+                    "ANGLE (NVIDIA, NVIDIA GeForce RTX 4060 Direct3D11 vs_5_0 ps_5_0, D3D11)",
+                ),
+                opt(
+                    "NVIDIA GeForce RTX 3060 (D3D11)",
+                    "ANGLE (NVIDIA, NVIDIA GeForce RTX 3060 Direct3D11 vs_5_0 ps_5_0, D3D11)",
+                ),
+                opt(
+                    "Intel UHD Graphics 630 (D3D11)",
+                    "ANGLE (Intel, Intel(R) UHD Graphics 630 Direct3D11 vs_5_0 ps_5_0, D3D11)",
+                ),
+                opt(
+                    "AMD Radeon RX 6700 XT (D3D11)",
+                    "ANGLE (AMD, AMD Radeon RX 6700 XT Direct3D11 vs_5_0 ps_5_0, D3D11)",
+                ),
+                opt(
+                    "Apple M2 Pro (OpenGL)",
+                    "ANGLE (Apple, Apple M2 Pro, OpenGL 4.1)",
+                ),
+            ]),
             default_value: None,
             min: None,
             max: None,
@@ -289,9 +375,9 @@ fn common_base_fields(major: u32) -> Vec<DriverSchemaField> {
         description: None,
         cli_flag: Some("--fingerprint-platform-version".to_string()),
         storage: DriverFieldStorage::Typed,
-        widget: DriverSchemaWidget::Text,
+        widget: DriverSchemaWidget::Select,
         group: "advanced".to_string(),
-        options: None,
+        options: Some(os_version_options()),
         default_value: None,
         min: None,
         max: None,
@@ -324,9 +410,9 @@ fn common_base_fields(major: u32) -> Vec<DriverSchemaField> {
         description: None,
         cli_flag: Some("--accept-lang".to_string()),
         storage: DriverFieldStorage::Typed,
-        widget: DriverSchemaWidget::Text,
+        widget: DriverSchemaWidget::Select,
         group: "locale".to_string(),
-        options: None,
+        options: Some(accept_lang_options()),
         default_value: None,
         min: None,
         max: None,
