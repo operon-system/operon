@@ -103,7 +103,14 @@ impl BrowserLauncher {
                 args.push(format!("--user-agent=Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/{}.0.0.0 Safari/537.36", major_ver));
             }
         } else {
-            args.push("--window-size=1280,720".to_string());
+            let has_custom_window_size = self
+                .options
+                .custom_args
+                .iter()
+                .any(|a| a.starts_with("--window-size="));
+            if !has_custom_window_size {
+                args.push("--window-size=1280,720".to_string());
+            }
         }
 
         // Edge Case 2.1: Filter extension paths that exist on disk and strip verbatim prefixes
@@ -396,5 +403,23 @@ mod tests {
         let active_ver = crate::resolver::get_active_version();
         let major = active_ver.split('.').next().unwrap_or("148");
         assert!(ua_arg.contains(&format!("Chrome/{}.0.0.0", major)));
+    }
+
+    #[test]
+    fn test_launcher_custom_window_size_avoids_duplicate_flag() {
+        let options = BrowserLauncherOptions {
+            executable_path: "chrome.exe".to_string(),
+            user_data_dir: "data_dir".to_string(),
+            debugging_port: 9222,
+            custom_args: vec!["--window-size=1920,1080".to_string()],
+            ..Default::default()
+        };
+        let launcher = BrowserLauncher::new(options);
+        let args = launcher.build_args();
+        let window_size_args: Vec<&String> = args
+            .iter()
+            .filter(|a| a.starts_with("--window-size="))
+            .collect();
+        assert_eq!(window_size_args, vec!["--window-size=1920,1080"]);
     }
 }

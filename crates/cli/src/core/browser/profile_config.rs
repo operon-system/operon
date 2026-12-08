@@ -1,3 +1,4 @@
+use super::randomizer::{normalize_brand, normalize_disable_spoofing, normalize_os_platform};
 use crate::core::error::ApiError;
 use crate::core::models::id::BrowserId;
 use crate::infrastructure::db::{FingerprintConfig, OperonDb};
@@ -225,6 +226,61 @@ pub fn apply_preset_config(
     Ok((next_ua, Some(fp)))
 }
 
+fn merge_non_empty_str(patch: Option<String>, existing: &Option<String>) -> Option<String> {
+    patch
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .or_else(|| existing.clone())
+}
+
+/// Losslessly merges a partial `FingerprintConfig` patch onto an existing DB configuration.
+pub fn merge_fingerprint_config(
+    existing: &FingerprintConfig,
+    patch: FingerprintConfig,
+) -> Result<FingerprintConfig, ApiError> {
+    let os_platform = normalize_os_platform(patch.os_platform.as_deref())?
+        .or_else(|| existing.os_platform.clone());
+    let brand = normalize_brand(patch.brand.as_deref())?.or_else(|| existing.brand.clone());
+    let disable_spoofing = match normalize_disable_spoofing(patch.disable_spoofing)? {
+        Some(list) if list.is_empty() => None,
+        Some(list) => Some(list),
+        None => existing.disable_spoofing.clone(),
+    };
+
+    Ok(FingerprintConfig {
+        seed: patch.seed.filter(|&s| s > 0).or(existing.seed),
+        os_platform,
+        os_version: merge_non_empty_str(patch.os_version, &existing.os_version),
+        hardware_concurrency: patch
+            .hardware_concurrency
+            .filter(|&v| v > 0)
+            .or(existing.hardware_concurrency),
+        device_memory_gb: patch
+            .device_memory_gb
+            .filter(|&v| v > 0)
+            .or(existing.device_memory_gb),
+        screen_width: patch
+            .screen_width
+            .filter(|&v| v > 0)
+            .or(existing.screen_width),
+        screen_height: patch
+            .screen_height
+            .filter(|&v| v > 0)
+            .or(existing.screen_height),
+        device_pixel_ratio: patch
+            .device_pixel_ratio
+            .filter(|&v| v > 0.0)
+            .or(existing.device_pixel_ratio),
+        webrtc_mode: merge_non_empty_str(patch.webrtc_mode, &existing.webrtc_mode),
+        noise_level: merge_non_empty_str(patch.noise_level, &existing.noise_level),
+        lang: merge_non_empty_str(patch.lang, &existing.lang),
+        accept_lang: merge_non_empty_str(patch.accept_lang, &existing.accept_lang),
+        brand,
+        brand_version: merge_non_empty_str(patch.brand_version, &existing.brand_version),
+        disable_spoofing,
+    })
+}
+
 pub fn push_antidetect_args(
     args: &mut Vec<String>,
     fp: &FingerprintConfig,
@@ -338,5 +394,67 @@ mod tests {
         push_antidetect_args(&mut grid_args, &fp, false, true);
         assert!(!grid_args.iter().any(|a| a.starts_with("--window-size=")));
         assert!(!grid_args.contains(&"--disable-non-proxied-udp".to_string()));
+    }
+
+    #[test]
+    fn merge_fingerprint_config_preserves_untouched_and_clears_explicit_empty_spoofing() {
+        let existing = FingerprintConfig {
+            seed: Some(777_888),
+            os_platform: Some("windows".to_string()),
+            os_version: Some("15.0.0".to_string()),
+            hardware_concurrency: Some(8),
+            device_memory_gb: Some(16),
+            screen_width: Some(1920),
+            screen_height: Some(1080),
+            device_pixel_ratio: Some(1.25),
+            webrtc_mode: Some("proxy_shielded".to_string()),
+            noise_level: Some("balanced".to_string()),
+            lang: Some("en-US".to_string()),
+            accept_lang: Some("en-US,en;q=0.9".to_string()),
+            brand: Some("Edge".to_string()),
+            brand_version: Some("148.0.7778.215".to_string()),
+            disable_spoofing: Some(vec!["gpu".to_string()]),
+        };
+
+        let merged = merge_fingerprint_config(
+            &existing,
+            FingerprintConfig {
+                webrtc_mode: Some("disabled".to_string()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+
+        assert_eq!(merged.seed, Some(777_888));
+        assert_eq!(merged.os_version.as_deref(), Some("15.0.0"));
+        assert_eq!(merged.brand.as_deref(), Some("Edge"));
+        assert_eq!(merged.brand_version.as_deref(), Some("148.0.7778.215"));
+        assert_eq!(merged.accept_lang.as_deref(), Some("en-US,en;q=0.9"));
+        assert_eq!(merged.device_pixel_ratio, Some(1.25));
+        assert_eq!(merged.webrtc_mode.as_deref(), Some("disabled"));
+        assert_eq!(merged.disable_spoofing, Some(vec!["gpu".to_string()]));
+
+        // Explicit empty disableSpoofing clears previous targets
+        let cleared = merge_fingerprint_config(
+            &merged,
+            FingerprintConfig {
+                disable_spoofing: Some(vec![]),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(cleared.disable_spoofing, None);
+
+        // Invalid brand fails fast
+        assert!(
+            merge_fingerprint_config(
+                &existing,
+                FingerprintConfig {
+                    brand: Some("UnknownBrowser".to_string()),
+                    ..Default::default()
+                },
+            )
+            .is_err()
+        );
     }
 }

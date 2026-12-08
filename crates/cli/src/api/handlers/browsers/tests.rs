@@ -618,3 +618,67 @@ async fn test_batch_create_browsers_enforces_bounds_and_diversity() {
     }
     assert!(seeds.len() >= 6);
 }
+
+#[tokio::test]
+async fn test_patch_browser_losslessly_merges_partial_fingerprint_config() {
+    let state = create_test_state();
+    seed_test_workspaces(&state, &["ws_patch"]).await;
+
+    let created = create_browser(
+        State(state.clone()),
+        Json(CreateBrowserRequest {
+            workspace_id: Some("ws_patch".to_string()),
+            name: "Lossless Target".to_string(),
+            randomize: Some(true),
+            fingerprint_config: Some(crate::infrastructure::db::FingerprintConfig {
+                os_platform: Some("windows".to_string()),
+                os_version: Some("15.0.0".to_string()),
+                brand: Some("Edge".to_string()),
+                device_pixel_ratio: Some(1.25),
+                disable_spoofing: Some(vec!["font".to_string()]),
+                ..Default::default()
+            }),
+            ..Default::default()
+        }),
+    )
+    .await
+    .unwrap();
+    let target = created.0.browser.expect("created browser");
+    let orig_seed = target.fingerprint_config.seed.unwrap();
+    let orig_brand_ver = target.fingerprint_config.brand_version.clone();
+    let orig_accept_lang = target.fingerprint_config.accept_lang.clone();
+
+    let patched = patch_browser(
+        State(state),
+        Path(target.id.clone()),
+        Json(PatchBrowserRequest {
+            name: Some("Renamed Profile".to_string()),
+            fingerprint_config: Some(crate::infrastructure::db::FingerprintConfig {
+                webrtc_mode: Some("disabled".to_string()),
+                ..Default::default()
+            }),
+            ..Default::default()
+        }),
+    )
+    .await
+    .unwrap();
+
+    assert_eq!(patched.0.name, "Renamed Profile");
+    assert_eq!(patched.0.fingerprint_config.seed, Some(orig_seed));
+    assert_eq!(patched.0.fingerprint_config.brand.as_deref(), Some("Edge"));
+    assert_eq!(patched.0.fingerprint_config.brand_version, orig_brand_ver);
+    assert_eq!(
+        patched.0.fingerprint_config.os_version.as_deref(),
+        Some("15.0.0")
+    );
+    assert_eq!(patched.0.fingerprint_config.device_pixel_ratio, Some(1.25));
+    assert_eq!(patched.0.fingerprint_config.accept_lang, orig_accept_lang);
+    assert_eq!(
+        patched.0.fingerprint_config.disable_spoofing,
+        Some(vec!["font".to_string()])
+    );
+    assert_eq!(
+        patched.0.fingerprint_config.webrtc_mode.as_deref(),
+        Some("disabled")
+    );
+}

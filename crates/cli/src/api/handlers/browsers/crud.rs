@@ -9,9 +9,9 @@ use crate::AppState;
 use crate::core::browser::archive::get_browsers_base_path;
 use crate::core::browser::manager::browser_registry;
 use crate::core::browser::profile_config::{
-    apply_preset_config, generate_fingerprint_defaults, is_valid_id, normalize_extensions,
-    normalize_tags, resolve_workspace_id_in_db, sanitize_startup_flags, validate_name,
-    validate_optional_workspace_id, validate_proxy_uri,
+    apply_preset_config, generate_fingerprint_defaults, is_valid_id, merge_fingerprint_config,
+    normalize_extensions, normalize_tags, resolve_workspace_id_in_db, sanitize_startup_flags,
+    validate_name, validate_optional_workspace_id, validate_proxy_uri,
 };
 use crate::core::browser::randomizer::{
     RandomizeInput, generate_random_seed, normalize_brand, normalize_disable_spoofing,
@@ -705,17 +705,19 @@ pub async fn patch_browser(
     let (updated, settings) = state
         .db
         .write(move |db| {
-            if db
+            let existing = db
                 .browsers()
                 .get_browser(&id_clone)
                 .map_err(|e| ApiError::DatabaseError(e.to_string()))?
-                .is_none()
-            {
-                return Err(ApiError::NotFound(format!(
-                    "Browser '{}' not found",
-                    id_clone
-                )));
-            }
+                .ok_or_else(|| ApiError::NotFound(format!("Browser '{}' not found", id_clone)))?;
+
+            let merged_fp = match preset_fp {
+                Some(incoming) => Some(merge_fingerprint_config(
+                    &existing.fingerprint_config,
+                    incoming,
+                )?),
+                None => None,
+            };
 
             db.browsers()
                 .patch_browser(
@@ -729,7 +731,7 @@ pub async fn patch_browser(
                         proxy: proxy_opt.as_ref().map(|o| o.as_deref()),
                         proxy_id: proxy_id_owned.as_ref().map(|o| o.as_deref()),
                         extensions: exts_opt.as_deref(),
-                        fingerprint_config: preset_fp.as_ref(),
+                        fingerprint_config: merged_fp.as_ref(),
                         startup_flags: flags_opt.as_deref(),
                         startup_urls: urls_opt.as_deref(),
                     },
