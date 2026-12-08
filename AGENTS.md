@@ -4,9 +4,10 @@ Contracts: [`./CONSTRAINTS.md`](./CONSTRAINTS.md) (invariants) and [`./GLOSSARY.
 
 ## 1. Architecture
 
-Two decoupled planes:
-1. Device-Local Plane: The local `daemon` (`opn`, `:8765`) handles Chromium hardware isolation, `browser profile` or `browser session` runs, and offline work.
-2. Cloud Control Plane: Supabase Postgres handles multi-`workspace` state, `SKIP LOCKED` job leases, and Vault Key-Encryption-Key (KEK) / Data-Encryption-Key (DEK) encryption.
+One local-only plane:
+1. Device-Local Plane: The local `daemon` (`opn`, `:8765`) handles Chromium hardware isolation, `browser profile` or `browser session` runs, local SQLite storage, AES-256-GCM secrets, and offline work.
+
+Strict Offline Scope Rule: Operon ships strictly as a **100% offline-first** local application. Cloud Sync, Supabase auth, Postgres RLS, remote `device` locks, external crash trackers, and non-local backends are out of scope. Never add, restore, or fix features outside this local offline boundary unless the user updates this contract.
 
 Precedence: `CONSTRAINTS.md` -> `GLOSSARY.json` -> DDL Schemas -> `docs/specs/` -> Submodule `AGENTS.md` -> Agent reasoning.
 - Anti-hallucination and fail-fast: Never invent CLI flags, columns, or endpoints. Never add shims or fallback chains to hide schema drift.
@@ -15,9 +16,8 @@ Precedence: `CONSTRAINTS.md` -> `GLOSSARY.json` -> DDL Schemas -> `docs/specs/` 
 
 | Subsystem | Path | Stack | Role |
 | :--- | :--- | :--- | :--- |
-| CLI / Daemon | `./crates/cli` | Rust (Axum, Clap, Tokio) | `operon` binary (`opn` alias), local `daemon` API (`:8765`), SQLite and cloud sync. |
+| CLI / Daemon | `./crates/cli` | Rust (Axum, Clap, Tokio) | `operon` binary (`opn` alias), local `daemon` API (`:8765`), and SQLite storage. |
 | Browser | `./crates/browser` | Rust (CDP, PRNG) | Stealth Chromium launcher, proxy bridge, cookies, and `browser profile` isolation. |
-| Cloud | `./supabase` | Supabase (Postgres, RLS, Vault) | Control plane migrations, `public.*` RPCs, seeds, and SQL checks. |
 | Console | `./console` | Vue 3, Shadcn, Tauri v2 | `host shell`, `kernel`, `micro-app` modules (`operon-system/console`). |
 | Docs | `./docs` | Markdown, Kanban | Glossary, specs, index (`docs/README.md`). |
 | CI/CD | `./.github` | GitHub Actions | Centralized CI pipelines for Rust, `console`, and Docker. |

@@ -16,14 +16,39 @@ fn create_test_state() -> AppState {
         db,
         config,
         tx,
-        profile_sync: Arc::new(crate::core::ports::NoopProfileSync),
         daemon_token: None,
     }
+}
+
+async fn seed_test_workspaces(state: &AppState, ids: &[&str]) {
+    let owned: Vec<String> = ids.iter().map(|s| (*s).to_string()).collect();
+    state
+        .db
+        .write(move |db| {
+            for id in &owned {
+                if db.workspaces().get_workspace(id).unwrap().is_none() {
+                    db.workspaces()
+                        .create_workspace(&crate::infrastructure::db::CreateWorkspaceRecord {
+                            id: Some(id),
+                            name: id,
+                            slug: id,
+                            status: None,
+                            avatar_url: None,
+                            created_by: Some("test"),
+                        })
+                        .unwrap();
+                }
+            }
+            Ok(())
+        })
+        .await
+        .unwrap();
 }
 
 #[tokio::test]
 async fn test_create_get_patch_clone_move_and_delete_guards() {
     let state = create_test_state();
+    seed_test_workspaces(&state, &["workspace-a", "workspace-b"]).await;
     let create_req = CreateBrowserRequest {
         id: Some("test_browser_profile_1".to_string()),
         workspace_id: Some("workspace-a".to_string()),
@@ -296,7 +321,6 @@ async fn test_browser_proxy_credentials_encrypted_in_db_and_redacted_in_api() {
         db: OperonDbPool::new_in_memory().unwrap(),
         config: Arc::new(cfg),
         tx,
-        profile_sync: Arc::new(crate::core::ports::NoopProfileSync),
         daemon_token: None,
     };
 
@@ -340,4 +364,176 @@ async fn test_browser_proxy_credentials_encrypted_in_db_and_redacted_in_api() {
     assert_eq!(unsealed, "socks5://alice:s3cr3t@1.2.3.4:1080");
 
     let _ = std::fs::remove_dir_all(&tmp_root);
+}
+
+#[tokio::test]
+async fn clone_copy_storage_and_move_workspace_boundaries() {
+    let tmp_root = std::env::temp_dir().join(format!("operon_clone_move_{}", uuid::Uuid::new_v4()));
+    let data_dir = tmp_root.join("data");
+    std::fs::create_dir_all(&data_dir).unwrap();
+
+    let mut cfg = AppConfig::load();
+    cfg.data_dir = data_dir.to_string_lossy().to_string();
+    let (tx, _rx) = tokio::sync::broadcast::channel(16);
+    let state = AppState {
+        db: OperonDbPool::new_in_memory().unwrap(),
+        config: Arc::new(cfg),
+        tx,
+        daemon_token: None,
+    };
+    seed_test_workspaces(&state, &["ws_src", "ws_dst"]).await;
+
+    state
+        .db
+        .write(|db| {
+            db.proxies()
+                .create_proxy(&crate::infrastructure::db::CreateProxyRecord {
+                    id: "px_pool_ws",
+                    workspace_id: "ws_src",
+                    protocol: "socks5",
+                    host: "127.0.0.1",
+                    port: 1080,
+                    ..Default::default()
+                })
+                .unwrap();
+            Ok(())
+        })
+        .await
+        .unwrap();
+
+    let _ = create_browser(
+        State(state.clone()),
+        Json(CreateBrowserRequest {
+            id: Some("prf_src_disk".to_string()),
+            workspace_id: Some("ws_src".to_string()),
+            name: "Source Profile".to_string(),
+            proxy_id: Some("px_pool_ws".to_string()),
+            ..Default::default()
+        }),
+    )
+    .await
+    .unwrap();
+
+    // Seed fake Chromium profile directory + lock file on disk
+    let src_profile_dir = data_dir
+        .join("browsers")
+        .join("prf_src_disk")
+        .join("Default");
+    std::fs::create_dir_all(&src_profile_dir).unwrap();
+    std::fs::write(src_profile_dir.join("Cookies"), b"cookie-bytes").unwrap();
+    std::fs::write(
+        data_dir
+            .join("browsers")
+            .join("prf_src_disk")
+            .join("SingletonLock"),
+        b"lock",
+    )
+    .unwrap();
+
+    // Clone with copyStorage: true across workspaces
+    let cloned = clone_browser(
+        State(state.clone()),
+        Path("prf_src_disk".to_string()),
+        Json(CloneBrowserRequest {
+            new_id: Some("prf_cloned_disk".to_string()),
+            target_workspace_id: Some("ws_dst".to_string()),
+            copy_storage: Some(true),
+            ..Default::default()
+        }),
+    )
+    .await
+    .unwrap();
+    assert_eq!(cloned.0.proxy_id, None);
+    let dst_root = data_dir.join("browsers").join("prf_cloned_disk");
+    assert_eq!(
+        std::fs::read(dst_root.join("Default").join("Cookies")).unwrap(),
+        b"cookie-bytes"
+    );
+    assert!(!dst_root.join("SingletonLock").exists());
+
+    // Moving to missing workspace fails with 404
+    let missing_err = move_browser(
+        State(state.clone()),
+        Path("prf_src_disk".to_string()),
+        Json(MoveBrowserRequest {
+            target_workspace_id: "ws_does_not_exist".to_string(),
+        }),
+    )
+    .await
+    .unwrap_err();
+    assert!(matches!(missing_err, ApiError::NotFound(_)));
+
+    // Moving across valid workspaces clears cross-workspace proxy_id
+    let moved = move_browser(
+        State(state.clone()),
+        Path("prf_src_disk".to_string()),
+        Json(MoveBrowserRequest {
+            target_workspace_id: "ws_dst".to_string(),
+        }),
+    )
+    .await
+    .unwrap();
+    assert_eq!(moved.0.workspace_id, "ws_dst");
+    assert_eq!(moved.0.proxy_id, None);
+
+    let _ = std::fs::remove_dir_all(&tmp_root);
+}
+
+#[tokio::test]
+async fn list_browsers_filters_pooled_proxy_and_paginates_in_sql() {
+    let state = create_test_state();
+    seed_test_workspaces(&state, &["ws_filter"]).await;
+    state
+        .db
+        .write(|db| {
+            db.proxies()
+                .create_proxy(&crate::infrastructure::db::CreateProxyRecord {
+                    id: "px_pooled",
+                    workspace_id: "ws_filter",
+                    protocol: "http",
+                    host: "127.0.0.1",
+                    port: 8080,
+                    ..Default::default()
+                })
+                .unwrap();
+            Ok(())
+        })
+        .await
+        .unwrap();
+
+    for (id, name, group, proxy_id) in [
+        ("prf_a", "Alpha", "ads", Some("px_pooled")),
+        ("prf_b", "Beta", "ads", None),
+        ("prf_c", "Gamma", "ads", Some("px_pooled")),
+    ] {
+        let _ = create_browser(
+            State(state.clone()),
+            Json(CreateBrowserRequest {
+                id: Some(id.to_string()),
+                workspace_id: Some("ws_filter".to_string()),
+                name: name.to_string(),
+                group_name: Some(group.to_string()),
+                proxy_id: proxy_id.map(str::to_string),
+                ..Default::default()
+            }),
+        )
+        .await
+        .unwrap();
+    }
+
+    let proxied = get_browsers(
+        State(state.clone()),
+        Query(GetBrowsersQuery {
+            workspace_id: Some("ws_filter".to_string()),
+            has_proxy: Some(true),
+            group: Some("ads".to_string()),
+            limit: Some(1),
+            offset: Some(1),
+            ..Default::default()
+        }),
+    )
+    .await
+    .unwrap();
+    assert_eq!(proxied.len(), 1);
+    assert_eq!(proxied[0].id, "prf_c");
 }

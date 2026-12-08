@@ -14,14 +14,65 @@ use crate::core::browser::profile_config::{
 };
 use crate::core::error::ApiError;
 use crate::infrastructure::db::{
-    BrowserActivityLog, CreateBrowserRecord, MAX_BROWSER_ACTIVITY_LOGS_PER_PROFILE,
-    PatchBrowserRecord,
+    BrowserActivityLog, BrowserListQuery, CreateBrowserRecord,
+    MAX_BROWSER_ACTIVITY_LOGS_PER_PROFILE, PatchBrowserRecord,
 };
 use axum::extract::{Json, Path, Query, State};
 use browser::connected_browsers;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use utoipa::{IntoParams, ToSchema};
+
+fn trim_opt_str(raw: Option<&str>) -> Option<String> {
+    raw.map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+}
+
+fn trim_patch_opt_str(raw: Option<Option<String>>) -> Option<Option<String>> {
+    raw.map(|inner| trim_opt_str(inner.as_deref()))
+}
+
+fn normalize_startup_urls(urls: Option<Vec<String>>) -> Option<Vec<String>> {
+    urls.map(|list| {
+        list.into_iter()
+            .filter_map(|s| trim_opt_str(Some(&s)))
+            .collect()
+    })
+}
+
+fn copy_dir_recursive_skip_locks(
+    src: &std::path::Path,
+    dst: &std::path::Path,
+) -> std::io::Result<()> {
+    const LOCK_FILES: &[&str] = &[
+        "SingletonLock",
+        "SingletonSocket",
+        "SingletonCookie",
+        "lockfile",
+    ];
+    std::fs::create_dir_all(dst)?;
+    for entry in std::fs::read_dir(src)? {
+        let entry = entry?;
+        let file_name = entry.file_name();
+        let name_str = file_name.to_string_lossy();
+        if LOCK_FILES.iter().any(|&lock| lock == name_str) {
+            continue;
+        }
+        let file_type = entry.file_type()?;
+        if file_type.is_symlink() {
+            continue;
+        }
+        let src_path = entry.path();
+        let dst_path = dst.join(&file_name);
+        if file_type.is_dir() {
+            copy_dir_recursive_skip_locks(&src_path, &dst_path)?;
+        } else if file_type.is_file() {
+            std::fs::copy(&src_path, &dst_path)?;
+        }
+    }
+    Ok(())
+}
 
 #[derive(Deserialize, IntoParams, Default)]
 #[serde(rename_all = "camelCase")]
@@ -78,34 +129,34 @@ pub async fn get_browsers(
             .map(str::to_string)
     };
 
-    let has_secondary_filter = query.status.is_some()
-        || query.has_proxy.is_some()
-        || query.platform.is_some()
-        || query.group.is_some()
-        || query.source.is_some();
-    let limit = if has_secondary_filter {
-        None
-    } else {
-        query.limit
-    };
-    let offset = if has_secondary_filter {
+    let has_status_filter = query.status.is_some();
+    let limit = if has_status_filter { None } else { query.limit };
+    let offset = if has_status_filter {
         None
     } else {
         query.offset
     };
     let search = query.search.clone();
+    let has_proxy = query.has_proxy;
+    let group = query.group.clone();
+    let platform = query.platform.clone();
+    let source = query.source.clone();
 
     let (browsers, settings, latest_activities) = state
         .db
         .read(move |db| {
             let rows = db
                 .browsers()
-                .list_browsers(
-                    workspace_filter.as_deref(),
+                .list_browsers_query(&BrowserListQuery {
+                    workspace_id: workspace_filter.as_deref(),
+                    search: search.as_deref(),
+                    has_proxy,
+                    group: group.as_deref(),
+                    platform: platform.as_deref(),
+                    source: source.as_deref(),
                     limit,
                     offset,
-                    search.as_deref(),
-                )
+                })
                 .map_err(|e| ApiError::DatabaseError(e.to_string()))?;
             let settings = db.settings().get_settings().unwrap_or_default();
             let latest_activities = db
@@ -135,38 +186,6 @@ pub async fn get_browsers(
                     return None;
                 }
             }
-            if let Some(has_px) = query.has_proxy {
-                let actual = p.proxy.as_deref().is_some_and(|s| !s.trim().is_empty());
-                if has_px != actual {
-                    return None;
-                }
-            }
-            if let Some(ref plat) = query.platform {
-                let actual = p
-                    .fingerprint_config
-                    .os_platform
-                    .as_deref()
-                    .unwrap_or("windows");
-                if !actual.eq_ignore_ascii_case(plat.trim()) {
-                    return None;
-                }
-            }
-            if let Some(ref grp) = query.group {
-                let actual = p.group_name.as_deref().unwrap_or("default");
-                if !actual.eq_ignore_ascii_case(grp.trim()) {
-                    return None;
-                }
-            }
-            if let Some(ref src) = query.source {
-                let actual = if p.cloud_synced_at.is_some() {
-                    "cloud"
-                } else {
-                    "local"
-                };
-                if !actual.eq_ignore_ascii_case(src.trim()) {
-                    return None;
-                }
-            }
             let sess = running_sessions.get(&p.id);
             let last_log = latest_activities.get(&p.id);
             let mut item =
@@ -176,7 +195,7 @@ pub async fn get_browsers(
         })
         .collect();
 
-    if has_secondary_filter {
+    if has_status_filter {
         let start = query.offset.unwrap_or(0).min(response.len());
         response = response.into_iter().skip(start).collect();
         if let Some(lim) = query.limit {
@@ -226,41 +245,15 @@ pub async fn create_browser(
     let requested_ws = validate_optional_workspace_id(req.workspace_id.as_deref())?;
     let proxy = validate_proxy_uri(req.proxy.as_deref())?;
     let stored_proxy = super::types::seal_opt_proxy_uri(&state.config.data_dir, proxy.clone())?;
-    let user_agent = req
-        .user_agent
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(str::to_string);
-    let timezone = req
-        .timezone
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(str::to_string);
-    let group_name = req
-        .group_name
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .unwrap_or("default")
-        .to_string();
+    let user_agent = trim_opt_str(req.user_agent.as_deref());
+    let timezone = trim_opt_str(req.timezone.as_deref());
+    let group_name =
+        trim_opt_str(req.group_name.as_deref()).unwrap_or_else(|| "default".to_string());
     let tags = normalize_tags(req.tags.as_deref().unwrap_or(&[]));
     let extensions = normalize_extensions(req.extensions.as_deref().unwrap_or(&[]));
     let startup_flags = sanitize_startup_flags(req.startup_flags.as_deref().unwrap_or(&[]))?;
-    let startup_urls: Vec<String> = req
-        .startup_urls
-        .unwrap_or_default()
-        .into_iter()
-        .map(|s| s.trim().to_string())
-        .filter(|s| !s.is_empty())
-        .collect();
-    let proxy_id = req
-        .proxy_id
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(str::to_string);
+    let startup_urls = normalize_startup_urls(req.startup_urls).unwrap_or_default();
+    let proxy_id = trim_opt_str(req.proxy_id.as_deref());
     if let Some(ref pid) = proxy_id
         && !is_valid_id(pid)
     {
@@ -358,42 +351,17 @@ pub async fn update_browser(
         &state.config.data_dir,
         validate_proxy_uri(req.proxy.as_deref())?,
     )?;
-    let ua = req
-        .user_agent
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(str::to_string);
-    let tz = req
-        .timezone
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(str::to_string);
-    let grp = req
-        .group_name
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(str::to_string);
+    let ua = trim_opt_str(req.user_agent.as_deref());
+    let tz = trim_opt_str(req.timezone.as_deref());
+    let grp = trim_opt_str(req.group_name.as_deref());
     let tags_opt = req.tags.as_deref().map(normalize_tags);
     let exts_opt = req.extensions.as_deref().map(normalize_extensions);
     let flags_opt = match req.startup_flags.as_deref() {
         Some(f) => Some(sanitize_startup_flags(f)?),
         None => None,
     };
-    let urls_opt: Option<Vec<String>> = req.startup_urls.map(|v| {
-        v.into_iter()
-            .map(|s| s.trim().to_string())
-            .filter(|s| !s.is_empty())
-            .collect()
-    });
-    let proxy_id = req
-        .proxy_id
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(str::to_string);
+    let urls_opt = normalize_startup_urls(req.startup_urls);
+    let proxy_id = trim_opt_str(req.proxy_id.as_deref());
     let (ua, fp_opt) = apply_preset_config(req.preset.as_deref(), ua, req.fingerprint_config)?;
 
     let id_clone = id.clone();
@@ -502,32 +470,11 @@ pub async fn patch_browser(
     let tags_opt = req.tags.as_deref().map(normalize_tags);
     let exts_opt = req.extensions.as_deref().map(normalize_extensions);
 
-    let ua_owned = req.user_agent.map(|inner| {
-        inner
-            .map(|s| s.trim().to_string())
-            .filter(|s| !s.is_empty())
-    });
-    let tz_owned = req.timezone.map(|inner| {
-        inner
-            .map(|s| s.trim().to_string())
-            .filter(|s| !s.is_empty())
-    });
-    let grp_owned = req.group_name.map(|inner| {
-        inner
-            .map(|s| s.trim().to_string())
-            .filter(|s| !s.is_empty())
-    });
-    let proxy_id_owned = req.proxy_id.map(|inner| {
-        inner
-            .map(|s| s.trim().to_string())
-            .filter(|s| !s.is_empty())
-    });
-    let urls_opt: Option<Vec<String>> = req.startup_urls.map(|v| {
-        v.into_iter()
-            .map(|s| s.trim().to_string())
-            .filter(|s| !s.is_empty())
-            .collect()
-    });
+    let ua_owned = trim_patch_opt_str(req.user_agent);
+    let tz_owned = trim_patch_opt_str(req.timezone);
+    let grp_owned = trim_patch_opt_str(req.group_name);
+    let proxy_id_owned = trim_patch_opt_str(req.proxy_id);
+    let urls_opt = normalize_startup_urls(req.startup_urls);
     let (preset_ua, preset_fp) = apply_preset_config(
         req.preset.as_deref(),
         ua_owned.clone().flatten(),
@@ -911,11 +858,21 @@ pub async fn clone_browser(
         );
     }
 
+    let copy_storage = req.copy_storage.unwrap_or(false);
+    let source_workspace = source.workspace_id.clone();
     let clone_id_write = clone_id.clone();
     let target_ws_write = target_workspace.clone();
-    let (cloned, settings) = state
+    let (cloned, settings, resolved_target_ws) = state
         .db
         .write(move |db| {
+            let ws_rec = db
+                .workspaces()
+                .get_workspace(&target_ws_write)
+                .map_err(|e| ApiError::DatabaseError(e.to_string()))?
+                .ok_or_else(|| {
+                    ApiError::NotFound(format!("Workspace '{}' not found", target_ws_write))
+                })?;
+
             if db
                 .browsers()
                 .get_browser(&clone_id_write)
@@ -929,17 +886,22 @@ pub async fn clone_browser(
             }
 
             let exts = source.extensions.unwrap_or_default();
+            let cloned_proxy_id = if ws_rec.id == source_workspace {
+                source.proxy_id.as_deref()
+            } else {
+                None
+            };
             db.browsers()
                 .create_browser_record(&CreateBrowserRecord {
                     id: &clone_id_write,
-                    workspace_id: &target_ws_write,
+                    workspace_id: &ws_rec.id,
                     name: &clone_name,
                     group_name: source.group_name.as_deref(),
                     tags: Some(&source.tags),
                     user_agent: source.user_agent.as_deref(),
                     timezone: source.timezone.as_deref(),
                     proxy: source.proxy.as_deref(),
-                    proxy_id: source.proxy_id.as_deref(),
+                    proxy_id: cloned_proxy_id,
                     extensions: Some(&exts),
                     fingerprint_config: Some(&fp),
                     startup_flags: Some(&source.startup_flags),
@@ -953,11 +915,55 @@ pub async fn clone_browser(
                 .map_err(|e| ApiError::DatabaseError(e.to_string()))?
                 .ok_or_else(|| ApiError::DatabaseError("Cloned row missing".to_string()))?;
             let settings = db.settings().get_settings().unwrap_or_default();
-            Ok((rec, settings))
+            Ok((rec, settings, ws_rec.id))
         })
         .await?;
 
-    emit_browser_event(&state, "create", &clone_id, &target_workspace, None);
+    if copy_storage {
+        let base_rel = get_browsers_base_path(&state.config.data_dir).await;
+        let data_src = std::path::PathBuf::from(&state.config.data_dir)
+            .join(&base_rel)
+            .join(&id);
+        let ssot_src = browser::BrowserProfile::default_profiles_dir().join(&id);
+        let src_opt = if data_src.is_dir() {
+            Some(data_src)
+        } else if ssot_src.is_dir() {
+            Some(ssot_src)
+        } else {
+            None
+        };
+
+        if let Some(src_dir) = src_opt {
+            let dst_dir = std::path::PathBuf::from(&state.config.data_dir)
+                .join(&base_rel)
+                .join(&clone_id);
+            let dst_for_copy = dst_dir.clone();
+            let copy_res = tokio::task::spawn_blocking(move || {
+                copy_dir_recursive_skip_locks(&src_dir, &dst_for_copy)
+            })
+            .await;
+
+            let failed = match copy_res {
+                Ok(Ok(())) => None,
+                Ok(Err(e)) => Some(format!("Failed to copy profile storage: {e}")),
+                Err(e) => Some(format!("Profile storage copy task failed: {e}")),
+            };
+            if let Some(err_msg) = failed {
+                let _ = tokio::fs::remove_dir_all(&dst_dir).await;
+                let rollback_id = clone_id.clone();
+                let _ = state
+                    .db
+                    .write(move |db| {
+                        let _ = db.browsers().delete_browser_checked(&rollback_id);
+                        Ok(())
+                    })
+                    .await;
+                return Err(ApiError::Internal(err_msg));
+            }
+        }
+    }
+
+    emit_browser_event(&state, "create", &clone_id, &resolved_target_ws, None);
     Ok(Json(build_browser_response(
         cloned,
         &settings,
@@ -1017,9 +1023,17 @@ pub async fn move_browser(
 
     let id_clone = id.clone();
     let target_ws_clone = target_workspace.clone();
-    let (moved, old_workspace, settings, unlinked_tasks) = state
+    let (moved, old_workspace, resolved_target_ws, settings, unlinked_tasks) = state
         .db
         .write(move |db| {
+            let target_ws_rec = db
+                .workspaces()
+                .get_workspace(&target_ws_clone)
+                .map_err(|e| ApiError::DatabaseError(e.to_string()))?
+                .ok_or_else(|| {
+                    ApiError::NotFound(format!("Workspace '{}' not found", target_ws_clone))
+                })?;
+
             let existing = db
                 .browsers()
                 .get_browser(&id_clone)
@@ -1028,19 +1042,19 @@ pub async fn move_browser(
             let old_workspace = existing.workspace_id.clone();
 
             db.browsers()
-                .move_browser_workspace(&id_clone, &target_ws_clone)
+                .move_browser_workspace(&id_clone, &target_ws_rec.id)
                 .map_err(|e| ApiError::DatabaseError(e.to_string()))?;
 
-            let unlinked_tasks = if old_workspace == target_ws_clone {
+            let unlinked_tasks = if old_workspace == target_ws_rec.id {
                 0
             } else {
                 db.tasks()
-                    .unlink_browser_outside_workspace(&id_clone, &target_ws_clone)
+                    .unlink_browser_outside_workspace(&id_clone, &target_ws_rec.id)
                     .map_err(|e| ApiError::DatabaseError(e.to_string()))?
             };
 
             let mut settings = db.settings().get_settings().unwrap_or_default();
-            if old_workspace != target_ws_clone
+            if old_workspace != target_ws_rec.id
                 && settings.get_default_profile_for(&old_workspace) == Some(id_clone.as_str())
             {
                 settings.set_default_profile_for(&old_workspace, None);
@@ -1052,7 +1066,13 @@ pub async fn move_browser(
                 .get_browser(&id_clone)
                 .map_err(|e| ApiError::DatabaseError(e.to_string()))?
                 .ok_or_else(|| ApiError::NotFound(format!("Browser '{}' not found", id_clone)))?;
-            Ok((updated, old_workspace, settings, unlinked_tasks))
+            Ok((
+                updated,
+                old_workspace,
+                target_ws_rec.id,
+                settings,
+                unlinked_tasks,
+            ))
         })
         .await?;
 
@@ -1070,7 +1090,7 @@ pub async fn move_browser(
         &state,
         "move",
         &id,
-        &target_workspace,
+        &resolved_target_ws,
         Some(json!({ "sourceWorkspaceId": old_workspace })),
     );
     Ok(Json(build_browser_response(
@@ -1097,8 +1117,8 @@ pub struct UnbindBrowserResponse {
     post,
     path = "/api/v1/browsers/{id}/unbind",
     operation_id = "unbind_browser",
-    summary = "Unbind Cloud lease / device lock for a browser profile",
-    description = "Releases remote Cloud device lease if enrolled and resets local lease metadata cleanly.",
+    summary = "Reset local session lock state for a browser profile",
+    description = "Clears stale local session lock metadata after ensuring the profile is stopped.",
     params(
         ("id" = String, Path, description = "Unique browser profile identifier")
     ),

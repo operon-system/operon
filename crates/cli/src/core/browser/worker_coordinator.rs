@@ -78,16 +78,18 @@ pub async fn ensure_browser_worker(
 
     let default_browser = default_browser_opt.unwrap_or_else(|| "chromium".to_string());
 
-    if let Err(err) =
-        crate::core::browser::admission::check_and_reserve_launch_slot(app_settings).await
-    {
-        tracing::warn!(
-            "[ensure_browser_worker] Launch blocked by hardware guard for {}: {}",
-            browser_id,
-            err
-        );
-        return;
-    }
+    let launch_slot =
+        match crate::core::browser::admission::check_and_reserve_launch_slot(app_settings).await {
+            Ok(slot) => slot,
+            Err(err) => {
+                tracing::warn!(
+                    "[ensure_browser_worker] Launch blocked by hardware guard for {}: {}",
+                    browser_id,
+                    err
+                );
+                return;
+            }
+        };
 
     let mut custom_args =
         crate::core::browser::admission::build_global_engine_args(app_settings, headless, false);
@@ -120,7 +122,9 @@ pub async fn ensure_browser_worker(
         ) * 1000,
     });
 
-    match manager.launch().await {
+    let launch_result = manager.launch().await;
+    drop(launch_slot);
+    match launch_result {
         Ok(ws_url) => {
             tracing::info!(
                 "[ensure_browser_worker] Browser launched successfully via CDP: {}",

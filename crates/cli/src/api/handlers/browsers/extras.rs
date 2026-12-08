@@ -53,11 +53,23 @@ pub struct ProbeProxyResponse {
     )
 )]
 pub async fn probe_browser_proxy(
+    State(state): State<AppState>,
     Json(req): Json<ProbeProxyRequest>,
 ) -> Result<Json<ProbeProxyResponse>, ApiError> {
     let proxy = validate_proxy_uri(Some(&req.proxy))?
         .ok_or_else(|| ApiError::BadRequest("Proxy URL is required".to_string()))?;
-    let timeout = req.timeout_secs.unwrap_or(5).clamp(1, 15);
+    let default_timeout = state
+        .db
+        .read(|db| {
+            Ok(db
+                .settings()
+                .get_settings()
+                .map(|s| u64::from(s.network.proxy_probe_timeout_secs))
+                .unwrap_or(10))
+        })
+        .await
+        .unwrap_or(10);
+    let timeout = req.timeout_secs.unwrap_or(default_timeout).clamp(1, 60);
     let res = browser::ProxyProbe::probe(&proxy, timeout).await;
     Ok(Json(ProbeProxyResponse {
         proxy_url: res.proxy_url,

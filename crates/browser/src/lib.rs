@@ -30,7 +30,8 @@ pub use extension::{
 pub use launcher::{BrowserLauncher, BrowserLauncherOptions};
 pub use manager::{
     BrowserManager, BrowserManagerOptions, BrowserSession, browser_launchers, browser_registry,
-    browser_sessions, graceful_stop_browser, kill_browser_processes, sanitize_browser_profile,
+    browser_sessions, epoch_now_secs, graceful_stop_browser, graceful_stop_browser_with_timeout,
+    kill_browser_processes, sanitize_browser_profile, touch_session_activity,
 };
 pub use manifest::{BrowserManifest, PlatformAsset, ReleaseEntry, fetch_manifest};
 pub use profile::{BrowserPreset, BrowserPresetSpec, BrowserProfile};
@@ -41,6 +42,6 @@ pub use resolver::{
     download_chromium_runtime, download_stealth_runtime, download_stealth_runtime_with_progress,
     get_active_runtime_name, get_active_version, get_browser_config_path, get_download_url,
     get_platform_exe_rel_path, get_platform_key, get_runtime_dir, get_runtime_exe_path,
-    get_runtime_status, list_installed_runtimes, resolve_data_dir, resolve_executable_path,
-    resolve_runtime_executable_path, set_active_runtime, set_active_version,
+    get_runtime_status, list_installed_runtimes, resolve_data_dir, resolve_runtime_executable_path,
+    set_active_runtime, set_active_version,
 };

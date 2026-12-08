@@ -378,7 +378,7 @@ pub fn collect_ci_logs_with_options(
     )
 )]
 pub async fn get_ci_logs(Query(query): Query<CiLogsQuery>) -> Json<CiLogsResponse> {
-    let include_content = query.include_content.unwrap_or(true);
+    let include_content = query.include_content.unwrap_or(false);
     let dir = resolve_ci_logs_dir();
     let mut response = collect_ci_logs_with_options(Some(&dir), include_content);
     let engine = ProcessEngine::global();

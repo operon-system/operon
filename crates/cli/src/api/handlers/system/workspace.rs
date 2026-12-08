@@ -338,7 +338,7 @@ pub async fn delete_workspace(
     Path(id): Path<String>,
 ) -> Result<Json<DeleteWorkspaceResponse>, ApiError> {
     let id_for_probe = id.clone();
-    let (resolved_id, owned_browser_ids) = state
+    let (resolved_id, mut owned_browser_ids) = state
         .db
         .read(move |db| {
             let Some(existing) = db
@@ -351,14 +351,25 @@ pub async fn delete_workspace(
                     id_for_probe
                 )));
             };
-            let rows = db
-                .browsers()
-                .list_browsers(Some(&existing.id), None, None, None)
+            let ids = db
+                .workspaces()
+                .list_workspace_browser_ids(&existing.id)
                 .map_err(|e| ApiError::DatabaseError(e.to_string()))?;
-            let ids = rows.into_iter().map(|b| b.id).collect::<Vec<_>>();
             Ok((existing.id, ids))
         })
         .await?;
+
+    owned_browser_ids.sort();
+    owned_browser_ids.dedup();
+    let mut lock_arcs = Vec::with_capacity(owned_browser_ids.len());
+    for bid in &owned_browser_ids {
+        lock_arcs
+            .push(crate::core::browser::worker_coordinator::get_browser_launcher_lock(bid).await);
+    }
+    let mut launch_guards = Vec::with_capacity(lock_arcs.len());
+    for lock in &lock_arcs {
+        launch_guards.push(lock.lock().await);
+    }
 
     let mut running_count = 0usize;
     for bid in &owned_browser_ids {
@@ -419,6 +430,8 @@ pub async fn delete_workspace(
             Ok((browser_ids, active_after, prev_active == id_for_delete))
         })
         .await?;
+
+    drop(launch_guards);
 
     for bid in &deleted_browsers {
         cleanup_profile_disk(bid, &state.config.data_dir).await;
@@ -627,7 +640,6 @@ mod tests {
             db,
             config,
             tx,
-            profile_sync: Arc::new(crate::core::ports::NoopProfileSync),
             daemon_token: None,
         }
     }

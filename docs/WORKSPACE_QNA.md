@@ -55,4 +55,4 @@ Run `opn workspace list`, `opn workspace current`, `opn workspace create "<name>
 4. Process isolation (`M2`): Each `browser profile` (`prf_*`) uses its own user data folder, `fingerprint` PRNG seed, cookies, and `cdp` port across all workspaces.
 5. Fail-fast (`S2`): Missing configuration or schema drift fails fast. No fake `'local-default'` ID or hidden `localStorage` fallback masks an offline `daemon`.
 6. Local encrypted secrets (`Z1`): `SecretStore` encrypts `~/.operon/system/secrets.json` with AES-256-GCM. List APIs hide plaintext passwords.
-7. Offline-first core with optional Cloud ports (`D1`): Core runs without network access. `ProfileSyncPort` defaults to `NoopProfileSync` and stays independent of remote Cloud code.
+7. Offline-only core (`D1`, `M1`): Core runs completely without remote Cloud backends or sync shims. All workspace, profile, and task state stays in local SQLite.

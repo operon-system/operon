@@ -123,7 +123,6 @@ mod tests {
             db,
             config,
             tx,
-            profile_sync: Arc::new(crate::core::ports::NoopProfileSync),
             daemon_token: None,
         }
     }

@@ -41,13 +41,13 @@ This document defines the strict architecture boundaries, system rules, and qual
 
 ---
 
-## 3. Job Queue & Browser Sandbox
+## 3. Browser Sandbox
 
-### Invariant M1: Lease-Based Job Claiming
-- **Rule:** `device`s claim `job`s through non-blocking database transactions with time limits.
+### Invariant M1: Offline-Only Project Scope
+- **Rule:** Operon is strictly a **100% offline-first** local application. All contributors and agents must keep every fix and feature inside this offline scope.
 - **Enforcement:**
-  - `device`s claim `job`s with `FOR UPDATE SKIP LOCKED`.
-  - Each running `job` holds a `lease_expires_at` deadline. If a `device` disconnects or stalls, expired `job`s return for another `device` to claim without double runs.
+  - Do not implement, wire, or fix Cloud Sync, Supabase login, Postgres RLS, remote `device` pairing, external error reporting, or remote server fallbacks.
+  - Keep CORS and launcher URLs locked to local loopback (`127.0.0.1`, `localhost`, `tauri://`, and browser extensions) with zero silent outbound startup requests.
 
 ### Invariant M2: Browser Profile Isolation
 - **Rule:** Running `browser profile`s must not leak state or collide with each other.
@@ -57,13 +57,13 @@ This document defines the strict architecture boundaries, system rules, and qual
 
 ---
 
-## 4. Phase 1 Local-First Boundaries (Extensible Phase 2 Ports)
+## 4. Offline-First Storage & Interface Boundaries
 
-### Invariant D1: Adapter-Based Cloud Sync
-- **Rule:** Core domain modules (`daemon`, `browser`, `secret`, `workspace`) must stay independent of any remote cloud provider implementation.
+### Invariant D1: Zero Cloud Runtime Dependencies
+- **Rule:** Core domain modules (`daemon`, `browser`, `secret`, `workspace`) must run completely offline without remote cloud providers or no-op sync shims.
 - **Enforcement:**
-  - Rust synchronization hooks run through `ProfileSyncPort` (`NoopProfileSync` by default in Phase 1).
-  - Console workspace and auth state run behind `KernelAuthContext` and `WorkspaceBackend` interfaces (`local_operator` and device-local storage by default in Phase 1).
+  - Persist `workspace`, `browser profile`, `proxy pool`, and `task` state strictly in local SQLite (`~/.operon/data/operon.sqlite`).
+  - Console workspace and auth state run behind `KernelAuthContext` and `WorkspaceBackend` interfaces (`local_operator` and device-local storage only).
 
 ---
 

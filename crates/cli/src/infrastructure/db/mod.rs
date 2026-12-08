@@ -14,7 +14,7 @@ pub mod tasks;
 pub mod workspaces;
 
 pub use browsers::{
-    Browser, BrowserActivityLog, CreateBrowserRecord, FingerprintConfig,
+    Browser, BrowserActivityLog, BrowserListQuery, CreateBrowserRecord, FingerprintConfig,
     MAX_BROWSER_ACTIVITY_LOGS_PER_PROFILE, PatchBrowserRecord, SqliteBrowserRepository,
 };
 pub use jobs::{JobDetails, JobHistoryItem, JobInfo, LogItem, SqliteJobRepository};

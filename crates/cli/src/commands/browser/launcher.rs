@@ -178,7 +178,7 @@ pub async fn launch_browser(
     };
 
     // 3. Resolve executable
-    let exe_path = crate::core::browser::resolve_executable_path("default").await?;
+    let exe_path = crate::core::browser::resolve_runtime_executable_path(None).await?;
     if !std::path::Path::new(&exe_path).exists() {
         crate::ui::Notify::error(format!(
             "Dedicated Antidetect Chromium runtime not found at: {}",

@@ -712,16 +712,6 @@ pub async fn resolve_runtime_executable_path(runtime_version: Option<&str>) -> R
     download_stealth_runtime(false, Some("lts")).await
 }
 
-/// Resolves the executable path of the antidetect Chromium runtime.
-///
-/// Priority (Zero Host Scanning Standard):
-/// 1. CHROME_PATH environment variable override.
-/// 2. Dedicated standalone C++ Antidetect Chromium in <data_dir>/runtimes/<version>/
-/// 3. Auto-provision Golden LTS dedicated antidetect runtime on first execution.
-pub async fn resolve_executable_path(_default_browser: &str) -> Result<String> {
-    resolve_runtime_executable_path(None).await
-}
-
 pub(crate) fn verify_expected_sha256(expected: Option<&str>, actual_hex: &str) -> Result<()> {
     let expected = expected
         .map(str::trim)

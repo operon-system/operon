@@ -323,7 +323,7 @@ pub async fn handle_profile(
                 format!("{:.1}% saved", report.compression_ratio),
             );
             card.add_kv("SHA-256 Digest", &report.sha256_hash);
-            card.with_footer("Snapshot ready for Supabase Cloud Storage sync or offline backup");
+            card.with_footer("Snapshot ready for offline archive backup");
             println!();
             card.print();
             println!();

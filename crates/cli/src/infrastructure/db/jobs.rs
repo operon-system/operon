@@ -57,6 +57,19 @@ impl<'a> SqliteJobRepository<'a> {
         Self { conn }
     }
 
+    pub fn list_active_browser_ids(&self) -> Result<std::collections::HashSet<String>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT DISTINCT browser_id FROM jobs
+             WHERE browser_id IS NOT NULL AND status IN ('running', 'queued', 'pending')",
+        )?;
+        let rows = stmt.query_map([], |row| row.get::<_, String>(0))?;
+        let mut ids = std::collections::HashSet::new();
+        for row in rows {
+            ids.insert(row?);
+        }
+        Ok(ids)
+    }
+
     pub fn create_job(
         &self,
         job_id: &str,

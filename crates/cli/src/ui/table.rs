@@ -400,9 +400,9 @@ pub fn create_network_topology_card(
             .unwrap_or(false);
 
         if socks5_active && http_active {
-            "Egress ready for Git push, cURL, and Supabase CLI".to_string()
+            "Local egress active for SOCKS5 and HTTP relays".to_string()
         } else if socks5_active {
-            "Egress ready for Git & cURL. Run 'opn gateway start --http' for Supabase".to_string()
+            "SOCKS5 relay active. Run 'opn gateway start --http' to add HTTP relay".to_string()
         } else {
             "Tunnels run on demand. Start with 'opn gateway start'".to_string()
         }

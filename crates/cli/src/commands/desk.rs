@@ -245,24 +245,34 @@ fn spawn_desktop_app(path: &Path, route: &str) -> Result<(), Box<dyn std::error:
     Ok(())
 }
 
-async fn resolve_web_url(explicit_port: Option<u16>, route: &str) -> String {
+async fn resolve_web_url(
+    explicit_port: Option<u16>,
+    route: &str,
+) -> Result<String, Box<dyn std::error::Error>> {
     if let Some(port) = explicit_port.or_else(|| {
         std::env::var("VITE_PORT")
             .ok()
             .and_then(|p| p.parse::<u16>().ok())
     }) {
-        return format!("http://localhost:{port}{route}");
+        return Ok(format!("http://localhost:{port}{route}"));
     }
 
     if let Ok(client) = reqwest::Client::builder()
         .timeout(std::time::Duration::from_millis(400))
         .build()
-        && client.get("http://localhost:5666").send().await.is_ok()
     {
-        return format!("http://localhost:5666{route}");
+        for port in [5666u16, 5173u16] {
+            let probe_url = format!("http://127.0.0.1:{port}");
+            if client.get(&probe_url).send().await.is_ok() {
+                return Ok(format!("http://localhost:{port}{route}"));
+            }
+        }
     }
 
-    format!("https://operon.tuquet.com{route}")
+    Err(
+        "No local Web Console server detected on localhost:5666 or localhost:5173. Start the local Console (`pnpm dev` or Docker) or pass `--port <PORT>`."
+            .into(),
+    )
 }
 
 fn encode_fragment_value(value: &str) -> String {
@@ -294,7 +304,7 @@ async fn launch_web_shell(
     explicit_port: Option<u16>,
     route: &str,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let target_url = resolve_web_url(explicit_port, route).await;
+    let target_url = resolve_web_url(explicit_port, route).await?;
     let token = crate::core::daemon_auth::read_local_daemon_token();
     let launch_url = attach_daemon_token_fragment(&target_url, token.as_deref());
     clack_step_ok(format!("Opening Web host shell: {target_url}"));
@@ -354,6 +364,13 @@ mod tests {
         assert_eq!(resolve_route(&args), "/tasks");
         args.page = Some("/custom/view".to_string());
         assert_eq!(resolve_route(&args), "/custom/view");
+    }
+
+    #[tokio::test]
+    async fn test_resolve_web_url_uses_explicit_local_port_only() {
+        let url = resolve_web_url(Some(5666), "/tasks").await.unwrap();
+        assert_eq!(url, "http://localhost:5666/tasks");
+        assert!(!url.contains("tuquet.com"));
     }
 
     #[test]

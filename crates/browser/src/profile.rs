@@ -158,12 +158,6 @@ pub struct BrowserProfile {
     pub accept_lang: Option<String>,
     #[serde(default)]
     pub webrtc_mode: Option<String>,
-
-    // --- Supabase Cloud Sync & Remote Lease Attributes ---
-    #[serde(default)]
-    pub cloud_id: Option<String>,
-    #[serde(default)]
-    pub cloud_synced_at: Option<String>,
     #[serde(default)]
     pub storage_path: Option<String>,
     #[serde(default)]
@@ -254,8 +248,6 @@ impl BrowserProfile {
             lang: Some("vi-VN".to_string()),
             accept_lang: Some("vi-VN,vi,en-US,en".to_string()),
             webrtc_mode: Some("proxy_shielded".to_string()),
-            cloud_id: None,
-            cloud_synced_at: None,
             storage_path: None,
             storage_hash: None,
             storage_size_bytes: None,
@@ -352,8 +344,6 @@ impl BrowserProfile {
             lang: Some(lang),
             accept_lang: Some(accept_lang),
             webrtc_mode: Some("proxy_shielded".to_string()),
-            cloud_id: None,
-            cloud_synced_at: None,
             storage_path: None,
             storage_hash: None,
             storage_size_bytes: None,

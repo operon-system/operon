@@ -366,13 +366,10 @@ pub(crate) fn is_allowed_cors_origin(origin: &str) -> bool {
 
     if let Some(rest) = s.strip_prefix("https://") {
         let host = extract_host(rest);
-        return host == "localhost"
-            || host == "127.0.0.1"
-            || host == "tauri.localhost"
-            || host == "asset.localhost"
-            || host == "tuquet.com"
-            || host.ends_with(".tuquet.com")
-            || host == "operon.github.io";
+        return matches!(
+            host,
+            "localhost" | "127.0.0.1" | "tauri.localhost" | "asset.localhost"
+        );
     }
 
     false
@@ -394,7 +391,6 @@ mod tests {
             db,
             config,
             tx,
-            profile_sync: Arc::new(crate::core::ports::NoopProfileSync),
             daemon_token: None,
         }
     }
@@ -524,9 +520,6 @@ mod tests {
             "http://tauri.localhost",
             "https://tauri.localhost",
             "http://asset.localhost",
-            "https://operon.tuquet.com",
-            "https://id.tuquet.com",
-            "https://tuquet.com",
             "http://localhost:5173",
             "http://127.0.0.1:8765",
             "chrome-extension://abcdefghijklmnop",
@@ -553,6 +546,27 @@ mod tests {
                 allow_origin.is_some(),
                 "CORS header missing for origin: {}",
                 origin
+            );
+        }
+
+        for remote_origin in [
+            "https://operon.tuquet.com",
+            "https://id.tuquet.com",
+            "https://tuquet.com",
+            "https://operon.github.io",
+        ] {
+            let req = Request::builder()
+                .method("OPTIONS")
+                .uri("/api/v1/health")
+                .header("Origin", remote_origin)
+                .header("Access-Control-Request-Method", "GET")
+                .body(axum::body::Body::empty())
+                .unwrap();
+            let res = app.clone().oneshot(req).await.unwrap();
+            assert!(
+                res.headers().get("access-control-allow-origin").is_none(),
+                "Remote origin '{}' must not receive CORS access to local daemon",
+                remote_origin
             );
         }
     }
@@ -639,7 +653,19 @@ mod tests {
         assert_eq!(created["browserId"], "prf_task_link");
         assert_eq!(created["browserName"], "Linked Browser");
 
-        // 4. Reject cross-workspace task link (409 Conflict)
+        // 4. Create ws_other and reject cross-workspace task link (409 Conflict)
+        let create_ws_req = Request::builder()
+            .method("POST")
+            .uri("/api/v1/system/workspaces")
+            .header("Content-Type", "application/json")
+            .body(axum::body::Body::from(
+                serde_json::json!({ "id": "ws_other", "name": "Other Workspace", "slug": "ws-other" })
+                    .to_string(),
+            ))
+            .unwrap();
+        let res_ws = app.clone().oneshot(create_ws_req).await.unwrap();
+        assert_eq!(res_ws.status(), StatusCode::OK);
+
         let cross_ws_req = Request::builder()
             .method("POST")
             .uri("/api/v1/tasks")
@@ -761,16 +787,17 @@ mod tests {
     }
 
     #[test]
-    fn cors_origin_requires_https_for_remote_domains() {
+    fn cors_origin_allows_local_and_rejects_remote_domains() {
         assert!(is_allowed_cors_origin("http://localhost:5320"));
         assert!(is_allowed_cors_origin("http://127.0.0.1:8765"));
         assert!(is_allowed_cors_origin("http://tauri.localhost"));
-        assert!(is_allowed_cors_origin("https://operon.tuquet.com"));
-        assert!(is_allowed_cors_origin("https://tuquet.com"));
-        assert!(is_allowed_cors_origin("https://operon.github.io"));
+        assert!(is_allowed_cors_origin("https://tauri.localhost"));
         assert!(is_allowed_cors_origin("chrome-extension://abcdef"));
         assert!(is_allowed_cors_origin("tauri://localhost"));
 
+        assert!(!is_allowed_cors_origin("https://operon.tuquet.com"));
+        assert!(!is_allowed_cors_origin("https://tuquet.com"));
+        assert!(!is_allowed_cors_origin("https://operon.github.io"));
         assert!(!is_allowed_cors_origin("http://tuquet.com"));
         assert!(!is_allowed_cors_origin("http://operon.tuquet.com"));
         assert!(!is_allowed_cors_origin("http://operon.github.io"));

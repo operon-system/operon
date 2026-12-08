@@ -113,18 +113,40 @@ impl SecretStore {
         if let Ok(k) = self.load_key() {
             return Ok(k);
         }
+        let _guard = SECRET_STORE_WRITE_LOCK
+            .lock()
+            .map_err(|_| "Secret store write lock poisoned".to_string())?;
+        self.ensure_key_unlocked()
+    }
+
+    fn ensure_key_unlocked(&self) -> Result<[u8; KEY_LEN], String> {
+        if let Ok(k) = self.load_key() {
+            return Ok(k);
+        }
         std::fs::create_dir_all(&self.dir).map_err(|e| e.to_string())?;
         let mut key = [0u8; KEY_LEN];
         rand::rngs::OsRng.fill_bytes(&mut key);
         let hex_key: String = key.iter().map(|b| format!("{:02x}", b)).collect();
         let kp = self.key_path();
-        std::fs::write(&kp, hex_key).map_err(|e| e.to_string())?;
-        #[cfg(unix)]
+        use std::io::Write;
+        match std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&kp)
         {
-            use std::os::unix::fs::PermissionsExt;
-            let _ = std::fs::set_permissions(&kp, std::fs::Permissions::from_mode(0o600));
+            Ok(mut file) => {
+                file.write_all(hex_key.as_bytes())
+                    .map_err(|e| e.to_string())?;
+                #[cfg(unix)]
+                {
+                    use std::os::unix::fs::PermissionsExt;
+                    let _ = std::fs::set_permissions(&kp, std::fs::Permissions::from_mode(0o600));
+                }
+                Ok(key)
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => self.load_key(),
+            Err(e) => Err(e.to_string()),
         }
-        Ok(key)
     }
 
     /// Loads all secrets. Supports the encrypted wire format and a legacy plaintext
@@ -171,7 +193,7 @@ impl SecretStore {
 
     fn save_all_unlocked(&self, map: &BTreeMap<String, String>) -> Result<(), String> {
         std::fs::create_dir_all(&self.dir).map_err(|e| e.to_string())?;
-        let key = self.ensure_key()?;
+        let key = self.ensure_key_unlocked()?;
         let plaintext = serde_json::to_string(map).map_err(|e| e.to_string())?;
         let (nonce_b64, ct_b64) = encrypt(&key, &plaintext)?;
         let wire = serde_json::json!({
@@ -346,16 +368,18 @@ mod tests {
     use super::*;
 
     #[test]
-    fn test_roundtrip_with_env_key() {
-        let dir = std::env::temp_dir().join(format!("tq_secrets_test_{}", std::process::id()));
+    fn test_roundtrip_with_isolated_key_file() {
+        let dir = std::env::temp_dir().join(format!(
+            "tq_secrets_test_{}_{}",
+            std::process::id(),
+            uuid::Uuid::new_v4().simple()
+        ));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
-        unsafe {
-            std::env::set_var(
-                ENV_SECRET_KEY,
-                "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff",
-            );
-        }
+        let hex_key = "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff";
+        assert_eq!(decode_key(hex_key).unwrap().len(), KEY_LEN);
+        std::fs::write(dir.join(FILE_SECRET_KEY), hex_key).unwrap();
+
         let store = SecretStore::with_dir(dir.clone());
         store.set("hrms_password", "s3cr3t-test-value").unwrap();
         let all = store.load_all().unwrap();
@@ -370,9 +394,41 @@ mod tests {
             "plaintext leaked into secrets.json"
         );
         assert!(raw.contains("ciphertext"));
-        unsafe {
-            std::env::remove_var(ENV_SECRET_KEY);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn test_concurrent_ensure_key_generates_single_consistent_key() {
+        let dir = std::env::temp_dir().join(format!(
+            "tq_secrets_race_{}_{}",
+            std::process::id(),
+            uuid::Uuid::new_v4().simple()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+
+        let handles: Vec<_> = (0..8)
+            .map(|i| {
+                let d = dir.clone();
+                std::thread::spawn(move || {
+                    let store = SecretStore::with_dir(d);
+                    let key = store.ensure_key().unwrap();
+                    let sealed = store.seal_value(&format!("secret-{i}")).unwrap();
+                    (key, sealed)
+                })
+            })
+            .collect();
+
+        let results: Vec<_> = handles.into_iter().map(|h| h.join().unwrap()).collect();
+        let first_key = results[0].0;
+        let verifier = SecretStore::with_dir(dir.clone());
+        for (i, (key, sealed)) in results.iter().enumerate() {
+            assert_eq!(*key, first_key);
+            assert_eq!(
+                verifier.unseal_value(sealed).unwrap(),
+                format!("secret-{i}")
+            );
         }
+
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -55,6 +55,18 @@ pub struct Browser {
     pub updated_at: String,
 }
 
+#[derive(Debug, Default, Clone)]
+pub struct BrowserListQuery<'a> {
+    pub workspace_id: Option<&'a str>,
+    pub search: Option<&'a str>,
+    pub has_proxy: Option<bool>,
+    pub group: Option<&'a str>,
+    pub platform: Option<&'a str>,
+    pub source: Option<&'a str>,
+    pub limit: Option<usize>,
+    pub offset: Option<usize>,
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct CreateBrowserRecord<'a> {
     pub id: &'a str,
@@ -226,58 +238,84 @@ impl<'a> SqliteBrowserRepository<'a> {
         offset: Option<usize>,
         search: Option<&str>,
     ) -> Result<Vec<Browser>> {
-        let l = limit.map(|v| v as i64).unwrap_or(-1);
-        let o = offset.unwrap_or(0) as i64;
-        let search_pattern = search
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .map(|s| format!("%{}%", s));
-        let workspace_clean = workspace_id.map(str::trim).filter(|s| !s.is_empty());
+        self.list_browsers_query(&BrowserListQuery {
+            workspace_id,
+            search,
+            limit,
+            offset,
+            ..Default::default()
+        })
+    }
 
-        let mut browsers = Vec::new();
-        match (workspace_clean, search_pattern) {
-            (Some(tid), Some(pattern)) => {
-                let sql = format!(
-                    "SELECT {BROWSER_SELECT_COLS} FROM browsers WHERE deleted_at IS NULL AND workspace_id = ?1 AND (name LIKE ?2 OR id LIKE ?2 OR COALESCE(group_name, '') LIKE ?2 OR COALESCE(proxy, '') LIKE ?2) ORDER BY name ASC LIMIT ?3 OFFSET ?4"
-                );
-                let mut stmt = self.conn.prepare(&sql)?;
-                let rows = stmt.query_map(params![tid, pattern, l, o], map_browser_row)?;
-                for row in rows {
-                    browsers.push(row?);
-                }
+    pub fn list_browsers_query(&self, query: &BrowserListQuery<'_>) -> Result<Vec<Browser>> {
+        let mut clauses = vec!["deleted_at IS NULL".to_string()];
+        let mut dyn_params: Vec<rusqlite::types::Value> = Vec::new();
+
+        if let Some(tid) = query.workspace_id.map(str::trim).filter(|s| !s.is_empty()) {
+            clauses.push("workspace_id = ?".to_string());
+            dyn_params.push(rusqlite::types::Value::Text(tid.to_string()));
+        }
+        if let Some(s) = query.search.map(str::trim).filter(|s| !s.is_empty()) {
+            let pat = format!("%{s}%");
+            clauses.push(
+                "(name LIKE ? OR id LIKE ? OR COALESCE(group_name, '') LIKE ? OR COALESCE(proxy, '') LIKE ?)"
+                    .to_string(),
+            );
+            for _ in 0..4 {
+                dyn_params.push(rusqlite::types::Value::Text(pat.clone()));
             }
-            (Some(tid), None) => {
-                let sql = format!(
-                    "SELECT {BROWSER_SELECT_COLS} FROM browsers WHERE deleted_at IS NULL AND workspace_id = ?1 ORDER BY name ASC LIMIT ?2 OFFSET ?3"
+        }
+        if let Some(has_px) = query.has_proxy {
+            if has_px {
+                clauses.push(
+                    "(COALESCE(TRIM(proxy), '') != '' OR COALESCE(TRIM(proxy_id), '') != '')"
+                        .to_string(),
                 );
-                let mut stmt = self.conn.prepare(&sql)?;
-                let rows = stmt.query_map(params![tid, l, o], map_browser_row)?;
-                for row in rows {
-                    browsers.push(row?);
-                }
+            } else {
+                clauses.push(
+                    "(COALESCE(TRIM(proxy), '') = '' AND COALESCE(TRIM(proxy_id), '') = '')"
+                        .to_string(),
+                );
             }
-            (None, Some(pattern)) => {
-                let sql = format!(
-                    "SELECT {BROWSER_SELECT_COLS} FROM browsers WHERE deleted_at IS NULL AND (name LIKE ?1 OR id LIKE ?1 OR COALESCE(group_name, '') LIKE ?1 OR COALESCE(proxy, '') LIKE ?1) ORDER BY name ASC LIMIT ?2 OFFSET ?3"
-                );
-                let mut stmt = self.conn.prepare(&sql)?;
-                let rows = stmt.query_map(params![pattern, l, o], map_browser_row)?;
-                for row in rows {
-                    browsers.push(row?);
-                }
-            }
-            (None, None) => {
-                let sql = format!(
-                    "SELECT {BROWSER_SELECT_COLS} FROM browsers WHERE deleted_at IS NULL ORDER BY name ASC LIMIT ?1 OFFSET ?2"
-                );
-                let mut stmt = self.conn.prepare(&sql)?;
-                let rows = stmt.query_map(params![l, o], map_browser_row)?;
-                for row in rows {
-                    browsers.push(row?);
-                }
+        }
+        if let Some(grp) = query.group.map(str::trim).filter(|s| !s.is_empty()) {
+            clauses.push(
+                "LOWER(COALESCE(NULLIF(TRIM(group_name), ''), 'default')) = LOWER(?)".to_string(),
+            );
+            dyn_params.push(rusqlite::types::Value::Text(grp.to_string()));
+        }
+        if let Some(plat) = query.platform.map(str::trim).filter(|s| !s.is_empty()) {
+            clauses.push(
+                "LOWER(COALESCE(NULLIF(TRIM(json_extract(fingerprint_config, '$.osPlatform')), ''), NULLIF(TRIM(json_extract(fingerprint_config, '$.os_platform')), ''), 'windows')) = LOWER(?)"
+                    .to_string(),
+            );
+            dyn_params.push(rusqlite::types::Value::Text(plat.to_string()));
+        }
+        if let Some(src) = query.source.map(str::trim).filter(|s| !s.is_empty()) {
+            if src.eq_ignore_ascii_case("cloud") {
+                clauses.push("cloud_synced_at IS NOT NULL".to_string());
+            } else if src.eq_ignore_ascii_case("local") {
+                clauses.push("cloud_synced_at IS NULL".to_string());
+            } else {
+                return Ok(Vec::new());
             }
         }
 
+        let l = query.limit.map(|v| v as i64).unwrap_or(-1);
+        let o = query.offset.unwrap_or(0) as i64;
+        dyn_params.push(rusqlite::types::Value::Integer(l));
+        dyn_params.push(rusqlite::types::Value::Integer(o));
+
+        let sql = format!(
+            "SELECT {BROWSER_SELECT_COLS} FROM browsers WHERE {} ORDER BY name ASC LIMIT ? OFFSET ?",
+            clauses.join(" AND ")
+        );
+        let mut stmt = self.conn.prepare(&sql)?;
+        let rows = stmt.query_map(rusqlite::params_from_iter(dyn_params), map_browser_row)?;
+        let mut browsers = Vec::new();
+        for row in rows {
+            browsers.push(row?);
+        }
         Ok(browsers)
     }
 
@@ -442,7 +480,11 @@ impl<'a> SqliteBrowserRepository<'a> {
     pub fn move_browser_workspace(&self, id: &str, target_workspace_id: &str) -> Result<usize> {
         let tid = target_workspace_id.trim();
         self.conn.execute(
-            "UPDATE browsers SET workspace_id = ?1, updated_at = CURRENT_TIMESTAMP WHERE id = ?2",
+            "UPDATE browsers
+             SET workspace_id = ?1,
+                 proxy_id = CASE WHEN workspace_id != ?1 THEN NULL ELSE proxy_id END,
+                 updated_at = CURRENT_TIMESTAMP
+             WHERE id = ?2",
             params![tid, id],
         )
     }
@@ -458,13 +500,6 @@ impl<'a> SqliteBrowserRepository<'a> {
         self.conn.execute(
             "UPDATE browsers SET deleted_at = NULL, updated_at = CURRENT_TIMESTAMP WHERE id = ?1 AND deleted_at IS NOT NULL",
             params![id],
-        )
-    }
-
-    pub fn update_sync_state(&self, id: &str, storage_hash: Option<&str>) -> Result<usize> {
-        self.conn.execute(
-            "UPDATE browsers SET storage_hash = COALESCE(?1, storage_hash), cloud_synced_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP WHERE id = ?2",
-            params![storage_hash, id],
         )
     }
 

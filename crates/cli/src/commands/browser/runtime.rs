@@ -361,7 +361,7 @@ pub async fn handle_runtime(command: BrowserCommands) -> Result<(), Box<dyn std:
             Err(e) => Err(format!("Failed to clean runtime: {}", e).into()),
         },
         BrowserCommands::Path => {
-            match crate::core::browser::resolver::resolve_executable_path("default").await {
+            match crate::core::browser::resolver::resolve_runtime_executable_path(None).await {
                 Ok(path) => {
                     println!("{}", path);
                     Ok(())

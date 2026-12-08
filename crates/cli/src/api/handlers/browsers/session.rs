@@ -55,7 +55,7 @@ pub struct StartBrowserSessionResponse {
     path = "/api/v1/browsers/{id}/session",
     operation_id = "start_browser",
     summary = "Launch isolated browser profile instance",
-    description = "Spawns a Chromium process with deterministic antidetect fingerprint args, proxy auth forwarding, Cloud lock verification, and extensions.",
+    description = "Spawns a Chromium process with deterministic antidetect fingerprint args, proxy auth forwarding, local lock verification, and extensions.",
     params(
         ("id" = String, Path, description = "Unique browser profile identifier")
     ),
@@ -63,7 +63,7 @@ pub struct StartBrowserSessionResponse {
     responses(
         (status = 200, description = "Browser session started", body = StartBrowserSessionResponse),
         (status = 400, description = "Invalid browser ID or configuration error", body = crate::core::error::ApiErrorResponse),
-        (status = 409, description = "Profile is currently locked on Cloud by another device", body = crate::core::error::ApiErrorResponse),
+        (status = 409, description = "Profile session is already locked locally", body = crate::core::error::ApiErrorResponse),
         (status = 429, description = "Host concurrency limit or hardware safety guard reached", body = crate::core::error::ApiErrorResponse),
         (status = 500, description = "Process spawn failure", body = crate::core::error::ApiErrorResponse)
     )
@@ -166,6 +166,7 @@ pub(crate) async fn launch_browser_session(
     };
 
     if let Some(sess) = existing_session {
+        browser::touch_session_activity(&browser_id).await;
         return Ok(StartBrowserSessionResponse {
             status: "success".to_string(),
             message: "Browser session already running".to_string(),
@@ -210,6 +211,7 @@ pub(crate) async fn launch_browser_session(
                 .as_ref()
                 .and_then(|p| p.proxy_id.as_deref())
                 .and_then(|pid| db.proxies().get_proxy(pid).ok().flatten())
+                .filter(|px| px.is_active)
                 .map(|px| {
                     let unsealed_pw = px
                         .password
@@ -260,13 +262,6 @@ pub(crate) async fn launch_browser_session(
         ),
     };
 
-    // Open-Closed extension hook for optional Phase 2 profile sync (Noop in Phase 1 Offline)
-    state
-        .profile_sync
-        .before_browser_launch(&browser_id)
-        .await
-        .map_err(ApiError::Conflict)?;
-
     let headless = req.headless.unwrap_or(app_settings.engine.headless);
     let use_grid = app_settings.grid.enabled && !headless;
 
@@ -287,7 +282,8 @@ pub(crate) async fn launch_browser_session(
     }
 
     // Reserve capacity slot & enforce CPU/RAM crash guards before spawning Chromium
-    crate::core::browser::admission::check_and_reserve_launch_slot(&app_settings).await?;
+    let launch_slot =
+        crate::core::browser::admission::check_and_reserve_launch_slot(&app_settings).await?;
 
     let mut custom_args = crate::core::browser::admission::build_global_engine_args(
         &app_settings,
@@ -386,6 +382,7 @@ pub(crate) async fn launch_browser_session(
         .launch()
         .await
         .map_err(|e| ApiError::Internal(format!("Failed to launch browser: {}", e)))?;
+    drop(launch_slot);
 
     let pid = manager.get_pid();
     let (debugging_port, actual_user_data_dir, proxy_forward_port) = {
@@ -482,11 +479,21 @@ pub async fn stop_browser(
     Path(browser_id): Path<String>,
     Query(query): Query<StopBrowserQuery>,
 ) -> Result<Json<StopBrowserResponse>, ApiError> {
-    if !is_valid_id(&browser_id) {
+    stop_browser_session(&state, &browser_id, query.force.unwrap_or(false))
+        .await
+        .map(Json)
+}
+
+pub(crate) async fn stop_browser_session(
+    state: &crate::AppState,
+    browser_id: &str,
+    is_force: bool,
+) -> Result<StopBrowserResponse, ApiError> {
+    if !is_valid_id(browser_id) {
         return Err(ApiError::BadRequest("Invalid browser ID".to_string()));
     }
+    let browser_id = browser_id.to_string();
 
-    let is_force = query.force.unwrap_or(false);
     let pid = { browser_registry().read().await.get(&browser_id).copied() };
 
     let browsers_base_path = get_browsers_base_path(&state.config.data_dir).await;
@@ -494,24 +501,23 @@ pub async fn stop_browser(
         .join(&browsers_base_path)
         .join(&browser_id);
 
-    let auto_clear_cache = state
+    let (auto_clear_cache, graceful_timeout_ms) = state
         .db
         .read(|db| {
-            Ok(db
-                .settings()
-                .get_settings()
-                .unwrap_or_default()
-                .lifecycle
-                .auto_clear_cache_on_stop)
+            let lifecycle = db.settings().get_settings().unwrap_or_default().lifecycle;
+            Ok((
+                lifecycle.auto_clear_cache_on_stop,
+                u64::from(lifecycle.graceful_shutdown_timeout_secs.clamp(1, 30)) * 1000,
+            ))
         })
         .await
-        .unwrap_or(true);
+        .unwrap_or((true, 5000));
 
     if is_force {
         crate::core::browser::manager::kill_browser_processes(&browser_id, pid).await;
         crate::core::browser::manager::sanitize_browser_profile(&target_dir, true).await;
     } else {
-        crate::core::browser::manager::graceful_stop_browser(&browser_id, pid).await;
+        browser::graceful_stop_browser_with_timeout(&browser_id, pid, graceful_timeout_ms).await;
         crate::core::browser::manager::sanitize_browser_profile(&target_dir, !auto_clear_cache)
             .await;
     }
@@ -554,20 +560,16 @@ pub async fn stop_browser(
         tracing::warn!("Browser folder zip skipped or error: {}", e);
     }
 
-    if !is_force && let Err(e) = state.profile_sync.after_browser_stop(&browser_id).await {
-        tracing::warn!("Profile sync after browser stop skipped: {}", e);
-    }
-
     let msg = if is_force {
         "Browser session forcefully terminated"
     } else {
         "Browser session closed and profile sanitized"
     };
 
-    Ok(Json(StopBrowserResponse {
+    Ok(StopBrowserResponse {
         status: "success".to_string(),
         message: msg.to_string(),
-    }))
+    })
 }
 
 #[cfg(test)]
@@ -587,7 +589,6 @@ mod tests {
             db,
             config,
             tx,
-            profile_sync: Arc::new(crate::core::ports::NoopProfileSync),
             daemon_token: None,
         }
     }
@@ -677,5 +678,66 @@ mod tests {
             Some("about:blank".to_string())
         );
         assert_eq!(validate_startup_url("   ").unwrap(), None);
+    }
+
+    #[tokio::test]
+    async fn launch_browser_session_rejects_inactive_pool_proxy_when_fail_closed() {
+        let tmp_dir =
+            std::env::temp_dir().join(format!("operon_sess_proxy_{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&tmp_dir).unwrap();
+        let mut cfg = AppConfig::load();
+        cfg.data_dir = tmp_dir.to_string_lossy().to_string();
+        let (tx, _) = tokio::sync::broadcast::channel(16);
+        let state = AppState {
+            db: OperonDbPool::new_in_memory().unwrap(),
+            config: Arc::new(cfg),
+            tx,
+            daemon_token: None,
+        };
+
+        state
+            .db
+            .write(|db| {
+                db.proxies()
+                    .create_proxy(&crate::infrastructure::db::CreateProxyRecord {
+                        id: "px_disabled",
+                        workspace_id: "local-default",
+                        protocol: "socks5",
+                        host: "127.0.0.1",
+                        port: 1080,
+                        ..Default::default()
+                    })
+                    .unwrap();
+                db.proxies()
+                    .patch_proxy(
+                        "px_disabled",
+                        &crate::infrastructure::db::PatchProxyRecord {
+                            is_active: Some(false),
+                            ..Default::default()
+                        },
+                    )
+                    .unwrap();
+                db.browsers()
+                    .create_browser_record(&crate::infrastructure::db::CreateBrowserRecord {
+                        id: "prf_px_test",
+                        workspace_id: "local-default",
+                        name: "Proxy Fail Closed Test",
+                        proxy_id: Some("px_disabled"),
+                        ..Default::default()
+                    })
+                    .unwrap();
+                Ok(())
+            })
+            .await
+            .unwrap();
+
+        let err =
+            launch_browser_session(&state, "prf_px_test", StartBrowserSessionRequest::default())
+                .await
+                .unwrap_err();
+        assert!(matches!(err, ApiError::Conflict(_)));
+        assert_eq!(err.into_response().status(), StatusCode::CONFLICT);
+
+        let _ = std::fs::remove_dir_all(&tmp_dir);
     }
 }

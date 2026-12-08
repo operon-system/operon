@@ -100,23 +100,23 @@ mod tests {
                 badge_online("READY"),
             ),
             TabularRow::new(
-                "Cloud Target",
-                "supabase.co",
-                "Cloud Mesh API",
-                badge_online("ENROLLED"),
+                "Daemon Target",
+                "127.0.0.1:8765",
+                "Local Gateway API",
+                badge_online("ONLINE"),
             ),
         ];
         let card = create_tabular_card(
-            "SYSTEM & CLOUD TOPOLOGY",
-            Some(badge_online("PROD")),
+            "SYSTEM & LOCAL TOPOLOGY",
+            Some(badge_online("LOCAL")),
             ["COMPONENT", "IDENTITY / TARGET", "ROLE / DETAILS", "STATUS"],
             &rows,
             Some("System operational"),
             72,
         );
         let rendered = card.render();
-        assert!(rendered.contains("SYSTEM & CLOUD TOPOLOGY"));
-        assert!(rendered.contains("PROD"));
+        assert!(rendered.contains("SYSTEM & LOCAL TOPOLOGY"));
+        assert!(rendered.contains("LOCAL"));
         assert!(rendered.contains("Desktop"));
         assert!(rendered.contains("NODE-LOCAL"));
         assert!(rendered.contains("Local Node Host"));

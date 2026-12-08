@@ -1616,7 +1616,7 @@
           "Browsers"
         ],
         "summary": "Launch isolated browser profile instance",
-        "description": "Spawns a Chromium process with deterministic antidetect fingerprint args, proxy auth forwarding, Cloud lock verification, and extensions.",
+        "description": "Spawns a Chromium process with deterministic antidetect fingerprint args, proxy auth forwarding, local lock verification, and extensions.",
         "operationId": "start_browser",
         "parameters": [
           {
@@ -1661,7 +1661,7 @@
             }
           },
           "409": {
-            "description": "Profile is currently locked on Cloud by another device",
+            "description": "Profile session is already locked locally",
             "content": {
               "application/json": {
                 "schema": {
@@ -1804,8 +1804,8 @@
         "tags": [
           "Browsers"
         ],
-        "summary": "Unbind Cloud lease / device lock for a browser profile",
-        "description": "Releases remote Cloud device lease if enrolled and resets local lease metadata cleanly.",
+        "summary": "Reset local session lock state for a browser profile",
+        "description": "Clears stale local session lock metadata after ensuring the profile is stopped.",
         "operationId": "unbind_browser",
         "parameters": [
           {

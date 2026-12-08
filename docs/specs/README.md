@@ -18,7 +18,7 @@ Product-lifecycle specification tree ordered alphabetically from **Foundations (
 | | `SPEC-0302` | [`03-core-product/02-tasks-and-jobs.md`](03-core-product/02-tasks-and-jobs.md) | `Task` CRUD and `browser profile` rules; automated `job` execution deferred |
 | | `SPEC-0303` | [`03-core-product/03-browser-settings.md`](03-core-product/03-browser-settings.md) | Global `browser session` settings, fixed antidetect `engine`, hardware crash guards, and `grid` / `network` / `lifecycle` rules |
 | **04. Surfaces & Tooling** | `SPEC-0401` | [`04-surfaces-tooling/01-cli-overview.md`](04-surfaces-tooling/01-cli-overview.md) | `operon` / `opn` CLI, `daemon :8765`, install scripts, Desktop app, and self-update |
-| | `SPEC-0402` | [`04-surfaces-tooling/02-mcp-server.md`](04-surfaces-tooling/02-mcp-server.md) | `operon mcp` stdio server (`status`, `cloud_whoami`, `browser_status`, `tree`, `logs_read`) |
+| | `SPEC-0402` | [`04-surfaces-tooling/02-mcp-server.md`](04-surfaces-tooling/02-mcp-server.md) | `opn mcp` stdio server (`status`, `browser_status`, `tree`, `logs_read`) |
 | | `SPEC-0403` | [`04-surfaces-tooling/03-vscode-extension.md`](04-surfaces-tooling/03-vscode-extension.md) | `operon-vscode` extension (`browser profiles`, `tasks`, `daemon` processes, and `.vscode/mcp.json`) |
 | **05. Delivery & Ops** | `SPEC-0501` | [`05-delivery-ops/01-github-cloudflare.md`](05-delivery-ops/01-github-cloudflare.md) | GitHub Actions, Gitleaks, Cloudflare Pages, and Secrets policy |
 | | `SPEC-0502` | [`05-delivery-ops/02-ci-log-viewer.md`](05-delivery-ops/02-ci-log-viewer.md) | Actions CI log viewer (`@operon/actions`) and MCP `logs_read` |

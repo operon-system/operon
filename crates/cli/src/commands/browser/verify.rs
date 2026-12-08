@@ -34,7 +34,7 @@ pub async fn verify_stealth_presentation(
     println!();
 
     // 1. Resolve Antidetect Chromium binary
-    let exe_path = crate::core::browser::resolve_executable_path("default").await?;
+    let exe_path = crate::core::browser::resolve_runtime_executable_path(None).await?;
     if !std::path::Path::new(&exe_path).exists() {
         crate::ui::Notify::error(format!(
             "Dedicated Antidetect Chromium binary not found at: {}",

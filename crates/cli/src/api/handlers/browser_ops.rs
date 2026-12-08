@@ -47,7 +47,19 @@ where
     let _ = tokio::fs::create_dir_all(&sandbox_dir).await;
     crate::core::browser::manager::sanitize_browser_profile(&sandbox_dir, false).await;
 
-    let exe = browser::resolve_executable_path("chromium")
+    let runtime_version = state
+        .db
+        .read(|db| {
+            Ok(db
+                .settings()
+                .get_settings()
+                .ok()
+                .and_then(|s| s.engine.runtime_version))
+        })
+        .await
+        .ok()
+        .flatten();
+    let exe = browser::resolve_runtime_executable_path(runtime_version.as_deref())
         .await
         .map_err(|e| {
             ApiError::Internal(format!(

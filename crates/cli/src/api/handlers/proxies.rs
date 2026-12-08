@@ -479,13 +479,20 @@ pub async fn probe_pool_proxy(
         return Err(ApiError::BadRequest("Invalid proxy ID".to_string()));
     }
     let id_for_read = id.clone();
-    let rec = state
+    let (rec, probe_timeout_secs) = state
         .db
         .read(move |db| {
-            db.proxies()
+            let rec = db
+                .proxies()
                 .get_proxy(&id_for_read)
                 .map_err(|e| ApiError::DatabaseError(e.to_string()))?
-                .ok_or_else(|| ApiError::NotFound(format!("Proxy '{}' not found", id_for_read)))
+                .ok_or_else(|| ApiError::NotFound(format!("Proxy '{}' not found", id_for_read)))?;
+            let timeout = db
+                .settings()
+                .get_settings()
+                .map(|s| u64::from(s.network.proxy_probe_timeout_secs.clamp(2, 60)))
+                .unwrap_or(10);
+            Ok((rec, timeout))
         })
         .await?;
 
@@ -498,8 +505,11 @@ pub async fn probe_pool_proxy(
         ),
         None => None,
     };
-    let probe =
-        browser::ProxyProbe::probe(&rec.to_uri_with_password(unsealed_pw.as_deref()), 6).await;
+    let probe = browser::ProxyProbe::probe(
+        &rec.to_uri_with_password(unsealed_pw.as_deref()),
+        probe_timeout_secs,
+    )
+    .await;
     let status_label = if probe.alive { "alive" } else { "dead" }.to_string();
     let id_for_write = id.clone();
     let updated = state

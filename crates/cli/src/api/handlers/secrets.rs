@@ -173,7 +173,6 @@ mod tests {
     use crate::AppState;
     use crate::api::routes::create_router;
     use crate::config::AppConfig;
-    use crate::core::ports::NoopProfileSync;
     use crate::infrastructure::db::OperonDbPool;
     use axum::body::Body;
     use axum::http::{Request, StatusCode};
@@ -206,7 +205,6 @@ mod tests {
             db,
             config: Arc::new(cfg),
             tx,
-            profile_sync: Arc::new(NoopProfileSync),
             daemon_token: None,
         };
         (state, TempDirGuard(dir))

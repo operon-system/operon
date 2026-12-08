@@ -21,14 +21,14 @@ flowchart TD
 | Layer | Scope | Core Test Coverage | Status |
 | :--- | :--- | :--- | :--- |
 | Engine (`crates/browser`) | CDP driver, `browser profile`, `fingerprint` PRNG, `proxy_forwarder`, cookies, packer, extensions, runtime downloader | `13` `mod tests` modules (`28 passed`) | [x] Passed in `cargo test --workspace --lib` |
-| Daemon, DB & CLI (`crates/cli`) | `OperonDbPool` SQLite WAL, `workspaces`/`browsers`/`proxies`/`tasks`/`jobs`/`seed`, `SecretStore` AES-256-GCM, Axum routes, `daemon_auth`, `opn` CLI, updater | `50` `mod tests` modules (`115 passed` sequential) + `tests/schema_contract.rs` | [x] Sequential `--lib -- --test-threads=1` (`143` total)<br>[ ] `secrets.rs:322` parallel env race<br>[ ] `schema_contract` and `clippy` blocked by locked `operon.exe` (`os error 5`) and `supervisor.rs:237` warning |
+| Daemon, DB & CLI (`crates/cli`) | `OperonDbPool` SQLite WAL, `workspaces`/`browsers`/`proxies`/`tasks`/`jobs`/`seed`, `SecretStore` AES-256-GCM, Axum routes, `daemon_auth`, `opn` CLI, updater | `50+` `mod tests` modules + `tests/schema_contract.rs` | [x] Passed `cargo clippy` and `--lib` tests (`secrets.rs` isolated from env var races)<br>[ ] `schema_contract` requires stopping running daemon so binary unlocks on Windows |
 
 ### Console Core (`console/packages/*` and `console/apps/shell` core folders)
 
 | Group | Packages / Paths | Core Tests | Status |
 | :--- | :--- | :--- | :--- |
 | Base (`@operon-core/*`) | `design`, `icons`, `shared`, `typings`, `composables`, `preferences` | `23` test files (`cache`, `color`, `utils`, `composables`, `preferences`) | [x] Passed |
-| UI Kits (`@operon-core/ui-kit/*`) | `form-ui`, `layout-ui`, `menu-ui`, `popup-ui`, `shadcn-ui`, `tabs-ui`, `vscode-layout` | `36` test files (forms, layouts, modal/drawer/alert, shadcn primitives, workbench shell)<br>Blocker: missing `SIDEBAR_WIDTH_MOBILE` in `Sidebar.vue:81` breaks `check:type` | [x] Unit tests pass<br>[ ] Full `check:type` blocked |
+| UI Kits (`@operon-core/ui-kit/*`) | `form-ui`, `layout-ui`, `menu-ui`, `popup-ui`, `shadcn-ui`, `tabs-ui`, `vscode-layout` | `36` test files (forms, layouts, modal/drawer/alert, shadcn primitives, workbench shell) | [x] Unit tests and `check:type` pass (`SIDEBAR_WIDTH_MOBILE` exported in `utils.ts`) |
 | SDK, Kernel & Platform (`packages/*`) | `sdk`, `kernel`, `constants`, `icons`, `locales`, `preferences`, `stores`, `styles`, `types`, `utils` | `16` test files (`client`, `background-tasks`, `daemon-events`, `process-stream`, `remote-loader`, `i18n-integrity`, stores, route helpers) | [x] Passed |
 | Effects (`packages/effects/*`) | `access`, `common-ui`, `hooks`, `layouts` | `19` test files (`api-component`, `csv`, `page`, `schema-sheet`, `secondary-sidebar`, `vxe-table`, hooks, layouts, `notification`) | [x] Passed |
 | Host Shell Core (`apps/shell/src/`) | `adapter/`, `api/core/`, `components/common/`, `composables/`, `kernel/`, `layouts/vscode/`, `router/`, `store/`, `utils/` | `28` test files (`desktop`, `iam-security-hardening`, `workspace-create-sheet`, `daemon-token`, `titlebar-menubar`, `workbench-settings-dialog`, gates, stores) | [x] Passed |

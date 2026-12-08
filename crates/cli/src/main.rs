@@ -7,9 +7,11 @@ use std::io::IsTerminal;
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let cli = Cli::parse();
 
-    // Trigger non-blocking 24h background update check & clean up stale update backups
+    // Clean up stale update backups; only check GitHub releases if explicitly opted-in
     operon_core::infrastructure::updater::cleanup_stale_update_files();
-    operon_core::infrastructure::updater::spawn_background_update_check();
+    if operon_core::config::SystemConfig::should_auto_check_update() {
+        operon_core::infrastructure::updater::spawn_background_update_check();
+    }
 
     let result = match cli.command {
         Some(Commands::Worker { command }) => match command {

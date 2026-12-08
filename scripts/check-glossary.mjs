@@ -88,7 +88,7 @@ const docFiles = [
   'CONTRIBUTING.md',
   'CONSTRAINTS.md',
   'AGENTS.md',
-  ...gitFiles(rootDir, ['docs/specs/', 'docs/README.md', 'docs/ASSEMBLY_CHECKLIST.md', 'docs/WORKSPACE_QNA.md']),
+  ...gitFiles(rootDir, ['docs/specs/', 'docs/README.md', 'docs/ASSEMBLY_CHECKLIST.md', 'docs/WORKSPACE_QNA.md', 'docs/QNA.md']),
 ];
 scanMarkdown('docs', rootDir, docFiles);
 

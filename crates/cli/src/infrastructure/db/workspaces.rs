@@ -455,6 +455,18 @@ impl<'a> SqliteWorkspaceRepository<'a> {
         self.get_workspace(&existing.id)
     }
 
+    pub fn list_workspace_browser_ids(&self, workspace_id: &str) -> Result<Vec<String>> {
+        let mut stmt = self
+            .conn
+            .prepare("SELECT id FROM browsers WHERE workspace_id = ?1 ORDER BY id ASC")?;
+        let rows = stmt.query_map(params![workspace_id], |row| row.get::<_, String>(0))?;
+        let mut ids = Vec::new();
+        for row in rows {
+            ids.push(row?);
+        }
+        Ok(ids)
+    }
+
     /// Atomically removes a workspace and its owned SQLite records (`browsers`, `proxies`, `tasks`,
     /// `browser_activity_logs`, `jobs` unlinked/cleaned). Caller cleans up profile disk folders.
     pub fn delete_workspace_cascade(&self, id: &str) -> Result<DeleteWorkspaceOutcome> {

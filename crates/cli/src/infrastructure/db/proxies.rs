@@ -42,13 +42,8 @@ impl ProxyRecord {
         }
     }
 
-    /// Formats a full upstream proxy URI (`scheme://[user:pass@]host:port`).
-    pub fn to_uri(&self) -> String {
-        self.to_uri_with_password(self.password.as_deref())
-    }
-
     pub fn redacted_uri(&self) -> String {
-        browser::redact_proxy_url(&self.to_uri())
+        browser::redact_proxy_url(&self.to_uri_with_password(self.password.as_deref()))
     }
 }
 
@@ -353,7 +348,10 @@ mod tests {
         .unwrap();
 
         let fetched = repo.get_proxy("px_1").unwrap().unwrap();
-        assert_eq!(fetched.to_uri(), "socks5://u:p@1.2.3.4:1080");
+        assert_eq!(
+            fetched.to_uri_with_password(fetched.password.as_deref()),
+            "socks5://u:p@1.2.3.4:1080"
+        );
         assert_eq!(fetched.redacted_uri(), "socks5://***@1.2.3.4:1080");
 
         repo.update_probe_result("px_1", Some("US"), 120, "alive")

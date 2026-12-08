@@ -558,16 +558,16 @@ pub async fn run_server(
         db,
         config: Arc::new(config.clone()),
         tx,
-        profile_sync: Arc::new(crate::core::ports::NoopProfileSync),
         daemon_token: Some(daemon_token),
     };
 
     let app = crate::api::routes::create_router(state.clone());
 
-    // Watch for browsers closed directly by the user (OS close button) and emit SSE offline events
+    // Watch for browsers closed directly by the user (OS close button) and reap idle sessions
     let exit_monitor_state = state.clone();
     tokio::spawn(async move {
         let mut ticker = tokio::time::interval(std::time::Duration::from_secs(1));
+        let mut idle_tick = 0u64;
         loop {
             ticker.tick().await;
             let exited = crate::core::browser::manager::reap_exited_browsers().await;
@@ -583,6 +583,10 @@ pub async fn run_server(
                         .to_string(),
                     );
                 }
+            }
+            idle_tick = idle_tick.wrapping_add(1);
+            if idle_tick.is_multiple_of(15) {
+                reap_idle_browser_sessions(&exit_monitor_state).await;
             }
         }
     });
@@ -632,6 +636,69 @@ pub async fn run_server(
     let _ = std::fs::remove_file(&token_file_path);
     crate::ui::Notify::shutdown_clean(crate::constants::MSG_SHUTDOWN_CLEAN);
     Ok(())
+}
+
+fn find_idle_browser_ids(
+    sessions: &[(String, u64)],
+    active_job_browsers: &std::collections::HashSet<String>,
+    now_secs: u64,
+    idle_timeout_secs: u64,
+) -> Vec<String> {
+    if idle_timeout_secs == 0 {
+        return Vec::new();
+    }
+    sessions
+        .iter()
+        .filter(|(id, last_seen)| {
+            !active_job_browsers.contains(id)
+                && now_secs.saturating_sub(*last_seen) >= idle_timeout_secs
+        })
+        .map(|(id, _)| id.clone())
+        .collect()
+}
+
+async fn reap_idle_browser_sessions(state: &AppState) {
+    let Ok((timeout_secs, active_job_browsers)) = state
+        .db
+        .read(|db| {
+            let timeout = db
+                .settings()
+                .get_settings()
+                .map(|s| u64::from(s.lifecycle.idle_session_timeout_secs))
+                .unwrap_or(0);
+            let active = if timeout > 0 {
+                db.jobs().list_active_browser_ids().unwrap_or_default()
+            } else {
+                std::collections::HashSet::new()
+            };
+            Ok((timeout, active))
+        })
+        .await
+    else {
+        return;
+    };
+
+    if timeout_secs == 0 {
+        return;
+    }
+
+    let snapshot: Vec<(String, u64)> = {
+        let sessions = browser::browser_sessions().read().await;
+        sessions
+            .iter()
+            .map(|(id, s)| (id.clone(), s.last_activity_secs))
+            .collect()
+    };
+
+    let now_secs = browser::epoch_now_secs();
+    for idle_id in find_idle_browser_ids(&snapshot, &active_job_browsers, now_secs, timeout_secs) {
+        tracing::info!(
+            "Auto-stopping idle browser '{}' after {}s inactivity",
+            idle_id,
+            timeout_secs
+        );
+        let _ = crate::api::handlers::browsers::stop_browser_session(state, &idle_id, false).await;
+    }
 }
 
 #[cfg(test)]
@@ -700,5 +767,18 @@ mod tests {
         assert!(is_daemon_start_cmd(&ok2));
         assert!(!is_daemon_start_cmd(&bad1));
         assert!(!is_daemon_start_cmd(&bad2));
+    }
+
+    #[test]
+    fn find_idle_browser_ids_respects_active_jobs_and_cutoff() {
+        let sessions = vec![
+            ("prf_idle".to_string(), 100),
+            ("prf_busy_job".to_string(), 100),
+            ("prf_recent".to_string(), 490),
+        ];
+        let active_jobs = std::collections::HashSet::from(["prf_busy_job".to_string()]);
+        let idle = find_idle_browser_ids(&sessions, &active_jobs, 500, 300);
+        assert_eq!(idle, vec!["prf_idle".to_string()]);
+        assert!(find_idle_browser_ids(&sessions, &active_jobs, 500, 0).is_empty());
     }
 }

@@ -43,7 +43,6 @@ pub mod envs {
     pub const ENV_RUST_LOG: &str = "RUST_LOG";
     pub const ENV_CHROME_NO_SANDBOX: &str = "CHROME_NO_SANDBOX";
     pub const ENV_EXTENSION_PATH: &str = "EXTENSION_PATH";
-    pub const ENV_SENTRY_DSN: &str = "SENTRY_DSN";
 
     pub const ENV_ALL_PROXY: &str = "ALL_PROXY";
     pub const ENV_HTTP_PROXY: &str = "HTTP_PROXY";

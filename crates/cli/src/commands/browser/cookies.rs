@@ -20,7 +20,7 @@ where
     let _ = std::fs::create_dir_all(&sandbox_dir);
     crate::core::browser::manager::sanitize_browser_profile(&sandbox_dir, false).await;
 
-    let exe = browser::resolve_executable_path("chromium").await?;
+    let exe = browser::resolve_runtime_executable_path(None).await?;
     let port = crate::core::browser::pid_tracker::allocate_cdp_port(0)?;
 
     let mut launcher = browser::BrowserLauncher::new(browser::BrowserLauncherOptions {

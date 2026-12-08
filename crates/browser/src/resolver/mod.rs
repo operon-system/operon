@@ -15,7 +15,7 @@ pub use detector::{
 pub use downloader::{
     DownloadProgressEvent, download_chromium_runtime, download_stealth_runtime,
     download_stealth_runtime_with_progress, get_download_url, get_download_urls,
-    resolve_executable_path, resolve_runtime_executable_path,
+    resolve_runtime_executable_path,
 };
 pub use extractor::unpack_archive_file;
 pub use paths::{

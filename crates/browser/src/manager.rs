@@ -7,6 +7,13 @@ use tokio::sync::RwLock;
 use crate::launcher::{BrowserLauncher, BrowserLauncherOptions};
 use crate::proxy_forwarder::{ProxyEndpoint, ProxyForwarder, browser_forwarders};
 
+pub fn epoch_now_secs() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs()
+}
+
 #[derive(Debug, Clone)]
 pub struct BrowserSession {
     pub pid: u32,
@@ -14,6 +21,14 @@ pub struct BrowserSession {
     pub ws_url: String,
     pub user_data_dir: String,
     pub proxy_forward_port: Option<u16>,
+    pub last_activity_secs: u64,
+}
+
+pub async fn touch_session_activity(browser_id: &str) {
+    let mut sessions = browser_sessions().write().await;
+    if let Some(sess) = sessions.get_mut(browser_id) {
+        sess.last_activity_secs = epoch_now_secs();
+    }
 }
 
 pub fn browser_registry() -> &'static Arc<RwLock<std::collections::HashMap<String, u32>>> {
@@ -226,6 +241,7 @@ impl BrowserManager {
                     ws_url: ws_url.clone(),
                     user_data_dir,
                     proxy_forward_port,
+                    last_activity_secs: epoch_now_secs(),
                 },
             );
         }
@@ -404,7 +420,47 @@ pub async fn kill_browser_processes(browser_id: &str, _direct_pid: Option<u32>) 
 }
 
 pub async fn graceful_stop_browser(browser_id: &str, direct_pid: Option<u32>) {
-    kill_browser_processes(browser_id, direct_pid).await;
+    graceful_stop_browser_with_timeout(browser_id, direct_pid, 5000).await;
+}
+
+pub async fn graceful_stop_browser_with_timeout(
+    browser_id: &str,
+    _direct_pid: Option<u32>,
+    timeout_ms: u64,
+) {
+    let launcher = {
+        let mut launchers = browser_launchers().write().await;
+        launchers.remove(browser_id)
+    };
+
+    if let Some(mut launcher) = launcher {
+        let _ = launcher.close_gracefully(timeout_ms).await;
+    } else {
+        let ws_url = {
+            browser_sessions()
+                .read()
+                .await
+                .get(browser_id)
+                .map(|s| s.ws_url.clone())
+        };
+        if let Some(ws) = ws_url
+            && let Ok(Ok(cdp)) = tokio::time::timeout(
+                std::time::Duration::from_millis(1500),
+                crate::cdp::CdpConnection::connect(&ws),
+            )
+            .await
+        {
+            let _ = cdp
+                .send_command("Browser.close", serde_json::json!({}))
+                .await;
+            tokio::time::sleep(std::time::Duration::from_millis(
+                timeout_ms.clamp(500, 5000),
+            ))
+            .await;
+        }
+    }
+
+    kill_browser_processes(browser_id, _direct_pid).await;
 }
 
 pub async fn sanitize_browser_profile(user_data_dir: &std::path::Path, is_force: bool) {

@@ -242,14 +242,53 @@ impl BrowserLauncher {
 
     /// Đóng trình duyệt (Kill tiến trình chính và toàn bộ tiến trình con thông qua command-group)
     pub async fn close(&mut self) -> Result<()> {
-        let wait_ms = if self.options.graceful_shutdown_timeout_ms == 0 {
-            5000
-        } else {
-            self.options.graceful_shutdown_timeout_ms.clamp(500, 30_000)
-        };
         if let Some(mut child) = self.process.take() {
             let _ = child.kill().await;
-            let _ = tokio::time::timeout(Duration::from_millis(wait_ms), child.wait()).await;
+            let _ = tokio::time::timeout(Duration::from_millis(2000), child.wait()).await;
+        }
+        Ok(())
+    }
+
+    /// Attempts graceful shutdown via CDP `Browser.close` (and `SIGTERM` on Unix) for up to `timeout_ms`
+    /// before falling back to hard process termination.
+    pub async fn close_gracefully(&mut self, timeout_ms: u64) -> Result<()> {
+        let wait_ms = if timeout_ms == 0 {
+            self.options.graceful_shutdown_timeout_ms
+        } else {
+            timeout_ms
+        }
+        .clamp(500, 30_000);
+
+        if let Some(ws_url) = self.ws_url.clone()
+            && let Ok(Ok(cdp)) = tokio::time::timeout(
+                Duration::from_millis(1500),
+                crate::cdp::CdpConnection::connect(&ws_url),
+            )
+            .await
+        {
+            let _ = cdp
+                .send_command("Browser.close", serde_json::json!({}))
+                .await;
+        }
+
+        if let Some(mut child) = self.process.take() {
+            #[cfg(not(windows))]
+            if let Some(pid) = child.id() {
+                let _ = tokio::process::Command::new("kill")
+                    .args(["-15", &pid.to_string()])
+                    .stdout(std::process::Stdio::null())
+                    .stderr(std::process::Stdio::null())
+                    .status()
+                    .await;
+            }
+
+            match tokio::time::timeout(Duration::from_millis(wait_ms), child.wait()).await {
+                Ok(_) => return Ok(()),
+                Err(_) => {
+                    let _ = child.kill().await;
+                    let _ = tokio::time::timeout(Duration::from_millis(2000), child.wait()).await;
+                }
+            }
         }
         Ok(())
     }
