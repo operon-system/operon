@@ -6,7 +6,7 @@ use crate::commands::dev::scanner::{
     DiscoveredPackage, filter_packages, scan_machine_packages, scan_workspace_packages,
 };
 use crate::ui::{
-    ClackOption, ClackSpinner, Column, Notify, OutputFormat, Table, TabularRow, badge_online,
+    ClackOption, ClackSpinner, Column, Notify, OutputFormat, Table, TabularRow, badge_ready,
     badge_warn, clack_cancel, clack_intro, clack_outro, clack_select, colors, create_tabular_card,
 };
 
@@ -642,7 +642,7 @@ fn render_env_report(report: &EnvProjectReport, format: OutputFormat) {
                     let badge = if report.empty_keys.contains(k) {
                         badge_warn("EMPTY")
                     } else {
-                        badge_online("SET")
+                        badge_ready("SET")
                     };
                     TabularRow::new(k, v, &report.active_file, badge)
                 })
@@ -671,7 +671,7 @@ fn render_env_report(report: &EnvProjectReport, format: OutputFormat) {
             let card = create_tabular_card(
                 &format!("ENVIRONMENT VARIABLES ({})", report.project_id),
                 Some(if report.missing_keys.is_empty() {
-                    badge_online("SYNCED")
+                    badge_ready("SYNCED")
                 } else {
                     badge_warn(&format!("{} MISSING", report.missing_keys.len()))
                 }),
@@ -755,7 +755,7 @@ mod tests {
     fn test_hermes_secret_scrubbing() {
         let env_vars = vec![
             ("PATH", "C:\\Windows\\system32"),
-            ("SUPABASE_SERVICE_ROLE_KEY", "super_secret_role_key"),
+            ("SERVICE_ROLE_KEY", "super_secret_role_key"),
             ("DATABASE_PASSWORD", "db_pwd_123"),
             ("TELEGRAM_BOT_TOKEN", "bot_12345"),
             ("TEMP", "C:\\Temp"),
@@ -786,7 +786,7 @@ mod tests {
 
         std::fs::write(
             temp_dir.join(".env.example"),
-            "PORT=3000\nAPI_SECRET_KEY=supersecret123\nDATABASE_URL=postgres://localhost/db\n",
+            "PORT=3000\nAPI_SECRET_KEY=supersecret123\nDATABASE_URL=sqlite://localhost/db\n",
         )
         .unwrap();
         std::fs::write(temp_dir.join(".env"), "PORT=5173\nAPI_SECRET_KEY=\n").unwrap();

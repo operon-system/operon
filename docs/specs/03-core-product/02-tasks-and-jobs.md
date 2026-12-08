@@ -16,7 +16,7 @@ Define ownership, foreign key (FK) rules, and execution isolation across `tasks`
 - SQLite FKs (`PRAGMA foreign_keys = ON`): `tasks.browser_id`, `jobs.browser_id`, and `jobs.task_id` use `ON DELETE SET NULL`. `logs.job_id` uses `ON DELETE CASCADE` (`crates/cli/src/infrastructure/db/`).
 - Same-workspace isolation: Linking `tasks.browser_id` (create, patch, or bulk) requires `task.workspace_id == browser_profile.workspace_id` (`409 Conflict` otherwise). Moving a `browser profile` (`POST /api/v1/browsers/{id}/move`) unlinks tasks in other workspaces (`browser_id = NULL`).
 - Execution safety (`CONSTRAINTS.md` M2, S2): Automated `workflow` execution (`AutomaDriver`, `cdp/workflow`, `jobs` API) waits for a dedicated execution spec. SQLite FK constraints on `jobs` and `logs` pass storage-layer tests, and `/api/v1/tasks*` serves active `task` management.
-- Sync ownership: `tasks`, `jobs`, and `logs` schema lives in local SQLite today (`SPEC-0102`), while Cloud `task` sync and workflow execution belong to a future phase.
+- Ownership: `tasks`, `jobs`, and `logs` live in local SQLite (`SPEC-0102`). Remote task sync is out of scope.
 
 ## SSOT & Verification
 - **REST & UI:** `/api/v1/tasks*` + SSE `task_changed` in [`tasks.rs`](../../../crates/cli/src/api/handlers/tasks.rs); UI in [`console/apps/tasks/`](../../../console/apps/tasks/).

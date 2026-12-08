@@ -1,12 +1,12 @@
 /// Clean minimal hero without heavy ASCII art
 pub fn render_hero(
     version: &str,
-    cloud_status: &str,
+    local_status: &str,
     daemon_status: &str,
     browser_status: &str,
 ) -> String {
     format!(
-        "opn v{version} — Local-First Antidetect Browser Core & CDP Runtime\n  {cloud_status}  {daemon_status}  {browser_status}\n"
+        "opn v{version} — Local-First Antidetect Browser Core & CDP Runtime\n  {local_status}  {daemon_status}  {browser_status}\n"
     )
 }
 

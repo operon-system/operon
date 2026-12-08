@@ -45,7 +45,7 @@ pub struct ProbeProxyResponse {
     path = "/api/v1/browsers/proxy/probe",
     operation_id = "probe_browser_proxy",
     summary = "Test proxy connectivity and egress latency",
-    description = "Runs a pre-flight HTTP/SOCKS5 proxy probe via Cloudflare trace without launching Chromium.",
+    description = "Runs a pre-flight HTTP/SOCKS5 proxy probe via a network trace without launching Chromium.",
     request_body = ProbeProxyRequest,
     responses(
         (status = 200, description = "Proxy diagnostic result", body = ProbeProxyResponse),
@@ -151,11 +151,11 @@ pub async fn update_browser_extensions(
         .await?;
 
     emit_browser_event(&state, "update", &updated.id, &updated.workspace_id, None);
-    let is_online = is_browser_running(&id).await;
+    let is_running = is_browser_running(&id).await;
     Ok(Json(build_browser_response(
         updated,
         &settings,
-        is_online,
+        is_running,
         None,
         None,
         &state.config.data_dir,
@@ -465,9 +465,9 @@ pub async fn auto_detect_browsers(
     let response = updated_browsers
         .into_iter()
         .map(|p| {
-            let is_online = online_browsers.contains(&p.id) || running_registry.contains_key(&p.id);
+            let is_running = online_browsers.contains(&p.id) || running_registry.contains_key(&p.id);
             let sess = running_sessions.get(&p.id);
-            build_browser_response(p, &settings, is_online, sess, None, &state.config.data_dir)
+            build_browser_response(p, &settings, is_running, sess, None, &state.config.data_dir)
         })
         .collect();
 

@@ -1,5 +1,5 @@
 //! Clean Key-Value Presentation for Inspect / Describe / Details commands
-//! Follows Google Cloud SDK (`gcloud compute instances describe`) standards.
+//! Follows local command-line description standards.
 //! Zero boxes, zero border frames, indentation-based hierarchy, 100% terminal responsive.
 
 use crate::ui::colors;

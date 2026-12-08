@@ -426,7 +426,7 @@ pub(crate) async fn launch_browser_session(
 
     let _ = state.tx.send(
         json!({
-            "type": "browser_online",
+            "type": "browser_running",
             "id": browser_id,
             "workspaceId": workspace_id,
             "pid": pid,
@@ -551,7 +551,7 @@ pub(crate) async fn stop_browser_session(
 
     let _ = state
         .tx
-        .send(json!({ "type": "browser_offline", "id": browser_id }).to_string());
+        .send(json!({ "type": "browser_stopped", "id": browser_id }).to_string());
 
     if !is_force && let Err(e) = zip_browser_folder(&browser_id, &state.config.data_dir).await {
         tracing::warn!("Browser folder zip skipped or error: {}", e);

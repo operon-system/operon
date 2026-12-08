@@ -89,7 +89,7 @@ pub(crate) fn seal_opt_proxy_uri(
 pub(crate) fn build_browser_response(
     p: Browser,
     settings: &BrowsersSettings,
-    is_online: bool,
+    is_running: bool,
     session: Option<&browser::BrowserSession>,
     disk_size_bytes: Option<u64>,
     data_dir: &str,
@@ -127,7 +127,7 @@ pub(crate) fn build_browser_response(
         is_default,
         created_at: p.created_at,
         updated_at: p.updated_at,
-        is_online,
+        is_running,
         pid: session.map(|s| s.pid),
         debugging_port: session.map(|s| s.debugging_port),
         ws_url: session.map(|s| s.ws_url.clone()),
@@ -162,7 +162,7 @@ pub(crate) fn apply_persisted_last_activity(
 /// Populates `active_url`, `active_title`, and `tab_count` from Chromium's local CDP JSON endpoint when running,
 /// and records meaningful page visits into `browser_activity_logs`.
 pub(crate) async fn enrich_live_activity(state: &AppState, resp: &mut BrowserResponse) {
-    if !resp.is_online {
+    if !resp.is_running {
         return;
     }
     let Some(port) = resp.debugging_port.filter(|&p| p > 0) else {
@@ -260,7 +260,7 @@ pub(crate) fn emit_browser_event(
     "isDefault": true,
     "createdAt": "2026-08-25T00:00:00Z",
     "updatedAt": "2026-08-25T00:00:00Z",
-    "isOnline": false
+    "isRunning": false
 }))]
 /// Browser profile descriptor
 pub struct BrowserResponse {
@@ -299,7 +299,7 @@ pub struct BrowserResponse {
     /// Last update timestamp (ISO 8601)
     pub updated_at: String,
     /// Whether an active browser process is currently connected
-    pub is_online: bool,
+    pub is_running: bool,
     /// Live OS PID while running
     pub pid: Option<u32>,
     /// Live CDP port while running

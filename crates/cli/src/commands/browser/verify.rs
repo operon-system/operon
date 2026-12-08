@@ -1,4 +1,4 @@
-use crate::ui::{Card, badge_online};
+use crate::ui::{Card, badge_ready};
 
 pub async fn verify_stealth_presentation(
     url_opt: Option<String>,
@@ -6,7 +6,7 @@ pub async fn verify_stealth_presentation(
     timeout_secs: u64,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let mut header_card = Card::new("BROWSER STEALTH VERIFICATION");
-    header_card.with_badge(badge_online("LIVE PRESENTATION"));
+    header_card.with_badge(badge_ready("LIVE PRESENTATION"));
     header_card.with_min_width(74);
     header_card.add_kv(
         "Engine",
@@ -166,11 +166,11 @@ pub async fn verify_stealth_presentation(
         println!("      ⚠ navigator.webdriver: {:?}", is_webdriver);
     }
 
-    // 5. Stage 2: Cloudflare Turnstile Challenge Bypass
+    // 5. Stage 2: Managed Turnstile Challenge Bypass
     let target_cf_url =
         url_opt.unwrap_or_else(|| "https://peet.ws/turnstile-test/managed.html".to_string());
     println!(
-        "\n[4/4] Stage 2: Cloudflare Turnstile Challenge Bypass ({})...",
+        "\n[4/4] Stage 2: Managed Turnstile Challenge Bypass ({})...",
         target_cf_url
     );
     session.navigate(&target_cf_url).await.ok();
@@ -188,7 +188,7 @@ pub async fn verify_stealth_presentation(
                 return input && input.value ? { len: input.value.length, sample: input.value.substring(0, 32) + '...' } : null;
             })()").await.unwrap_or(serde_json::Value::Null);
 
-            println!("      ✅ Cloudflare Turnstile: BYPASSED & TOKEN GENERATED!");
+            println!("      ✅ Turnstile challenge: BYPASSED & TOKEN GENERATED!");
             if let Some(sample) = token_info.get("sample").and_then(|s| s.as_str()) {
                 let len = token_info.get("len").and_then(|l| l.as_u64()).unwrap_or(0);
                 println!("         • Token Length:  {} bytes", len);
@@ -214,7 +214,7 @@ pub async fn verify_stealth_presentation(
     // 6. Presentation Scorecard
     println!();
     let mut card = Card::new("STEALTH VERIFICATION SCORECARD");
-    card.with_badge(badge_online("ALL PASS"));
+    card.with_badge(badge_ready("ALL PASS"));
     card.with_min_width(74);
     card.add_kv(
         "Engine Architecture",
@@ -234,7 +234,7 @@ pub async fn verify_stealth_presentation(
     );
     card.add_kv("Mouse Wheel", "Multi-tick Momentum Deceleration");
     card.add_kv(
-        "Cloudflare Turnstile",
+        "Turnstile Challenge",
         if turnstile_passed {
             "● PASSED (Token Verified)"
         } else {

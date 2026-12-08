@@ -3,7 +3,7 @@ pub mod runner;
 pub mod scanner;
 
 use crate::ui::{
-    ClackOption, ClackSpinner, Column, Notify, OutputFormat, Table, TabularRow, badge_online,
+    ClackOption, ClackSpinner, Column, Notify, OutputFormat, Table, TabularRow, badge_ready,
     clack_cancel, clack_intro, clack_select, create_tabular_card,
 };
 use history::{format_relative_time, load_history};
@@ -367,7 +367,7 @@ fn render_package_list(packages: &[DiscoveredPackage], scan_label: &str, format:
                         &p.id,
                         p.name.as_deref().unwrap_or("-"),
                         scripts_list.join(", "),
-                        badge_online(&stack),
+                        badge_ready(&stack),
                     )
                 })
                 .collect();
@@ -378,7 +378,7 @@ fn render_package_list(packages: &[DiscoveredPackage], scan_label: &str, format:
             );
             let card = create_tabular_card(
                 "WORKSPACE PROJECTS",
-                Some(badge_online(&format!("{} FOUND", packages.len()))),
+                Some(badge_ready(&format!("{} FOUND", packages.len()))),
                 [
                     "PROJECT PATH",
                     "PACKAGE NAME",

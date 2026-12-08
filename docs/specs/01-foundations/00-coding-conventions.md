@@ -17,7 +17,6 @@ Give every contributor and AI tool one starting point for code style, canonical 
 - **Language idioms:**
   - Rust (`crates/`): `cargo fmt --all -- --check` and `cargo clippy --workspace --all-targets -- -D warnings` (snake_case modules/functions, PascalCase types).
   - TypeScript & Vue (`console/`, `extensions/`): `pnpm --dir console check:type` and `vsh lint` (PascalCase `.vue` components, camelCase TS helpers).
-  - SQL (`supabase/migrations/`): versioned migrations only; `snake_case` tables and `public.*` RPCs.
 
 ## Verification
 - `node scripts/local-ci.mjs glossary --no-cache`

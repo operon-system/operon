@@ -21,7 +21,7 @@ pub async fn kill_browsers(State(state): State<crate::AppState>) -> impl IntoRes
     }
     let _ = state.tx.send(
         serde_json::json!({
-            "type": "browser_offline",
+            "type": "browser_stopped",
             "all": true
         })
         .to_string(),

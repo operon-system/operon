@@ -1,5 +1,5 @@
 use crate::cli::BrowserCommands;
-use crate::ui::{Card, Column, Table, TabularRow, badge_online, badge_warn, create_tabular_card};
+use crate::ui::{Card, Column, Table, TabularRow, badge_ready, badge_warn, create_tabular_card};
 
 pub async fn handle_runtime(command: BrowserCommands) -> Result<(), Box<dyn std::error::Error>> {
     match command {
@@ -13,7 +13,7 @@ pub async fn handle_runtime(command: BrowserCommands) -> Result<(), Box<dyn std:
                 Ok(path) => {
                     let active_ver = crate::core::browser::resolver::get_active_version();
                     let mut card = Card::new("ANTIDETECT CHROMIUM RUNTIME");
-                    card.with_badge(badge_online("INSTALLED"));
+                    card.with_badge(badge_ready("INSTALLED"));
                     card.with_min_width(68);
                     card.add_kv("Engine", "Chromium C++ Antidetect Engine (Blink/V8 Patch)");
                     card.add_kv("Active Version", format!("v{}", active_ver));
@@ -36,7 +36,7 @@ pub async fn handle_runtime(command: BrowserCommands) -> Result<(), Box<dyn std:
 
             println!();
             let mut header_card = Card::new("UPSTREAM ANTIDETECT CHROMIUM RELEASES");
-            header_card.with_badge(badge_online("MANIFEST"));
+            header_card.with_badge(badge_ready("MANIFEST"));
             header_card.with_min_width(74);
             header_card.add_kv("Upstream", "adryfish/fingerprint-chromium");
             header_card.add_kv(
@@ -137,7 +137,7 @@ pub async fn handle_runtime(command: BrowserCommands) -> Result<(), Box<dyn std:
             }
 
             let mut card = Card::new("INSTALLED ANTIDETECT BROWSER VERSIONS");
-            card.with_badge(badge_online("INSPECTED"));
+            card.with_badge(badge_ready("INSPECTED"));
             card.with_min_width(74);
             card.with_footer("Use 'opn browser use <version>' to switch active version (e.g. '148', '144', 'lts')");
 
@@ -209,7 +209,7 @@ pub async fn handle_runtime(command: BrowserCommands) -> Result<(), Box<dyn std:
             match crate::core::browser::resolver::set_active_version(&version) {
                 Ok(info) => {
                     let mut card = Card::new("ACTIVE ANTIDETECT BROWSER");
-                    card.with_badge(badge_online("UPDATED"));
+                    card.with_badge(badge_ready("UPDATED"));
                     card.with_min_width(68);
                     card.add_kv(
                         "Active Version",
@@ -263,7 +263,7 @@ pub async fn handle_runtime(command: BrowserCommands) -> Result<(), Box<dyn std:
             }
 
             let badge = if status.installed {
-                badge_online("INSTALLED")
+                badge_ready("INSTALLED")
             } else {
                 badge_warn("NOT INSTALLED")
             };
@@ -306,7 +306,7 @@ pub async fn handle_runtime(command: BrowserCommands) -> Result<(), Box<dyn std:
                     format!("v{}", active_ver),
                     format!("Blink/V8 Stealth ({})", status.platform),
                     if status.installed {
-                        badge_online("READY")
+                        badge_ready("READY")
                     } else {
                         badge_warn("MISSING")
                     },
@@ -316,7 +316,7 @@ pub async fn handle_runtime(command: BrowserCommands) -> Result<(), Box<dyn std:
                     exec_clean,
                     footprint_str,
                     if status.installed {
-                        badge_online("READY")
+                        badge_ready("READY")
                     } else {
                         badge_warn("MISSING")
                     },
@@ -325,7 +325,7 @@ pub async fn handle_runtime(command: BrowserCommands) -> Result<(), Box<dyn std:
                     "Sandbox Root",
                     "~/.operon/browser/profiles",
                     format!("{} Profile Sandbox(es)", profile_count),
-                    badge_online("READY"),
+                    badge_ready("READY"),
                 ),
             ];
 
@@ -349,7 +349,7 @@ pub async fn handle_runtime(command: BrowserCommands) -> Result<(), Box<dyn std:
         BrowserCommands::Clean => match crate::core::browser::resolver::clean_runtime() {
             Ok(_) => {
                 let mut card = Card::new("CHROMIUM RUNTIME");
-                card.with_badge(badge_online("CLEANED"));
+                card.with_badge(badge_ready("CLEANED"));
                 card.with_min_width(64);
                 card.add_line("Removed dedicated browser runtime to reclaim disk space.");
                 card.with_footer("Run 'opn browser install' when you need to reinstall");

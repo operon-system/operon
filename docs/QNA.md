@@ -1,6 +1,6 @@
 # Operon Q&A (100% Offline Scope)
 
-This document answers common questions across all active modules of Operon in its current **100% offline** scope. Cloud Sync, Supabase auth, Postgres RLS, and remote `device` pairing are inactive and out of scope in this build.
+This document answers common questions across all active modules of Operon in its current **100% offline** scope. Remote account auth and remote data sync are out of scope.
 
 For deep workspace rules and micro-app scope boundaries, see [`WORKSPACE_QNA.md`](WORKSPACE_QNA.md).
 
@@ -9,7 +9,7 @@ For deep workspace rules and micro-app scope boundaries, see [`WORKSPACE_QNA.md`
 ## A. Architecture & Offline Runtime
 
 ### Q1. What is Operon and how do its parts work together offline?
-Operon runs completely on one local machine with no network dependency on a cloud backend:
+Operon runs completely on one local machine:
 - **Daemon gateway (`opn daemon`)**: Local HTTP and SSE service on port `8765` backed by local SQLite storage and Rust automation crates (`kernel`, browser manager, proxy forwarder, secret store).
 - **Web Console & Desktop (`console`, `opn web`, `opn desk`)**: Vue 3 `host shell` and micro-app pages (or Tauri v2 `desktop` wrapper) communicating directly with `:8765/api/v1`.
 - **CLI (`opn`) & MCP (`opn mcp`)**: Terminal interface for scripting and local JSON-RPC 2.0 `mcp server` over stdio for IDEs and AI assistants.
@@ -22,11 +22,11 @@ All runtime files live under `~/.operon/`:
 - `~/.operon/daemon/`: Per-boot `daemon.token` and runtime PID/socket metadata.
 - `~/.operon/logs/`: Daemon runtime logs and `~/.operon/logs/ci/` output from `scripts/local-ci.mjs`.
 
-### Q3. Are Cloud Sync, Supabase, or remote devices active in this build?
-No. Operon currently operates **100% offline**:
-- Cloud sync hooks and Cloud Storage uploads are completely absent; browser profile archives remain strictly local on disk.
-- Supabase GoTrue sign-in, `.identity.json` cloud pairing, `device lock`, remote `job lease`, and Postgres `rls` are inactive draft specifications (`SPEC-0201`).
-- The local `mcp server` returns `mode: "local"` and exposes no cloud identity tools.
+### Q3. Are remote accounts or remote devices active in this build?
+No. Operon runs **100% offline**:
+- Browser profile archives stay on local disk.
+- Remote sign-in, remote pairing, remote locks, and remote task claims are out of scope.
+- The local `mcp server` returns `mode: "local"` and exposes no remote identity tools.
 
 ### Q4. How does the `host shell` communicate with the local `daemon`?
 The frontend connects over HTTP REST endpoints under `/api/v1/*` and receives live push updates over Server-Sent Events at `/api/v1/events`. Developers can inspect interactive API docs at `/swagger-ui/` or download the OpenAPI JSON at `/api-docs/openapi.json`.
@@ -140,8 +140,8 @@ Per [`GLOSSARY.json`](../GLOSSARY.json):
 ### Q26. How do I track runs and step outputs?
 Live and historical runs appear under the `/actions` micro-app (run list and detail views), updating in real time over `/api/v1/events` SSE.
 
-### Q27. Does `job` claiming use remote Cloud locks in offline mode?
-No. Everything runs locally on your machine; remote `job lease` claiming and Cloud `device` heartbeats are inactive in the offline scope.
+### Q27. Does `job` claiming use remote locks?
+No. Everything runs locally on your machine. Remote job leases and remote device heartbeats are out of scope.
 
 ---
 
@@ -158,8 +158,8 @@ Operon stores local credentials encrypted with **AES-256-GCM** on disk without r
 ### Q30. What security and architecture rules does `CONSTRAINTS.md` enforce?
 [`CONSTRAINTS.md`](../CONSTRAINTS.md) defines hard gates for process isolation (each `browser profile` keeps isolated user data), local-first storage under `~/.operon/`, encrypted secrets, zero hidden fallbacks (`shim` / `schema drift` checks), and glossary/CI verification before merge.
 
-### Q31. Why are Supabase Auth and Postgres `rls` inactive right now?
-Because this release ships strictly as an offline single-node application, authentication uses the local `daemon token` and data isolation relies on local SQLite `workspace` scoping instead of remote Supabase GoTrue or Postgres RLS.
+### Q31. Why does the app use local auth only?
+This release ships strictly as an offline single-node application. Authentication uses the local `daemon token`, and data isolation uses local SQLite `workspace` scoping.
 
 ---
 
@@ -186,7 +186,7 @@ The local JSON-RPC 2.0 stdio `mcp server` ([`SPEC-0402`](specs/04-surfaces-tooli
 - `tree`: Project directory tree scan (`depth` `3` default, max `10`).
 - `logs_read`: Reads `~/.operon/logs/` (`source`: `ci` or `daemon`, with filters and `tail` `1`–`500`).
 
-(`cloud_whoami` is not present in the offline MCP dispatcher.)
+Remote identity tools are not present in the local MCP dispatcher.
 
 ---
 

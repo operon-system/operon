@@ -5,7 +5,7 @@ use crate::config::{AppConfig, canonical_dir};
 use crate::core::network::find_executable;
 use crate::core::network::probe_port;
 use crate::ui::{
-    Card, Column, Table, badge_error, badge_online, badge_warn, create_network_topology_card,
+    Card, Column, Table, badge_error, badge_ready, badge_warn, create_network_topology_card,
     default_desktop_endpoints,
 };
 
@@ -40,24 +40,6 @@ pub fn check_tools(missing_actions: &mut Vec<String>) -> (Table, bool) {
         } else {
             None
         },
-    });
-
-    // Cloudflared (Portable Mesh Tunnel)
-    let cf_path = find_executable("cloudflared");
-    let cf_found = cf_path.is_some();
-    tool_items.push(DiagnosticItem {
-        name: "cloudflared".to_string(),
-        category: "Gateway Mesh Tunnel",
-        ok: true,
-        status_text: if cf_found {
-            "● READY".to_string()
-        } else {
-            "○ ON-DEMAND".to_string()
-        },
-        path_or_detail: cf_path
-            .map(|p| p.display().to_string())
-            .unwrap_or_else(|| "Portable binary fetched when gateway starts".to_string()),
-        action_hint: None,
     });
 
     // Git (Developer Tool - Optional)
@@ -187,7 +169,7 @@ pub fn check_browser(missing_actions: &mut Vec<String>) -> (Card, bool) {
     let browser_ok = browser_status.installed;
 
     if browser_ok {
-        browser_card.with_badge(badge_online("OPERATIONAL"));
+        browser_card.with_badge(badge_ready("OPERATIONAL"));
         browser_card.add_kv(
             "Engine Architecture",
             "Chromium C++ Antidetect (Blink/V8 Native Spoofing)",
@@ -343,7 +325,7 @@ pub fn check_verdict(
     verdict_card.with_min_width(68);
 
     if critical_tools_ok && browser_ok {
-        verdict_card.with_badge(badge_online("ALL SYSTEMS OPERATIONAL"));
+        verdict_card.with_badge(badge_ready("ALL SYSTEMS OPERATIONAL"));
         verdict_card
             .add_line("All required ecosystem dependencies and runtimes are properly provisioned.");
         verdict_card.add_line("Your desktop is ready for isolated antidetect browser sessions, tasks, and gateway meshes.");

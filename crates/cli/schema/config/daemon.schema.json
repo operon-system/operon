@@ -22,11 +22,6 @@
       "type": "integer",
       "default": 4,
       "description": "Maximum concurrent job workers allowed"
-    },
-    "cloud_sync_interval_secs": {
-      "type": "integer",
-      "default": 30,
-      "description": "Heartbeat and cloud sync interval in seconds"
     }
   }
 }

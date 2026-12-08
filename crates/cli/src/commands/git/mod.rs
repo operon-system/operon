@@ -7,7 +7,7 @@ use crate::commands::dev::scanner::{
 };
 use crate::core::network::probe_port;
 use crate::ui::{
-    ClackOption, ClackSpinner, Column, Notify, OutputFormat, Table, TabularRow, badge_online,
+    ClackOption, ClackSpinner, Column, Notify, OutputFormat, Table, TabularRow, badge_ready,
     badge_warn, clack_cancel, clack_intro, clack_multiselect, clack_outro, clack_select, colors,
     create_tabular_card,
 };
@@ -729,7 +729,7 @@ fn render_git_list(repos: &[DiscoveredGitRepo], scan_label: &str, format: Output
                     let badge = if r.needs_attention() {
                         badge_warn(&r.status_summary())
                     } else {
-                        badge_online("CLEAN")
+                        badge_ready("CLEAN")
                     };
                     TabularRow::new(&r.id, &r.branch, r.dir.display().to_string(), badge)
                 })
@@ -741,7 +741,7 @@ fn render_git_list(repos: &[DiscoveredGitRepo], scan_label: &str, format: Output
             );
             let card = create_tabular_card(
                 "MULTI-REPO GIT RADAR (SPC GIT)",
-                Some(badge_online(&format!("{} REPOS", repos.len()))),
+                Some(badge_ready(&format!("{} REPOS", repos.len()))),
                 ["REPOSITORY", "BRANCH", "DIRECTORY", "STATUS"],
                 &rows,
                 Some(&footer),

@@ -3,7 +3,7 @@ use std::path::Path;
 
 use crate::config::canonical_ssot_dir;
 use crate::core::network::find_executable;
-use crate::ui::{Card, badge_online, colors};
+use crate::ui::{Card, badge_ready, colors};
 
 pub async fn bootstrap(force_browser: bool) -> Result<(), Box<dyn std::error::Error>> {
     println!();
@@ -182,7 +182,7 @@ pub async fn bootstrap(force_browser: bool) -> Result<(), Box<dyn std::error::Er
     // ─────────────────────────────────────────────────────────────────────────────
     println!();
     let mut card = Card::new("BOOTSTRAP COMPLETED");
-    card.with_badge(badge_online("READY"));
+    card.with_badge(badge_ready("READY"));
     card.with_min_width(68);
     card.add_kv("SSOT Root", root.display().to_string());
     card.add_kv("SQLite Database", "operon.sqlite (Schema initialized)");

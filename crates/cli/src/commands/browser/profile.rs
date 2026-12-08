@@ -1,5 +1,5 @@
 use crate::cli::ProfileCommands;
-use crate::ui::{Card, Column, Table, badge_error, badge_online, badge_warn};
+use crate::ui::{Card, Column, Table, badge_error, badge_ready, badge_warn};
 
 pub async fn handle_profile(
     command: Option<ProfileCommands>,
@@ -122,7 +122,7 @@ pub async fn handle_profile(
 
             let meta_path = profile.save(&base_dir)?;
             let mut card = Card::new("BROWSER PROFILE CREATED");
-            card.with_badge(badge_online("READY"));
+            card.with_badge(badge_ready("READY"));
             card.with_min_width(74);
             card.add_kv("Profile ID", &profile.id);
             card.add_kv("Profile Name", &profile.name);
@@ -294,7 +294,7 @@ pub async fn handle_profile(
             }
 
             let mut card = Card::new("PROFILE SNAPSHOT PACKED (ZSTD)");
-            card.with_badge(badge_online("COMPRESSED"));
+            card.with_badge(badge_ready("COMPRESSED"));
             card.with_min_width(74);
             card.add_kv("Profile ID", &profile.id);
             card.add_kv("Profile Name", &profile.name);
@@ -384,7 +384,7 @@ pub async fn handle_profile(
             }
 
             let mut card = Card::new("PROFILE RESTORED FROM SNAPSHOT");
-            card.with_badge(badge_online("RESTORED"));
+            card.with_badge(badge_ready("RESTORED"));
             card.with_min_width(74);
             card.add_kv("Profile ID", &profile.id);
             card.add_kv("Profile Name", &profile.name);
@@ -466,7 +466,7 @@ pub async fn handle_profile(
             println!();
             let mut card = Card::new("PROFILE PROXY PRE-FLIGHT PROBE");
             let badge = if res.alive {
-                badge_online("OPERATIONAL")
+                badge_ready("OPERATIONAL")
             } else {
                 badge_error("UNREACHABLE")
             };
@@ -486,7 +486,7 @@ pub async fn handle_profile(
                     card.add_kv("Country", loc);
                 }
                 if let Some(ref c) = res.colo {
-                    card.add_kv("Edge Datacenter", format!("{} (Cloudflare)", c));
+                    card.add_kv("Edge Datacenter", c);
                 }
                 card.add_kv("WebRTC Shield", "Protected (--disable-non-proxied-udp)");
                 card.with_footer("Profile proxy is healthy and ready for antidetect browsing");

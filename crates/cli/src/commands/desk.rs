@@ -76,10 +76,10 @@ pub async fn is_daemon_healthy(port: u16) -> bool {
         .unwrap_or(false)
 }
 
-/// Ensure the local daemon is online, spawning it detached and polling `/api/v1/health` if needed.
-pub async fn ensure_daemon_online(port: u16) -> Result<(), Box<dyn std::error::Error>> {
+/// Ensure the local daemon is reachable, spawning it detached and polling `/api/v1/health` if needed.
+pub async fn ensure_daemon_reachable(port: u16) -> Result<(), Box<dyn std::error::Error>> {
     if is_daemon_healthy(port).await {
-        clack_step_ok(format!("daemon online on 127.0.0.1:{port}"));
+        clack_step_ok(format!("daemon reachable at 127.0.0.1:{port}"));
         return Ok(());
     }
 
@@ -152,7 +152,7 @@ pub async fn handle(args: DeskArgs) -> Result<(), Box<dyn std::error::Error>> {
 
     if !args.no_daemon {
         let port = resolve_daemon_port();
-        if let Err(e) = ensure_daemon_online(port).await {
+        if let Err(e) = ensure_daemon_reachable(port).await {
             clack_step_warn(format!("Failed to auto-start daemon: {e}"));
         }
     }

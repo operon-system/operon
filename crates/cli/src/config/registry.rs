@@ -1,7 +1,7 @@
 use crate::config::browser::BrowserConfig;
 use crate::config::runner::RunnerConfig;
 use crate::config::system::SystemConfig;
-use crate::ui::{Card, badge_online};
+use crate::ui::{Card, badge_ready};
 use std::path::PathBuf;
 
 pub struct PillarConfigEntry {
@@ -64,7 +64,7 @@ impl ConfigRegistry {
     pub fn render_overview_card() {
         println!();
         let mut card = Card::new("TQ CONFIGURATION REGISTRY");
-        card.with_badge(badge_online("SSOT READY"));
+        card.with_badge(badge_ready("SSOT READY"));
         card.with_min_width(74);
 
         for entry in Self::list_all() {

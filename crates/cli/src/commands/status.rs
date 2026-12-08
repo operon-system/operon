@@ -1,6 +1,6 @@
 use crate::config::AppConfig;
 use crate::ui::{
-    OutputFormat, TabularRow, badge_offline, badge_online, badge_warn,
+    OutputFormat, TabularRow, badge_offline, badge_ready, badge_warn,
     create_network_topology_card, create_tabular_card, default_desktop_endpoints, respond_with,
 };
 use std::path::PathBuf;
@@ -18,25 +18,25 @@ pub async fn show_dashboard(format: OutputFormat) -> Result<(), Box<dyn std::err
             "Desktop",
             hostname.as_str(),
             "Local Node Host",
-            badge_online("READY"),
+            badge_ready("READY"),
         ),
         TabularRow::new(
             "SSOT Storage",
             "~/.operon",
             "Local Storage Root",
-            badge_online("READY"),
+            badge_ready("READY"),
         ),
         TabularRow::new(
             "Workspace Scope",
             "Personal Workspace",
             "Device-Local Mode",
-            badge_online("ACTIVE"),
+            badge_ready("ACTIVE"),
         ),
     ];
 
     let system_card = create_tabular_card(
         "LOCAL SYSTEM",
-        Some(badge_online("LOCAL MODE")),
+        Some(badge_ready("LOCAL MODE")),
         ["COMPONENT", "IDENTITY / TARGET", "ROLE / DETAILS", "STATUS"],
         &system_rows,
         Some("Running in offline-first device-local mode"),
@@ -72,7 +72,7 @@ pub async fn show_dashboard(format: OutputFormat) -> Result<(), Box<dyn std::err
     };
 
     let daemon_status = if daemon_running {
-        badge_online("ONLINE")
+        badge_ready("REACHABLE")
     } else {
         badge_offline("OFFLINE")
     };
@@ -88,7 +88,7 @@ pub async fn show_dashboard(format: OutputFormat) -> Result<(), Box<dyn std::err
             format!("{} ({})", crate::constants::FILE_OPERON_SQLITE, db_size_str),
             "Profiles & Tasks DB",
             if db_path.exists() {
-                badge_online("READY")
+                badge_ready("READY")
             } else {
                 badge_offline("STANDBY")
             },
@@ -98,7 +98,7 @@ pub async fn show_dashboard(format: OutputFormat) -> Result<(), Box<dyn std::err
     let daemon_card = create_tabular_card(
         "DAEMON",
         Some(if daemon_running {
-            badge_online("RUNNING")
+            badge_ready("RUNNING")
         } else {
             badge_offline("STANDBY")
         }),
@@ -121,9 +121,9 @@ pub async fn show_dashboard(format: OutputFormat) -> Result<(), Box<dyn std::err
     let browser_status = crate::core::browser::resolver::get_runtime_status();
     let (browser_badge, engine_status, binary_status) = if browser_status.installed {
         (
-            badge_online("READY"),
-            badge_online("READY"),
-            badge_online("READY"),
+            badge_ready("READY"),
+            badge_ready("READY"),
+            badge_ready("READY"),
         )
     } else {
         (
@@ -190,7 +190,7 @@ pub async fn show_dashboard(format: OutputFormat) -> Result<(), Box<dyn std::err
             "Profile Pool",
             format!("{} profile sandbox(es)", profile_count),
             "Isolated Antidetect Paths",
-            badge_online("READY"),
+            badge_ready("READY"),
         ),
     ];
 
@@ -231,7 +231,7 @@ pub async fn show_dashboard(format: OutputFormat) -> Result<(), Box<dyn std::err
         Some("Manage with 'tunnel status' or 'tunnel on'"),
     );
     if git_active || ssh_active || http_active {
-        gateway_card.with_badge(badge_online("CONNECTED"));
+        gateway_card.with_badge(badge_ready("CONNECTED"));
     } else {
         gateway_card.with_badge(badge_offline("DISCONNECTED"));
     }
@@ -240,7 +240,7 @@ pub async fn show_dashboard(format: OutputFormat) -> Result<(), Box<dyn std::err
         "ecosystem": "operon",
         "mode": "local",
         "daemon": {
-            "online": daemon_running,
+            "reachable": daemon_running,
             "endpoint": daemon_url,
             "port": port,
             "database": db_size_str

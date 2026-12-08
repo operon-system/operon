@@ -167,7 +167,7 @@ async fn run_cli_update(yes: bool) -> Result<(), Box<dyn std::error::Error>> {
         };
 
         if should_restart {
-            crate::commands::desk::ensure_daemon_online(daemon_port).await?;
+            crate::commands::desk::ensure_daemon_reachable(daemon_port).await?;
         } else {
             clack_step_info("Daemon stopped; start later with 'opn daemon start -d'.");
         }

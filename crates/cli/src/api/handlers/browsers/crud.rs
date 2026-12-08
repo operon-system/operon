@@ -89,7 +89,7 @@ pub struct GetBrowsersQuery {
     pub workspace_id: Option<String>,
     /// Optional scope ('workspace' | 'all')
     pub scope: Option<String>,
-    /// Filter by runtime status ('online' | 'offline')
+    /// Filter by browser process status ('running' | 'stopped')
     pub status: Option<String>,
     /// Filter by proxy presence ('true' | 'false')
     pub has_proxy: Option<bool>,
@@ -177,19 +177,19 @@ pub async fn get_browsers(
     let mut response: Vec<BrowserResponse> = browsers
         .into_iter()
         .filter_map(|p| {
-            let is_online = online_browsers.contains(&p.id) || running_registry.contains_key(&p.id);
+            let is_running = online_browsers.contains(&p.id) || running_registry.contains_key(&p.id);
             if let Some(ref st) = query.status {
-                if st.eq_ignore_ascii_case("online") && !is_online {
+                if st.eq_ignore_ascii_case("running") && !is_running {
                     return None;
                 }
-                if st.eq_ignore_ascii_case("offline") && is_online {
+                if st.eq_ignore_ascii_case("stopped") && is_running {
                     return None;
                 }
             }
             let sess = running_sessions.get(&p.id);
             let last_log = latest_activities.get(&p.id);
             let mut item =
-                build_browser_response(p, &settings, is_online, sess, None, &state.config.data_dir);
+                build_browser_response(p, &settings, is_running, sess, None, &state.config.data_dir);
             apply_persisted_last_activity(&mut item, last_log);
             Some(item)
         })
@@ -206,7 +206,7 @@ pub async fn get_browsers(
     futures::future::join_all(
         response
             .iter_mut()
-            .filter(|r| r.is_online && r.debugging_port.unwrap_or(0) > 0)
+            .filter(|r| r.is_running && r.debugging_port.unwrap_or(0) > 0)
             .map(|r| enrich_live_activity(&state, r)),
     )
     .await;
@@ -414,13 +414,13 @@ pub async fn update_browser(
         .unwrap_or_default()
         .to_string();
     emit_browser_event(&state, "update", &id, &workspace_id, None);
-    let is_online = is_browser_running(&id).await;
+    let is_running = is_browser_running(&id).await;
 
     Ok(Json(UpdateBrowserResponse {
         success: true,
         message: "Browser updated".to_string(),
         browser: updated.map(|b| {
-            build_browser_response(b, &settings, is_online, None, None, &state.config.data_dir)
+            build_browser_response(b, &settings, is_running, None, None, &state.config.data_dir)
         }),
     }))
 }
@@ -532,7 +532,7 @@ pub async fn patch_browser(
         .await?;
 
     emit_browser_event(&state, "update", &updated.id, &updated.workspace_id, None);
-    let is_online = is_browser_running(&id).await;
+    let is_running = is_browser_running(&id).await;
     let sess = crate::core::browser::manager::browser_sessions()
         .read()
         .await
@@ -542,7 +542,7 @@ pub async fn patch_browser(
     Ok(Json(build_browser_response(
         updated,
         &settings,
-        is_online,
+        is_running,
         sess.as_ref(),
         None,
         &state.config.data_dir,
@@ -595,7 +595,7 @@ async fn perform_delete_browser(
         connected_browsers().write().await.remove(id);
         let _ = state
             .tx
-            .send(json!({ "type": "browser_offline", "id": id }).to_string());
+            .send(json!({ "type": "browser_stopped", "id": id }).to_string());
     }
 
     let effectively_permanent = permanent || profile.deleted_at.is_some();
@@ -736,7 +736,7 @@ pub async fn get_browser_detail(
         return Err(ApiError::NotFound(format!("Browser '{id}' not found")));
     };
 
-    let is_online = is_browser_running(&p.id).await;
+    let is_running = is_browser_running(&p.id).await;
     let sess = crate::core::browser::manager::browser_sessions()
         .read()
         .await
@@ -752,7 +752,7 @@ pub async fn get_browser_detail(
     let mut resp = build_browser_response(
         p,
         &settings,
-        is_online,
+        is_running,
         sess.as_ref(),
         Some(disk_size),
         &state.config.data_dir,
@@ -1378,8 +1378,8 @@ pub async fn list_browser_activity(
     };
 
     // Refresh live CDP page targets if running so opening/refreshing Activity tab captures latest URL immediately.
-    let is_online = is_browser_running(&profile.id).await;
-    if is_online {
+    let is_running = is_browser_running(&profile.id).await;
+    if is_running {
         let sess = crate::core::browser::manager::browser_sessions()
             .read()
             .await

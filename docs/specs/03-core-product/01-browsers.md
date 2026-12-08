@@ -19,8 +19,7 @@ Operon owns driver resolution, `fingerprint` isolation, proxy transport, profile
 | Component | Path | Owns |
 | :--- | :--- | :--- |
 | Rust Browser Core | [`crates/browser`](../../../crates/browser/src/lib.rs) | `browser driver` resolution/download, `BrowserPreset`, `ProxyProbe`, `ProxyForwarder`, `BrowserLauncher`, `BrowserManager`, `cookie` codec, `ProfilePacker` (`.tar.zst` + SHA-256). |
-| Local `daemon` and CLI | [`crates/cli`](../../../crates/cli/src/api/routes.rs) | SQLite WAL pool (`crates/cli` sole owner), `workspace` isolation, `:8765` routes guarded by `SPEC-0103`, `opn browser` CLI, and optional snapshot sync. |
-| Cloud Storage Schema | [`supabase/`](../../../supabase/migrations/20261101000002_operon.sql) | Multi-`workspace` RLS tables (`operon.proxies`, `operon.browser_profiles`, `operon.active_sessions`, `operon.devices`) and private `browser-profiles` bucket. |
+| Local `daemon` and CLI | [`crates/cli`](../../../crates/cli/src/api/routes.rs) | SQLite WAL pool (`crates/cli` sole owner), `workspace` isolation, `:8765` routes guarded by `SPEC-0103`, and `opn browser` CLI. |
 | Console UI | [`console/apps/browsers`](../../../console/apps/browsers/package.json) | `micro-app` (`/browsers/index`) scoped to active `kernel.workspace` for Profiles, Proxy Pool, Live Sessions, Drivers, and Trash. |
 
 ## 3. Drivers, Presets, and Leak Protection
@@ -44,15 +43,15 @@ When an upstream `proxy` uses credentials, `BrowserManager` starts a session-sco
 
 Because Chromium encrypts cookie files with OS keys, cookie import and export use CDP `Network.getAllCookies` and `Network.setCookies` over `wsUrl` (or a temporary headless session at `about:blank` when offline) in Chrome JSON or Netscape format via `/api/v1/browsers/{id}/cookies*` and `opn browser cookies export|import <id>`.
 
-## 6. Lifecycle, Isolation, and Cloud Sync
+## 6. Lifecycle and Isolation
 
 1. Linked `task.workspace_id` must match `browser_profile.workspace_id` (`409 Conflict` otherwise). `POST /api/v1/browsers/{id}/move` updates cross-workspace task links (`SPEC-0302`) and returns `409 Conflict` when running.
 2. `DELETE /api/v1/browsers/{id}` sets `deleted_at = now()` while keeping `~/.operon/browser/profiles/<id>`. `GET /api/v1/browsers/trash` and `POST /api/v1/browsers/{id}/restore` list and restore soft-deleted items. Adding `?permanent=true` removes DB rows and local folders/archives (`cleanup_profile_disk`). Deleting a running profile returns `409 Conflict` without `?force=true`.
-3. Optional Cloud sync acquires `public.acquire_browser` on start (`409 Conflict` when locked by another `device`), releases via `public.release_browser` on stop, recovers via `/unlock`, and deduplicates `<workspace_id>/<profile_id>.tar.zst` downloads using `storage_hash` and `ProfilePacker` (`SHA-256`).
+3. Profile data stays local. Archives use `ProfilePacker` (`.tar.zst` + `SHA-256`) only for local backup and restore.
 
 ## 7. Interfaces and Verification
 
-Rest endpoints under `/api/v1/browsers*`, `/api/v1/browsers/settings` ([`SPEC-0303`](03-browser-settings.md)), `/api/v1/proxies*`, and `/api/v1/browsers/drivers*` are mirrored in [`openapi.json`](../../../crates/cli/openapi.json). SSE `/api/v1/events` emits `browser_changed`, `browser_online`, `browser_offline`, `proxy_changed`, `driver_download_progress`, `settings_updated`, and `workspace_switched`.
+Rest endpoints under `/api/v1/browsers*`, `/api/v1/browsers/settings` ([`SPEC-0303`](03-browser-settings.md)), `/api/v1/proxies*`, and `/api/v1/browsers/drivers*` are mirrored in [`openapi.json`](../../../crates/cli/openapi.json). SSE `/api/v1/events` emits `browser_changed`, `browser_running`, `browser_stopped`, `proxy_changed`, `driver_download_progress`, `settings_updated`, and `workspace_switched`.
 
 ```bash
 node scripts/local-ci.mjs glossary --no-cache

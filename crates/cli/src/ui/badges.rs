@@ -1,6 +1,6 @@
 use super::colors;
 
-pub fn badge_online(text: &str) -> String {
+pub fn badge_ready(text: &str) -> String {
     format!(
         "{GREEN}●{RESET} {BOLD_WHITE}{}{RESET}",
         text,
@@ -47,8 +47,8 @@ pub fn badge_step(text: &str) -> String {
     )
 }
 
-pub fn status_pill(label: &str, value: &str, is_online: bool) -> String {
-    if is_online {
+pub fn status_pill(label: &str, value: &str, is_running: bool) -> String {
+    if is_running {
         format!(
             "{BORDER}[{RESET}{MUTED}{}:{RESET}{GREEN}● {}{RESET}{BORDER}]{RESET}",
             label,

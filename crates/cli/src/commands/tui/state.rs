@@ -36,11 +36,11 @@ impl ActiveTab {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct GatewayState {
-    pub socks5_online: bool,
+    pub socks5_reachable: bool,
     pub socks5_port: u16,
-    pub http_online: bool,
+    pub http_reachable: bool,
     pub http_port: u16,
-    pub ssh_online: bool,
+    pub ssh_reachable: bool,
     pub ssh_port: u16,
     pub default_server: String,
     pub active_servers: usize,
@@ -50,11 +50,11 @@ pub struct GatewayState {
 impl Default for GatewayState {
     fn default() -> Self {
         Self {
-            socks5_online: false,
+            socks5_reachable: false,
             socks5_port: 1080,
-            http_online: false,
+            http_reachable: false,
             http_port: 8118,
-            ssh_online: false,
+            ssh_reachable: false,
             ssh_port: 2222,
             default_server: "my-vps".to_string(),
             active_servers: 0,
@@ -86,7 +86,7 @@ impl Default for BrowserState {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RunnerState {
-    pub daemon_online: bool,
+    pub daemon_reachable: bool,
     pub port: u16,
     pub db_size_str: String,
 }
@@ -94,7 +94,7 @@ pub struct RunnerState {
 impl Default for RunnerState {
     fn default() -> Self {
         Self {
-            daemon_online: false,
+            daemon_reachable: false,
             port: 8765,
             db_size_str: "N/A".to_string(),
         }
@@ -143,11 +143,11 @@ impl TuiState {
         );
 
         self.gateway = GatewayState {
-            socks5_online: git_active,
+            socks5_reachable: git_active,
             socks5_port: git_port,
-            http_online: http_active,
+            http_reachable: http_active,
             http_port,
-            ssh_online: ssh_active,
+            ssh_reachable: ssh_active,
             ssh_port,
             default_server: "my-vps".to_string(),
             active_servers: if git_active || ssh_active || http_active {
@@ -206,7 +206,7 @@ impl TuiState {
         };
 
         self.runner = RunnerState {
-            daemon_online: daemon_running,
+            daemon_reachable: daemon_running,
             port: port_u16,
             db_size_str,
         };

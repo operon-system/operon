@@ -992,7 +992,7 @@
       ],
       "pillar": "runner",
       "title": "Start Runner Daemon",
-      "description": "Start local runner daemon and cloud daemon HTTP server on port 8765.",
+      "description": "Start the local runner daemon HTTP server on port 8765.",
       "options": [
         {
           "name": "port",
@@ -1081,7 +1081,7 @@
         {
           "name": "project",
           "type": "string",
-          "description": "Target project name (e.g. admin, bot, cloud)"
+          "description": "Target project name (e.g. admin or bot)"
         },
         {
           "name": "check",

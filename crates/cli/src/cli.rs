@@ -576,10 +576,10 @@ pub enum BrowserCommands {
         force: bool,
     },
 
-    /// Live visual verification & stealth presentation (Cloudflare Turnstile, Bézier mouse, smooth scroll)
+    /// Live visual verification and stealth presentation (Turnstile challenge, Bézier mouse, smooth scroll)
     #[command(name = "verify", aliases = ["demo", "inspect-live", "live"])]
     Verify {
-        /// Target URL to test (defaults to Cloudflare Turnstile managed challenge test)
+        /// Target URL to test (defaults to a managed Turnstile challenge test)
         #[arg(value_name = "URL")]
         url: Option<String>,
 

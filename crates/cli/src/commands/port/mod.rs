@@ -4,7 +4,7 @@ use std::process::Command;
 use sysinfo::{Pid, ProcessesToUpdate, System};
 
 use crate::ui::{
-    ClackOption, Column, Notify, OutputFormat, Table, TabularRow, badge_online, clack_cancel,
+    ClackOption, Column, Notify, OutputFormat, Table, TabularRow, badge_ready, clack_cancel,
     clack_intro, clack_multiselect, clack_outro, clack_step_ok, colors, create_tabular_card,
 };
 
@@ -24,12 +24,10 @@ const DEV_PROCESS_KEYWORDS: &[&str] = &[
     "go",
     "docker",
     "com.docker",
-    "postgres",
     "mysqld",
     "redis",
     "nginx",
     "caddy",
-    "cloudflared",
     "ssh",
     "vite",
     "next",
@@ -423,7 +421,7 @@ fn render_port_list(ports: &[ListeningPort], include_all: bool, format: OutputFo
                         format!(":{}", p.port),
                         &p.process_name,
                         format!("PID {} • {:.1} MB", p.pid, p.memory_mb),
-                        badge_online(&p.local_address),
+                        badge_ready(&p.local_address),
                     )
                 })
                 .collect();
@@ -434,7 +432,7 @@ fn render_port_list(ports: &[ListeningPort], include_all: bool, format: OutputFo
             );
             let card = create_tabular_card(
                 "ACTIVE LISTENING PORTS",
-                Some(badge_online(&format!("{} LISTENING", ports.len()))),
+                Some(badge_ready(&format!("{} LISTENING", ports.len()))),
                 ["PORT", "PROCESS NAME", "PID & MEMORY", "BIND ADDRESS"],
                 &rows,
                 Some(&footer),

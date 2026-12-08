@@ -139,8 +139,8 @@ impl TuiView {
             width,
             &format!(
                 "  Daemon State        : {}",
-                if state.runner.daemon_online {
-                    "[RUNNING] (Online)"
+                if state.runner.daemon_reachable {
+                    "[RUNNING]"
                 } else {
                     "[STOPPED] (Offline)"
                 }
@@ -295,7 +295,7 @@ impl TuiView {
             &format!(
                 "  SOCKS5 Dynamic Proxy  : 127.0.0.1:{} -> {}",
                 state.gateway.socks5_port,
-                if state.gateway.socks5_online {
+                if state.gateway.socks5_reachable {
                     "[ONLINE] (Operational)"
                 } else {
                     "[OFFLINE] (Standby)"
@@ -309,7 +309,7 @@ impl TuiView {
             &format!(
                 "  Embedded HTTP Adapter : 127.0.0.1:{} -> {}",
                 state.gateway.http_port,
-                if state.gateway.http_online {
+                if state.gateway.http_reachable {
                     "[ONLINE] (Active)"
                 } else {
                     "[OFFLINE] (Standby)"
@@ -321,9 +321,9 @@ impl TuiView {
             stdout,
             width,
             &format!(
-                "  Cloudflare Tunnel SSH : 127.0.0.1:{} -> {}",
+                "  SSH Tunnel : 127.0.0.1:{} -> {}",
                 state.gateway.ssh_port,
-                if state.gateway.ssh_online {
+                if state.gateway.ssh_reachable {
                     "[ONLINE] (Tunnel Up)"
                 } else {
                     "[OFFLINE] (Tunnel Down)"
@@ -341,7 +341,7 @@ impl TuiView {
             stdout,
             width,
             &format!(
-                "  Active Mesh Nodes     : {}/{} server(s) online",
+                "  Active Mesh Nodes     : {}/{} server(s) reachable",
                 state.gateway.active_servers, state.gateway.total_servers
             ),
         )?;

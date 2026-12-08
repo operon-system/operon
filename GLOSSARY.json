@@ -330,14 +330,6 @@
       "definition": "Tauri v2 desktop app that wraps host shell and pairs with the local daemon."
     },
     {
-      "id": "device_lock",
-      "term": "device lock",
-      "codeIdentifier": {
-        "sql": "locked_by_device_id"
-      },
-      "definition": "Exclusive Cloud lock on a browser profile held by one running device."
-    },
-    {
       "id": "fingerprint",
       "term": "fingerprint",
       "codeIdentifier": {
@@ -370,36 +362,12 @@
       "definition": "Portable JSON or Netscape session cookie exported from or imported into a browser profile."
     },
     {
-      "id": "rls",
-      "term": "rls",
-      "codeIdentifier": {
-        "sql": "Row-Level Security"
-      },
-      "definition": "Supabase Postgres Row-Level Security policy that scopes rows by workspace membership."
-    },
-    {
       "id": "proxy_forwarder",
       "term": "proxy forwarder",
       "codeIdentifier": {
         "rust": "ProxyForwarder"
       },
       "definition": "Local unauthenticated HTTP or SOCKS5 bridge that injects upstream proxy credentials for Chromium."
-    },
-    {
-      "id": "profile_packer",
-      "term": "profile packer",
-      "codeIdentifier": {
-        "rust": "ProfilePacker"
-      },
-      "definition": "Zstd archive packer (.tar.zst with SHA-256) used to sync a browser profile with Cloud Storage."
-    },
-    {
-      "id": "job_lease",
-      "term": "job lease",
-      "codeIdentifier": {
-        "sql": "lease_expires_at"
-      },
-      "definition": "Time-limited lock on a queued job claimed by a device."
     },
     {
       "id": "schema_drift",

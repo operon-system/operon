@@ -18,13 +18,13 @@ pub async fn execute_status() -> Result<String, String> {
         .build()
         .map_err(|e| e.to_string())?;
 
-    let worker_online = match client.get(&health_url).send().await {
+    let worker_reachable = match client.get(&health_url).send().await {
         Ok(res) => res.status().is_success(),
         Err(_) => false,
     };
 
     let worker_info = json!({
-        "online": worker_online,
+        "reachable": worker_reachable,
         "endpoint": daemon_url,
         "port": port
     });

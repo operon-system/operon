@@ -64,7 +64,7 @@ pub async fn run(args: SetupArgs) -> Result<(), Box<dyn std::error::Error>> {
     // ─────────────────────────────────────────────────────────────────────────────
     let want_gateway = if is_interactive {
         clack_confirm(
-            "Configure Operon Gateway (VPS SOCKS5 proxy via Cloudflare)?",
+            "Configure Operon Gateway (local SOCKS5 proxy)?",
             false,
         )?
         .unwrap_or(false)

@@ -1,7 +1,7 @@
 use crate::commands::schema::get_config_schema;
 use crate::config::registry::ConfigRegistry;
 use crate::ui::{
-    Card, ClackOption, Column, Table, badge_online, clack_cancel, clack_intro, clack_outro,
+    Card, ClackOption, Column, Table, badge_ready, clack_cancel, clack_intro, clack_outro,
     clack_password, clack_select, clack_step_ok, clack_step_warn, clack_text, colors,
     is_interactive_tty,
 };
@@ -46,7 +46,7 @@ impl ConfigController {
 
         let title = format!("{} CONFIGURATION & OPTIONS", canonical.to_uppercase());
         let mut card = Card::new(title);
-        card.with_badge(badge_online("SSOT READY"));
+        card.with_badge(badge_ready("SSOT READY"));
         card.with_min_width(74);
 
         card.add_kv("Config File", path.display().to_string());
@@ -280,7 +280,7 @@ impl ConfigController {
                 &format!("Inspect Option: {}", actual_key),
             );
             let mut card = Card::new(format!("{}: {}", canonical.to_uppercase(), actual_key));
-            card.with_badge(badge_online("OPTION"));
+            card.with_badge(badge_ready("OPTION"));
             card.with_min_width(64);
             card.add_kv("Option", actual_key);
             card.add_kv("Value", &display_val);

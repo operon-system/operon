@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 
-/// Directories pruned during full recursive scan (build artifacts, dependencies, OS & cloud folders)
+/// Directories pruned during full recursive scan (build artifacts, dependencies, and special OS folders)
 pub const EXCLUDED_DIRS: &[&str] = &[
     // Build & JS/Rust/Java/Tooling artifacts
     "node_modules",
@@ -359,7 +359,7 @@ pub(crate) fn should_skip_dir_entry(entry: &std::fs::DirEntry) -> bool {
     }
 
     #[cfg(windows)]
-    if is_windows_special_or_cloud_dir(entry) {
+    if is_windows_special_dir(entry) {
         return true;
     }
 
@@ -367,7 +367,7 @@ pub(crate) fn should_skip_dir_entry(entry: &std::fs::DirEntry) -> bool {
 }
 
 #[cfg(windows)]
-fn is_windows_special_or_cloud_dir(entry: &std::fs::DirEntry) -> bool {
+fn is_windows_special_dir(entry: &std::fs::DirEntry) -> bool {
     use std::os::windows::fs::MetadataExt;
     const FILE_ATTRIBUTE_HIDDEN: u32 = 0x2;
     const FILE_ATTRIBUTE_SYSTEM: u32 = 0x4;

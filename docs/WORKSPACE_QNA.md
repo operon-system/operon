@@ -13,7 +13,7 @@ flowchart TB
 ## 1. Workspace Basics
 
 ### What is a workspace and does it cost money?
-A `workspace` is an isolated local container that keeps `browser profile`, `proxy pool`, `task`, and activity records separate per project or client. Operon is 100% free and offline-first, so there are no paid plans, billing limits, or required Cloud accounts. First database startup creates one default `workspace` (`is_default = true`, random UUID v4, name `"Local Workspace"`, slug `"local"`).
+A `workspace` is an isolated local container that keeps `browser profile`, `proxy pool`, `task`, and activity records separate per project or client. Operon is 100% free and offline-first, so there are no paid plans, billing limits, or required remote accounts. First database startup creates one default `workspace` (`is_default = true`, random UUID v4, name `"Local Workspace"`, slug `"local"`).
 
 ### Where does workspace state live and how do UI and CLI sync?
 `~/.operon/data/operon.sqlite` is the Single Source of Truth (tables `workspaces` and `system_settings['active_workspace_id']`). The `host shell`, every `micro-app`, and `opn workspace` read and write the same SQLite database through the local `daemon` (`127.0.0.1:8765`).
@@ -55,4 +55,4 @@ Run `opn workspace list`, `opn workspace current`, `opn workspace create "<name>
 4. Process isolation (`M2`): Each `browser profile` (`prf_*`) uses its own user data folder, `fingerprint` PRNG seed, cookies, and `cdp` port across all workspaces.
 5. Fail-fast (`S2`): Missing configuration or schema drift fails fast. No fake `'local-default'` ID or hidden `localStorage` fallback masks an offline `daemon`.
 6. Local encrypted secrets (`Z1`): `SecretStore` encrypts `~/.operon/system/secrets.json` with AES-256-GCM. List APIs hide plaintext passwords.
-7. Offline-only core (`D1`, `M1`): Core runs completely without remote Cloud backends or sync shims. All workspace, profile, and task state stays in local SQLite.
+7. Offline-only core (`D1`, `M1`): Core runs completely without remote backends or sync shims. All workspace, profile, and task state stays in local SQLite.

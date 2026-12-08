@@ -1,4 +1,4 @@
-use super::badges::{badge_offline, badge_online};
+use super::badges::{badge_offline, badge_ready};
 use super::card::Card;
 use super::colors::{self, visible_width};
 
@@ -60,7 +60,7 @@ impl Table {
         self
     }
 
-    /// Render Borderless Tabular View (Google Cloud CLI / POSIX standard)
+    /// Render Borderless Tabular View (POSIX standard)
     pub fn render(&self) -> String {
         // Compute column widths
         let mut widths: Vec<usize> = self
@@ -241,7 +241,7 @@ pub fn default_desktop_endpoints(
         NetworkEndpoint::new(
             "TCP Tunnel",
             format!("127.0.0.1:{ssh_port}"),
-            "Cloudflare Access (VPS)",
+            "Local proxy access",
             ssh_active,
         ),
     ];
@@ -368,7 +368,7 @@ pub fn create_network_topology_card(
 ) -> Card {
     let any_active = endpoints.iter().any(|e| e.active);
     let badge = if any_active {
-        badge_online("ACTIVE WORKLOADS")
+        badge_ready("ACTIVE WORKLOADS")
     } else {
         badge_offline("STANDBY")
     };
@@ -377,7 +377,7 @@ pub fn create_network_topology_card(
         .iter()
         .map(|ep| {
             let status = if ep.active {
-                badge_online("ACTIVE")
+                badge_ready("ACTIVE")
             } else {
                 badge_offline("STANDBY")
             };

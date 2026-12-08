@@ -1,5 +1,5 @@
 use crate::core::browser::ExtensionRegistry;
-use crate::ui::{Card, badge_online};
+use crate::ui::{Card, badge_ready};
 
 pub async fn launch_browser(
     profile_arg: String,
@@ -20,7 +20,7 @@ pub async fn launch_browser(
     let profiles_dir = base_dir.join(crate::constants::DIR_PROFILES);
     let _ = std::fs::create_dir_all(&profiles_dir);
 
-    // Single Daemon Singleton: when daemon (:8765) is online and CLI wasn't asked for foreground/--force,
+    // Single Daemon Singleton: when daemon (:8765) is reachable and CLI wasn't asked for foreground/--force,
     // route launch through the daemon API so Console UI, SQLite state, proxy forwarder, and SSE stay unified.
     if !foreground
         && !force
@@ -390,9 +390,9 @@ pub async fn launch_browser(
         "ANTIDETECT BROWSER CDP GATEWAY"
     };
     let badge = if is_extension_mode {
-        badge_online("ZERO-PORT STEALTH")
+        badge_ready("ZERO-PORT STEALTH")
     } else {
-        badge_online("RUNNING")
+        badge_ready("RUNNING")
     };
 
     let mut card = Card::new(title);

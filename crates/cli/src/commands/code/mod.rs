@@ -8,7 +8,7 @@ use crate::commands::dev::scanner::{
 };
 use crate::core::network::find_executable;
 use crate::ui::{
-    ClackOption, ClackSpinner, Column, Notify, OutputFormat, Table, TabularRow, badge_online,
+    ClackOption, ClackSpinner, Column, Notify, OutputFormat, Table, TabularRow, badge_ready,
     clack_cancel, clack_intro, clack_outro, clack_select, colors, create_tabular_card,
 };
 
@@ -347,7 +347,7 @@ fn render_code_list(
                         &p.id,
                         p.name.as_deref().unwrap_or("-"),
                         p.dir.display().to_string(),
-                        badge_online(stack),
+                        badge_ready(stack),
                     )
                 })
                 .collect();
@@ -358,7 +358,7 @@ fn render_code_list(
             );
             let card = create_tabular_card(
                 "WORKSPACE IDE LAUNCHER (SPC CODE)",
-                Some(badge_online(&format!("{} PROJECTS", packages.len()))),
+                Some(badge_ready(&format!("{} PROJECTS", packages.len()))),
                 ["PROJECT ID", "NAME", "DIRECTORY", "STACK"],
                 &rows,
                 Some(&footer),

@@ -85,7 +85,7 @@ pub async fn check_status(
     match client.get(&target).send().await {
         Ok(res) if res.status().is_success() => {
             let out = serde_json::json!({
-                "status": "online",
+                "status": "reachable",
                 "code": 200,
                 "endpoint": url,
                 "health_route": target,
@@ -97,24 +97,24 @@ pub async fn check_status(
                         "Worker Daemon",
                         url,
                         "CDP Browser Gateway",
-                        crate::ui::badge_online("ONLINE"),
+                        crate::ui::badge_ready("REACHABLE"),
                     ),
                     crate::ui::TabularRow::new(
                         "Health Route",
                         &target,
                         "HTTP Keepalive (200)",
-                        crate::ui::badge_online("HEALTHY"),
+                        crate::ui::badge_ready("HEALTHY"),
                     ),
                     crate::ui::TabularRow::new(
                         "Browser Runtime",
                         "chromium_cdp",
                         "Operon Core Browser Engine",
-                        crate::ui::badge_online("READY"),
+                        crate::ui::badge_ready("READY"),
                     ),
                 ];
                 let card = crate::ui::create_tabular_card(
                     "DAEMON",
-                    Some(crate::ui::badge_online("ONLINE (HTTP 200)")),
+                    Some(crate::ui::badge_ready("ONLINE (HTTP 200)")),
                     ["COMPONENT", "ENDPOINT / ROUTE", "ROLE / DETAILS", "STATUS"],
                     &rows,
                     Some("Daemon is ready to receive and execute tasks"),
@@ -354,7 +354,7 @@ async fn stop_daemon_inner(_force: bool) -> Result<Vec<u32>, Box<dyn std::error:
     let _ = std::fs::remove_file(&pid_file);
 
     let mut card = crate::ui::Card::new("DAEMON");
-    card.with_badge(crate::ui::badge_online("STOPPED"));
+    card.with_badge(crate::ui::badge_ready("STOPPED"));
     card.with_min_width(64);
     if !terminated_pids.is_empty() {
         let pids_str = terminated_pids
@@ -460,7 +460,7 @@ pub async fn run_server(
         tokio::time::sleep(std::time::Duration::from_millis(600)).await;
 
         let mut card = crate::ui::Card::new("DAEMON");
-        card.with_badge(crate::ui::badge_online("STARTED (DETACHED)"));
+        card.with_badge(crate::ui::badge_ready("STARTED (DETACHED)"));
         card.with_min_width(64);
         card.add_kv("Mode", "Background Daemon (Detached)");
         card.add_kv("PID", child_pid.to_string());
@@ -577,7 +577,7 @@ pub async fn run_server(
                     connected.remove(&id);
                     let _ = exit_monitor_state.tx.send(
                         serde_json::json!({
-                            "type": "browser_offline",
+                            "type": "browser_stopped",
                             "id": id,
                         })
                         .to_string(),

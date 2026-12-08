@@ -7,7 +7,7 @@ pub async fn handle_ps(format: OutputFormat) -> Result<(), Box<dyn std::error::E
     if let Some(base_url) = super::active_daemon_base_url().await
         && let Ok(entries) = super::fetch_daemon_browsers(&base_url).await
     {
-        for e in entries.into_iter().filter(|e| e.is_online) {
+        for e in entries.into_iter().filter(|e| e.is_running) {
             if !sessions.iter().any(|s| s.profile_id == e.id) {
                 let port = e.debugging_port.unwrap_or(0);
                 let sess = crate::core::browser::pid_tracker::BrowserSession::new(

@@ -1,6 +1,6 @@
 use crate::cli::ExtCommands;
 use crate::core::browser::{Extension, ExtensionRegistry};
-use crate::ui::{Card, badge_error, badge_online, badge_warn};
+use crate::ui::{Card, badge_error, badge_ready, badge_warn};
 use std::path::PathBuf;
 
 pub async fn handle_ext(
@@ -18,7 +18,7 @@ pub async fn handle_ext(
         None | Some(ExtCommands::List) => {
             let list = registry.list();
             let mut card = Card::new("BROWSER EXTENSIONS");
-            card.with_badge(badge_online(&format!("{} REGISTERED", list.len())));
+            card.with_badge(badge_ready(&format!("{} REGISTERED", list.len())));
             card.with_min_width(68);
 
             for ext in &list {
@@ -71,7 +71,7 @@ pub async fn handle_ext(
             };
 
             let mut card = Card::new("EXTENSION CATALOG");
-            card.with_badge(badge_online(&format!(
+            card.with_badge(badge_ready(&format!(
                 "{} AVAILABLE (SCOOP)",
                 filtered.len()
             )));
@@ -112,7 +112,7 @@ pub async fn handle_ext(
             match crate::core::browser::install_remote_extension(&id, force).await {
                 Ok(ext) => {
                     let mut card = Card::new("BROWSER EXTENSION");
-                    card.with_badge(badge_online("INSTALLED & REGISTERED"));
+                    card.with_badge(badge_ready("INSTALLED & REGISTERED"));
                     card.with_min_width(64);
                     card.add_kv("Package ID", ext.id);
                     card.add_kv("Name", ext.name);
@@ -147,7 +147,7 @@ pub async fn handle_ext(
                 registry.register(ext)?;
 
                 let mut card = Card::new("BROWSER EXTENSION");
-                card.with_badge(badge_online("REGISTERED"));
+                card.with_badge(badge_ready("REGISTERED"));
                 card.with_min_width(64);
                 card.add_kv("ID", ext_id);
                 card.add_kv("Name", name);
@@ -175,7 +175,7 @@ pub async fn handle_ext(
         Some(ExtCommands::Remove { id }) => match registry.unregister(&id) {
             Ok(true) => {
                 let mut card = Card::new("BROWSER EXTENSION");
-                card.with_badge(badge_online("REMOVED"));
+                card.with_badge(badge_ready("REMOVED"));
                 card.with_min_width(64);
                 card.add_kv("Removed ID", id);
                 card.add_line("Extension unregistered from local registry.");
@@ -210,7 +210,7 @@ pub async fn handle_ext(
         Some(ExtCommands::Enable { id }) => {
             if registry.set_enabled(&id, true)? {
                 let mut card = Card::new("BROWSER EXTENSION");
-                card.with_badge(badge_online("ENABLED"));
+                card.with_badge(badge_ready("ENABLED"));
                 card.with_min_width(64);
                 card.add_kv("ID", id);
                 card.add_line("Extension enabled and will be loaded in browser sessions.");
@@ -255,7 +255,7 @@ pub async fn handle_ext(
             if let Some(ext) = registry.get(&id) {
                 let mut card = Card::new("BROWSER EXTENSION");
                 card.with_badge(if ext.enabled {
-                    badge_online("ACTIVE")
+                    badge_ready("ACTIVE")
                 } else {
                     badge_warn("DISABLED")
                 });
@@ -326,7 +326,7 @@ pub async fn handle_ext(
 
             let load_arg = ExtensionRegistry::format_load_extension_arg(&paths_to_load);
             let mut card = Card::new("BROWSER LAUNCH CONFIG");
-            card.with_badge(badge_online("CONFIGURED"));
+            card.with_badge(badge_ready("CONFIGURED"));
             card.with_min_width(68);
             card.add_kv("Target Browser", browser);
             card.add_kv(
@@ -355,7 +355,7 @@ pub async fn setup_extension(
 
     let exists = ext_dir.exists();
     let badge = if exists {
-        badge_online("READY")
+        badge_ready("READY")
     } else {
         badge_warn("MISSING")
     };

@@ -63,7 +63,7 @@ pnpm --dir console dev:desktop  # desktop
 node scripts/db-reset.mjs
 ```
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) for local CI checks, `db-reset` flags, and Cloudflare or release pipelines.
+See [CONTRIBUTING.md](CONTRIBUTING.md) for local CI checks, `db-reset` flags, and release pipelines.
 
 ## CLI
 

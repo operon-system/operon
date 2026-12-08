@@ -46,7 +46,7 @@ This document defines the strict architecture boundaries, system rules, and qual
 ### Invariant M1: Offline-Only Project Scope
 - **Rule:** Operon is strictly a **100% offline-first** local application. All contributors and agents must keep every fix and feature inside this offline scope.
 - **Enforcement:**
-  - Do not implement, wire, or fix Cloud Sync, Supabase login, Postgres RLS, remote `device` pairing, external error reporting, or remote server fallbacks.
+  - Do not implement remote account sync, remote login, remote `device` pairing, external error reporting, or remote server fallbacks.
   - Keep CORS and launcher URLs locked to local loopback (`127.0.0.1`, `localhost`, `tauri://`, and browser extensions) with zero silent outbound startup requests.
 
 ### Invariant M2: Browser Profile Isolation
@@ -59,8 +59,8 @@ This document defines the strict architecture boundaries, system rules, and qual
 
 ## 4. Offline-First Storage & Interface Boundaries
 
-### Invariant D1: Zero Cloud Runtime Dependencies
-- **Rule:** Core domain modules (`daemon`, `browser`, `secret`, `workspace`) must run completely offline without remote cloud providers or no-op sync shims.
+### Invariant D1: Zero Remote Runtime Dependencies
+- **Rule:** Core domain modules (`daemon`, `browser`, `secret`, `workspace`) must run completely offline without remote providers or no-op sync shims.
 - **Enforcement:**
   - Persist `workspace`, `browser profile`, `proxy pool`, and `task` state strictly in local SQLite (`~/.operon/data/operon.sqlite`).
   - Console workspace and auth state run behind `KernelAuthContext` and `WorkspaceBackend` interfaces (`local_operator` and device-local storage only).
@@ -78,7 +78,7 @@ This document defines the strict architecture boundaries, system rules, and qual
 ### Invariant Z2: Shared Local State Root
 - Rule: CLI and Console clients must read the same local `daemon` API and `~/.operon/` root across all local tools.
 - Enforcement:
-  - Clients talk to the local `daemon` HTTP API over `127.0.0.1:8765` (or configured `DAEMON_PORT`) without embedding direct cloud auth state.
+  - Clients talk to the local `daemon` HTTP API over `127.0.0.1:8765` (or configured `DAEMON_PORT`) without embedding remote auth state.
 
 ---
 

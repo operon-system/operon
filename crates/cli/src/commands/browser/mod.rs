@@ -23,7 +23,7 @@ pub use verify::verify_stealth_presentation;
 pub(super) struct DaemonBrowserEntry {
     pub id: String,
     pub name: String,
-    pub is_online: bool,
+    pub is_running: bool,
     pub pid: Option<u32>,
     pub debugging_port: Option<u16>,
     pub ws_url: Option<String>,

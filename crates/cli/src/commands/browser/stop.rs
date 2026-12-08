@@ -14,15 +14,15 @@ pub async fn handle_stop(
         if let Some(ref base_url) = daemon_url
             && let Ok(entries) = super::fetch_daemon_browsers(base_url).await
         {
-            let online: Vec<_> = entries.into_iter().filter(|e| e.is_online).collect();
-            if !online.is_empty() {
+            let running: Vec<_> = entries.into_iter().filter(|e| e.is_running).collect();
+            if !running.is_empty() {
                 let client = super::daemon_http_client(15)?;
                 let resp = client
                     .delete(format!("{base_url}/api/v1/browsers/sessions"))
                     .send()
                     .await?;
                 if resp.status().is_success() {
-                    for e in online {
+                    for e in running {
                         terminated.push(format!(
                             "{} (PID: {})",
                             e.name,
@@ -72,7 +72,7 @@ pub async fn handle_stop(
         None => {
             let mut active_names: Vec<String> = daemon_entries
                 .iter()
-                .filter(|e| e.is_online)
+                .filter(|e| e.is_running)
                 .map(|e| e.name.clone())
                 .collect();
             for s in crate::core::browser::pid_tracker::list_sessions(&base_dir, true) {
@@ -94,7 +94,7 @@ pub async fn handle_stop(
 
     if let Some(ref base_url) = daemon_url
         && let Some(entry) = super::resolve_daemon_browser(&daemon_entries, &target)
-        && entry.is_online
+        && entry.is_running
     {
         let client = super::daemon_http_client(15)?;
         let resp = client

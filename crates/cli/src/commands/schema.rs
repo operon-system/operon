@@ -1,7 +1,7 @@
 use crate::cli::SchemaSubcommands;
 use crate::infrastructure::manifest::{CommandDef, manifest, raw_json};
 use crate::ui::{
-    Card, ClackOption, Column, Table, badge_online, clack_cancel, clack_intro, clack_outro,
+    Card, ClackOption, Column, Table, badge_ready, clack_cancel, clack_intro, clack_outro,
     clack_select, clack_step_info, colors, is_interactive_tty,
 };
 use serde_json::json;
@@ -72,7 +72,7 @@ pub async fn handle(
                         ("daemon", "Local Daemon (daemon.schema.json)"),
                         (
                             "system",
-                            "Machine Identity & Cloud Device Sync (system.schema.json)",
+                            "Machine Identity (system.schema.json)",
                         ),
                     ];
                     let opts: Vec<ClackOption> = services
@@ -145,7 +145,7 @@ fn run_interactive_schema() -> Result<(), Box<dyn std::error::Error>> {
         ),
         ClackOption::new(
             "Filter Commands by Microservice Pillar",
-            "Filter commands by system, browser, daemon, cloud",
+            "Filter commands by system, browser, daemon",
             "Filter Commands by Microservice Pillar",
         ),
         ClackOption::new(
@@ -227,7 +227,7 @@ fn show_overview() {
     let root = crate::config::canonical_dir();
 
     let mut card = Card::new("TQ CLI SCHEMA MANIFEST");
-    card.with_badge(badge_online(&format!("v{}", m.version)));
+    card.with_badge(badge_ready(&format!("v{}", m.version)));
     card.with_min_width(70);
 
     card.add_kv(
@@ -346,7 +346,7 @@ fn show_commands_table(commands: &[&CommandDef], pillar_filter: Option<&str>) {
 
 fn show_config_overview() {
     let mut card = Card::new("MICROSERVICE CONFIGURATION SCHEMAS");
-    card.with_badge(badge_online("JSON SCHEMA DRAFT 2020-12"));
+    card.with_badge(badge_ready("JSON SCHEMA DRAFT 2020-12"));
     card.with_min_width(70);
 
     card.add_kv("Standard", "JSON Schema Specification (Draft 2020-12)");

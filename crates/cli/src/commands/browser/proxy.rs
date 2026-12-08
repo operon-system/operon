@@ -1,5 +1,5 @@
 use crate::ui::{
-    Card, ClackOption, ClackSpinner, badge_error, badge_online, clack_cancel, clack_intro,
+    Card, ClackOption, ClackSpinner, badge_error, badge_ready, clack_cancel, clack_intro,
     clack_outro, clack_select, clack_text, is_interactive_tty,
 };
 
@@ -19,7 +19,7 @@ pub async fn handle_proxy(
                 let opts = vec![
                     ClackOption::new(
                         "Probe Local SOCKS5 Gateway (127.0.0.1:1080)",
-                        "Verify SSH Dynamic Proxy tunnel egress & Cloudflare datacenter",
+                        "Verify SSH dynamic proxy tunnel egress",
                         "socks5://127.0.0.1:1080",
                     ),
                     ClackOption::new(
@@ -84,7 +84,7 @@ pub async fn handle_proxy(
 
     let mut card = Card::new("NETWORK PROXY PRE-FLIGHT PROBE");
     let badge = if res.alive {
-        badge_online("OPERATIONAL")
+        badge_ready("OPERATIONAL")
     } else {
         badge_error("UNREACHABLE")
     };
@@ -102,7 +102,7 @@ pub async fn handle_proxy(
             card.add_kv("Country", loc);
         }
         if let Some(ref c) = res.colo {
-            card.add_kv("Edge Datacenter", format!("{} (Cloudflare)", c));
+            card.add_kv("Edge Datacenter", c);
         }
         card.add_kv("WebRTC Shield", "Protected (--disable-non-proxied-udp)");
         card.with_footer("Proxy verified ready for antidetect browser profiles");
