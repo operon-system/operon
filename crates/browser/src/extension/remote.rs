@@ -62,7 +62,7 @@ pub fn find_local_bucket_dir() -> Option<PathBuf> {
 pub async fn fetch_available_extensions() -> Result<Vec<RemoteExtensionManifest>> {
     let mut results = Vec::new();
 
-    // 1. Try scanning local Scoop bucket for maximum speed and offline capability
+    // 1. Try scanning local Scoop bucket for maximum speed and local-only capability
     if let Some(bucket_dir) = find_local_bucket_dir()
         && let Ok(entries) = std::fs::read_dir(&bucket_dir)
     {

@@ -1,4 +1,4 @@
-use super::badges::{badge_offline, badge_ready};
+use super::badges::{badge_unreachable, badge_ready};
 use super::card::Card;
 use super::colors::{self, visible_width};
 
@@ -370,7 +370,7 @@ pub fn create_network_topology_card(
     let badge = if any_active {
         badge_ready("ACTIVE WORKLOADS")
     } else {
-        badge_offline("STANDBY")
+        badge_unreachable("STANDBY")
     };
 
     let rows: Vec<TabularRow> = endpoints
@@ -379,7 +379,7 @@ pub fn create_network_topology_card(
             let status = if ep.active {
                 badge_ready("ACTIVE")
             } else {
-                badge_offline("STANDBY")
+                badge_unreachable("STANDBY")
             };
             TabularRow::new(&ep.protocol, &ep.endpoint, &ep.role, status)
         })

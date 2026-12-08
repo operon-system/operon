@@ -296,9 +296,9 @@ impl TuiView {
                 "  SOCKS5 Dynamic Proxy  : 127.0.0.1:{} -> {}",
                 state.gateway.socks5_port,
                 if state.gateway.socks5_reachable {
-                    "[ONLINE] (Operational)"
+                    "[RUNNING] (Operational)"
                 } else {
-                    "[OFFLINE] (Standby)"
+                    "[STOPPED] (Standby)"
                 }
             ),
         )?;
@@ -310,9 +310,9 @@ impl TuiView {
                 "  Embedded HTTP Adapter : 127.0.0.1:{} -> {}",
                 state.gateway.http_port,
                 if state.gateway.http_reachable {
-                    "[ONLINE] (Active)"
+                    "[RUNNING] (Active)"
                 } else {
-                    "[OFFLINE] (Standby)"
+                    "[STOPPED] (Standby)"
                 }
             ),
         )?;
@@ -324,9 +324,9 @@ impl TuiView {
                 "  SSH Tunnel : 127.0.0.1:{} -> {}",
                 state.gateway.ssh_port,
                 if state.gateway.ssh_reachable {
-                    "[ONLINE] (Tunnel Up)"
+                    "[RUNNING] (Tunnel Up)"
                 } else {
-                    "[OFFLINE] (Tunnel Down)"
+                    "[STOPPED] (Tunnel Down)"
                 }
             ),
         )?;

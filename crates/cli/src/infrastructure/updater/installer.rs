@@ -142,8 +142,8 @@ async fn run_cli_update(yes: bool) -> Result<(), Box<dyn std::error::Error>> {
     }
 
     let daemon_port = crate::commands::desk::resolve_daemon_port();
-    let daemon_was_online = crate::commands::desk::is_daemon_healthy(daemon_port).await;
-    if daemon_was_online {
+    let daemon_was_reachable = crate::commands::desk::is_daemon_healthy(daemon_port).await;
+    if daemon_was_reachable {
         clack_step_info("Stopping active daemon before binary replacement...");
         let _ = crate::commands::daemon::stop_daemon(true).await;
         for _ in 0..20 {
@@ -157,7 +157,7 @@ async fn run_cli_update(yes: bool) -> Result<(), Box<dyn std::error::Error>> {
     // 2. Perform native in-place self-update
     perform_in_place_self_update(&info, &current_exe).await?;
 
-    if daemon_was_online {
+    if daemon_was_reachable {
         let should_restart = if yes {
             true
         } else if crate::ui::is_interactive_tty() {

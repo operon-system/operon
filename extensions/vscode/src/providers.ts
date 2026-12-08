@@ -57,8 +57,8 @@ export class ProfilesTreeProvider extends BaseOperonTreeProvider<BrowserResponse
     super();
   }
 
-  get onlineCount(): number {
-    return this.items.filter((item) => item.isOnline).length;
+  get runningCount(): number {
+    return this.items.filter((item) => item.isRunning).length;
   }
 
   protected async fetchItems(): Promise<BrowserResponse[]> {
@@ -73,32 +73,32 @@ export class ProfilesTreeProvider extends BaseOperonTreeProvider<BrowserResponse
       vscode.TreeItemCollapsibleState.None,
     ) as ProviderItem<BrowserResponse>;
     item.data = profile;
-    item.contextValue = profile.isOnline ? 'profile-online' : 'profile-offline';
+    item.contextValue = profile.isRunning ? 'profile-running' : 'profile-stopped';
     const descParts: string[] = [];
-    if (profile.isOnline && profile.debuggingPort) {
+    if (profile.isRunning && profile.debuggingPort) {
       descParts.push(`:${profile.debuggingPort}`);
-    } else if (profile.isOnline) {
+    } else if (profile.isRunning) {
       descParts.push('running');
     } else {
-      descParts.push('offline');
+      descParts.push('Stopped');
     }
     if (profile.groupName) descParts.push(profile.groupName);
     item.description = descParts.join(' · ');
     item.tooltip = [
       `${profile.name} (${profile.id})`,
-      `Status: ${profile.isOnline ? 'Running' : 'Offline'}`,
+      `Status: ${profile.isRunning ? 'Running' : 'Stopped'}`,
       profile.debuggingPort ? `CDP Port: ${profile.debuggingPort}` : '',
       profile.wsUrl ? `WS: ${profile.wsUrl}` : '',
       profile.proxy ? `Proxy: ${profile.proxy}` : 'Proxy: Direct',
     ]
       .filter(Boolean)
       .join('\n');
-    item.iconPath = profile.isOnline
+    item.iconPath = profile.isRunning
       ? new vscode.ThemeIcon(
           'vm-running',
           new vscode.ThemeColor('testing.iconPassed'),
         )
-      : new vscode.ThemeIcon('globe');
+      : new vscode.ThemeIcon('circle-slash');
     return item;
   }
 }

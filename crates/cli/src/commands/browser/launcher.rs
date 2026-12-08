@@ -167,7 +167,7 @@ pub async fn launch_browser(
             let egress = probe.egress_ip.as_deref().unwrap_or("Verified");
             let loc = probe.country.as_deref().unwrap_or("ISO");
             format!(
-                "{} (● ONLINE - {}ms, IP: {} [{}])",
+                "{} (● RUNNING - {}ms, IP: {} [{}])",
                 pxy, probe.rtt_ms, egress, loc
             )
         } else {

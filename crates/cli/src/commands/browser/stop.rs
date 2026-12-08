@@ -1,4 +1,4 @@
-use crate::ui::{Card, badge_offline};
+use crate::ui::{Card, badge_unreachable};
 
 pub async fn handle_stop(
     profile_query: Option<String>,
@@ -37,7 +37,7 @@ pub async fn handle_stop(
         if sessions.is_empty() && terminated.is_empty() {
             println!();
             let mut card = Card::new("STOP BROWSER PROFILES");
-            card.with_badge(badge_offline("IDLE"));
+            card.with_badge(badge_unreachable("IDLE"));
             card.with_min_width(68);
             card.add_line("No active browser profiles are currently running.");
             card.print();

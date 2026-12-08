@@ -1381,8 +1381,8 @@ mod tests {
 
     #[test]
     fn test_strip_ansi_codes() {
-        let input = "\x1b[32m● ONLINE\x1b[0m \x1b[1;97mmy-vps\x1b[0m";
-        assert_eq!(strip_ansi_codes(input), "● ONLINE my-vps");
+        let input = "\x1b[32m● RUNNING\x1b[0m \x1b[1;97mmy-vps\x1b[0m";
+        assert_eq!(strip_ansi_codes(input), "● RUNNING my-vps");
     }
 
     #[test]

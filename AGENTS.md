@@ -5,9 +5,9 @@ Contracts: [`./CONSTRAINTS.md`](./CONSTRAINTS.md) (invariants) and [`./GLOSSARY.
 ## 1. Architecture
 
 One local-only plane:
-1. Device-Local Plane: The local `daemon` (`opn`, `:8765`) handles Chromium hardware isolation, `browser profile` or `browser session` runs, local SQLite storage, AES-256-GCM secrets, and offline work.
+1. Device-Local Plane: The local `daemon` (`opn`, `:8765`) handles Chromium hardware isolation, `browser profile` or `browser session` runs, local SQLite storage, AES-256-GCM secrets, and local-only work.
 
-Strict Offline Scope Rule: Operon ships strictly as a **100% offline-first** local application. Cloud Sync, Supabase auth, Postgres RLS, remote `device` locks, external crash trackers, and non-local backends are out of scope. Never add, restore, or fix features outside this local offline boundary unless the user updates this contract.
+Strict Local-only Scope Rule: Operon ships strictly as a **100% local-first** local application. Cloud Sync, Supabase auth, Postgres RLS, remote `device` locks, external crash trackers, and non-local backends are out of scope. Never add, restore, or fix features outside this local local-only boundary unless the user updates this contract.
 
 Precedence: `CONSTRAINTS.md` -> `GLOSSARY.json` -> DDL Schemas -> `docs/specs/` -> Submodule `AGENTS.md` -> Agent reasoning.
 - Anti-hallucination and fail-fast: Never invent CLI flags, columns, or endpoints. Never add shims or fallback chains to hide schema drift.

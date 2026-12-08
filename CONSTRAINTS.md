@@ -43,8 +43,8 @@ This document defines the strict architecture boundaries, system rules, and qual
 
 ## 3. Browser Sandbox
 
-### Invariant M1: Offline-Only Project Scope
-- **Rule:** Operon is strictly a **100% offline-first** local application. All contributors and agents must keep every fix and feature inside this offline scope.
+### Invariant M1: Local-only-Only Project Scope
+- **Rule:** Operon is strictly a **100% local-first** local application. All contributors and agents must keep every fix and feature inside this local-only scope.
 - **Enforcement:**
   - Do not implement remote account sync, remote login, remote `device` pairing, external error reporting, or remote server fallbacks.
   - Keep CORS and launcher URLs locked to local loopback (`127.0.0.1`, `localhost`, `tauri://`, and browser extensions) with zero silent outbound startup requests.
@@ -57,10 +57,10 @@ This document defines the strict architecture boundaries, system rules, and qual
 
 ---
 
-## 4. Offline-First Storage & Interface Boundaries
+## 4. Local-First Storage & Interface Boundaries
 
 ### Invariant D1: Zero Remote Runtime Dependencies
-- **Rule:** Core domain modules (`daemon`, `browser`, `secret`, `workspace`) must run completely offline without remote providers or no-op sync shims.
+- **Rule:** Core domain modules (`daemon`, `browser`, `secret`, `workspace`) must run completely local-only without remote providers or no-op sync shims.
 - **Enforcement:**
   - Persist `workspace`, `browser profile`, `proxy pool`, and `task` state strictly in local SQLite (`~/.operon/data/operon.sqlite`).
   - Console workspace and auth state run behind `KernelAuthContext` and `WorkspaceBackend` interfaces (`local_operator` and device-local storage only).

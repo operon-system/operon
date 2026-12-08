@@ -1,6 +1,6 @@
 use crate::config::AppConfig;
 use crate::ui::{
-    OutputFormat, TabularRow, badge_offline, badge_ready, badge_warn,
+    OutputFormat, TabularRow, badge_unreachable, badge_ready, badge_warn,
     create_network_topology_card, create_tabular_card, default_desktop_endpoints, respond_with,
 };
 use std::path::PathBuf;
@@ -74,7 +74,7 @@ pub async fn show_dashboard(format: OutputFormat) -> Result<(), Box<dyn std::err
     let daemon_status = if daemon_running {
         badge_ready("REACHABLE")
     } else {
-        badge_offline("OFFLINE")
+        badge_unreachable("UNREACHABLE")
     };
     let daemon_rows = vec![
         TabularRow::new(
@@ -90,7 +90,7 @@ pub async fn show_dashboard(format: OutputFormat) -> Result<(), Box<dyn std::err
             if db_path.exists() {
                 badge_ready("READY")
             } else {
-                badge_offline("STANDBY")
+                badge_unreachable("STANDBY")
             },
         ),
     ];
@@ -100,7 +100,7 @@ pub async fn show_dashboard(format: OutputFormat) -> Result<(), Box<dyn std::err
         Some(if daemon_running {
             badge_ready("RUNNING")
         } else {
-            badge_offline("STANDBY")
+            badge_unreachable("STANDBY")
         }),
         [
             "COMPONENT",
@@ -233,7 +233,7 @@ pub async fn show_dashboard(format: OutputFormat) -> Result<(), Box<dyn std::err
     if git_active || ssh_active || http_active {
         gateway_card.with_badge(badge_ready("CONNECTED"));
     } else {
-        gateway_card.with_badge(badge_offline("DISCONNECTED"));
+        gateway_card.with_badge(badge_unreachable("DISCONNECTED"));
     }
 
     let payload = serde_json::json!({

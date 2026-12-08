@@ -38,7 +38,7 @@ pub struct PlatformAsset {
 }
 
 impl BrowserManifest {
-    /// Loads the embedded manifest packaged directly inside the crate binary (100% offline fallback)
+    /// Loads the embedded manifest packaged directly inside the crate binary (local-only fallback)
     pub fn get_embedded() -> Self {
         let content = include_str!("../manifest.json");
         serde_json::from_str(content).expect("Embedded manifest.json must be valid JSON")

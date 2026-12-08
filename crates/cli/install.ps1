@@ -121,7 +121,7 @@ if (-not $NoDaemon) {
     }
 
     if ($Healthy) {
-        Write-Host "[operon] Daemon online at http://127.0.0.1:8765" -ForegroundColor Green
+        Write-Host "[operon] Daemon reachable at http://127.0.0.1:8765" -ForegroundColor Green
     } else {
         Write-Host "[operon] Warning: binary installed, but daemon health check on 127.0.0.1:8765 did not respond yet. Run 'opn daemon status' to inspect." -ForegroundColor Yellow
     }

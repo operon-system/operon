@@ -1,14 +1,14 @@
-# Operon Q&A (100% Offline Scope)
+# Operon Q&A (100% Local-only Scope)
 
-This document answers common questions across all active modules of Operon in its current **100% offline** scope. Remote account auth and remote data sync are out of scope.
+This document answers common questions across all active modules of Operon in its current **100% local** scope. Remote account auth and remote data sync are out of scope.
 
 For deep workspace rules and micro-app scope boundaries, see [`WORKSPACE_QNA.md`](WORKSPACE_QNA.md).
 
 ---
 
-## A. Architecture & Offline Runtime
+## A. Architecture & Local-only Runtime
 
-### Q1. What is Operon and how do its parts work together offline?
+### Q1. What is Operon and how do its parts work together local-only?
 Operon runs completely on one local machine:
 - **Daemon gateway (`opn daemon`)**: Local HTTP and SSE service on port `8765` backed by local SQLite storage and Rust automation crates (`kernel`, browser manager, proxy forwarder, secret store).
 - **Web Console & Desktop (`console`, `opn web`, `opn desk`)**: Vue 3 `host shell` and micro-app pages (or Tauri v2 `desktop` wrapper) communicating directly with `:8765/api/v1`.
@@ -23,7 +23,7 @@ All runtime files live under `~/.operon/`:
 - `~/.operon/logs/`: Daemon runtime logs and `~/.operon/logs/ci/` output from `scripts/local-ci.mjs`.
 
 ### Q3. Are remote accounts or remote devices active in this build?
-No. Operon runs **100% offline**:
+No. Operon runs **100% local**:
 - Browser profile archives stay on local disk.
 - Remote sign-in, remote pairing, remote locks, and remote task claims are out of scope.
 - The local `mcp server` returns `mode: "local"` and exposes no remote identity tools.
@@ -32,13 +32,13 @@ No. Operon runs **100% offline**:
 The frontend connects over HTTP REST endpoints under `/api/v1/*` and receives live push updates over Server-Sent Events at `/api/v1/events`. Developers can inspect interactive API docs at `/swagger-ui/` or download the OpenAPI JSON at `/api-docs/openapi.json`.
 
 ### Q5. How does database reset work (`db-reset`)?
-You can reset local SQLite state through `POST /api/v1/system/db/reset` (or development scripts described in [`CONTRIBUTING.md`](../CONTRIBUTING.md)). Because Operon runs offline, resetting only clears local state under `~/.operon/` and affects no external service.
+You can reset local SQLite state through `POST /api/v1/system/db/reset` (or development scripts described in [`CONTRIBUTING.md`](../CONTRIBUTING.md)). Because Operon runs local-only, resetting only clears local state under `~/.operon/` and affects no external service.
 
 ---
 
 ## B. Workspaces & Isolation
 
-### Q6. How does a `workspace` isolate data in offline mode?
+### Q6. How does a `workspace` isolate data in local-only mode?
 Each `workspace` partitions resources in local SQLite (`browser profile`, `proxy`, `task`, `workflow`, `job`, and `secret` scoping). See Q1–Q3 in [`WORKSPACE_QNA.md`](WORKSPACE_QNA.md) for the full entity table.
 
 ### Q7. How do I list, create, switch, rename, or delete a `workspace`?
@@ -159,7 +159,7 @@ Operon stores local credentials encrypted with **AES-256-GCM** on disk without r
 [`CONSTRAINTS.md`](../CONSTRAINTS.md) defines hard gates for process isolation (each `browser profile` keeps isolated user data), local-first storage under `~/.operon/`, encrypted secrets, zero hidden fallbacks (`shim` / `schema drift` checks), and glossary/CI verification before merge.
 
 ### Q31. Why does the app use local auth only?
-This release ships strictly as an offline single-node application. Authentication uses the local `daemon token`, and data isolation uses local SQLite `workspace` scoping.
+This release ships strictly as an local-only single-node application. Authentication uses the local `daemon token`, and data isolation uses local SQLite `workspace` scoping.
 
 ---
 

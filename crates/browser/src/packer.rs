@@ -27,7 +27,7 @@ pub const DEFAULT_PROFILE_IGNORE: &[&str] = &[
     "segmentation_platform/",
     "Safe Browsing/",
     "Certificate Revocation Lists/",
-    // Service Worker & offline caches (can balloon to hundreds of MBs)
+    // Service Worker and local caches (can balloon to hundreds of MBs)
     "Service Worker/CacheStorage/",
     "Service Worker/ScriptCache/",
     "CacheStorage/",

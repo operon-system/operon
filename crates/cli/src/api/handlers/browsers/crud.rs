@@ -167,7 +167,7 @@ pub async fn get_browsers(
         })
         .await?;
 
-    let online_browsers = connected_browsers().read().await.clone();
+    let running_browsers = connected_browsers().read().await.clone();
     let running_registry = browser_registry().read().await.clone();
     let running_sessions = crate::core::browser::manager::browser_sessions()
         .read()
@@ -177,7 +177,7 @@ pub async fn get_browsers(
     let mut response: Vec<BrowserResponse> = browsers
         .into_iter()
         .filter_map(|p| {
-            let is_running = online_browsers.contains(&p.id) || running_registry.contains_key(&p.id);
+            let is_running = running_browsers.contains(&p.id) || running_registry.contains_key(&p.id);
             if let Some(ref st) = query.status {
                 if st.eq_ignore_ascii_case("running") && !is_running {
                     return None;

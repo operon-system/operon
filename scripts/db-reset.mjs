@@ -10,12 +10,12 @@ if (args.includes('-h') || args.includes('--help')) {
   console.log(`Usage: node scripts/db-reset.mjs [options]
 
 Reset local Operon SQLite tables (browsers, tasks, jobs, logs) and seed deterministic UI acceptance fixtures.
-Uses live daemon API when :8765 is running (emitting SSE live-reload events), or runs core offline seeder.
+Uses live daemon API when :8765 is running (emitting SSE live-reload events), or runs the core local seeder.
 
 Options:
   -w, --workspace <id>  Target workspace UUID (defaults to active local workspace)
       --all             Clear all workspaces before seeding target workspace
-      --offline         Bypass daemon API and run offline SQLite seeder directly
+      --local-only      Bypass daemon API and run the local SQLite seeder directly
       --port <port>     Daemon port (default: 8765)
   -h, --help            Show help`);
   process.exit(0);
@@ -23,7 +23,7 @@ Options:
 
 let workspaceId = '';
 let clearAll = false;
-let offline = false;
+let localOnly = false;
 let port = Number(process.env.OPERON_PORT || 8765);
 
 for (let i = 0; i < args.length; i += 1) {
@@ -33,8 +33,8 @@ for (let i = 0; i < args.length; i += 1) {
     i += 1;
   } else if (arg === '--all') {
     clearAll = true;
-  } else if (arg === '--offline') {
-    offline = true;
+  } else if (arg === '--local-only') {
+    localOnly = true;
   } else if (arg === '--port' && args[i + 1]) {
     port = Number(args[i + 1]) || 8765;
     i += 1;
@@ -64,7 +64,7 @@ async function tryResetViaDaemon() {
 
   if (res.status === 404) {
     console.warn(
-      `[db-reset] Daemon on :${port} is running an older build without /api/v1/system/db/reset; falling back to offline seeder...`,
+      `[db-reset] Daemon on :${port} is running an older build without /api/v1/system/db/reset; falling back to the local seeder...`,
     );
     return null;
   }
@@ -77,7 +77,7 @@ async function tryResetViaDaemon() {
 }
 
 async function main() {
-  if (!offline) {
+  if (!localOnly) {
     const live = await tryResetViaDaemon();
     if (live) {
       console.log(`[db-reset] Reset via live daemon (:${port}): ${live.message}`);
@@ -86,7 +86,7 @@ async function main() {
     }
   }
 
-  console.log('[db-reset] Running offline SQLite reset & seed via crates/cli...');
+  console.log('[db-reset] Running local SQLite reset and seed via crates/cli...');
   const cargoArgs = [
     'run',
     '--manifest-path',

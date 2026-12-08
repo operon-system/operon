@@ -57,13 +57,13 @@ describe('operon vscode extension providers & mcp config', () => {
             debuggingPort: 9222,
             groupName: 'qa',
             id: 'prf_1',
-            isOnline: true,
+            isRunning: true,
             name: 'QA Running',
             wsUrl: 'ws://127.0.0.1:9222/devtools/browser/1',
           },
           {
             id: 'prf_2',
-            isOnline: false,
+            isRunning: false,
             name: 'Local Idle',
           },
         ]),
@@ -104,11 +104,11 @@ describe('operon vscode extension providers & mcp config', () => {
 
     const profiles = new ProfilesTreeProvider(client);
     await profiles.refresh();
-    expect(profiles.onlineCount).toBe(1);
+    expect(profiles.runningCount).toBe(1);
     const profileItems = profiles.getChildren();
-    expect(profileItems[0]?.contextValue).toBe('profile-online');
+    expect(profileItems[0]?.contextValue).toBe('profile-running');
     expect(profileItems[0]?.description).toContain(':9222');
-    expect(profileItems[1]?.contextValue).toBe('profile-offline');
+    expect(profileItems[1]?.contextValue).toBe('profile-stopped');
 
     const tasks = new TasksTreeProvider(client);
     await tasks.refresh();

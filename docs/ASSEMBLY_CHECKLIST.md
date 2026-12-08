@@ -1,6 +1,6 @@
 # Operon Core Assembly and Core Test Checklist
 
-Offline-first, 100% free Core assembly guide and test tracker.
+Local-only-first, 100% free Core assembly guide and test tracker.
 
 Feature micro-apps (`console/apps/{actions,browsers,chat,system,tasks,workspaces}`) and demo views (`views/dashboard/*`, `views/openapi/*`) stay outside the Core test scope. Markers: `[x]` = passed in this cycle, `[ ]` = blocked, flaky in parallel, or pending live test.
 

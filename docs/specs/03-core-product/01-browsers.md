@@ -41,7 +41,7 @@ When an upstream `proxy` uses credentials, `BrowserManager` starts a session-sco
 
 `POST /api/v1/browsers/{id}/inspect` opens `{ target: "iphey" | "sannysoft" | "browserscan" }` to make sure that the `fingerprint` and `proxy` work.
 
-Because Chromium encrypts cookie files with OS keys, cookie import and export use CDP `Network.getAllCookies` and `Network.setCookies` over `wsUrl` (or a temporary headless session at `about:blank` when offline) in Chrome JSON or Netscape format via `/api/v1/browsers/{id}/cookies*` and `opn browser cookies export|import <id>`.
+Because Chromium encrypts cookie files with OS keys, cookie import and export use CDP `Network.getAllCookies` and `Network.setCookies` over `wsUrl` (or a temporary headless session at `about:blank` when local-only) in Chrome JSON or Netscape format via `/api/v1/browsers/{id}/cookies*` and `opn browser cookies export|import <id>`.
 
 ## 6. Lifecycle and Isolation
 

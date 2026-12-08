@@ -10,7 +10,7 @@ pub fn badge_ready(text: &str) -> String {
     )
 }
 
-pub fn badge_offline(text: &str) -> String {
+pub fn badge_unreachable(text: &str) -> String {
     format!(
         "{MUTED}○{RESET} {MUTED}{}{RESET}",
         text,

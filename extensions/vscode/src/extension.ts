@@ -71,10 +71,10 @@ export function activate(context: vscode.ExtensionContext): void {
 
   let daemonHealthy = false;
 
-  function renderStatusBar(online: boolean, runningCount: number) {
-    daemonHealthy = online;
-    if (!online) {
-      statusBar.text = '$(warning) Operon Offline';
+  function renderStatusBar(reachable: boolean, runningCount: number) {
+    daemonHealthy = reachable;
+    if (!reachable) {
+      statusBar.text = '$(warning) Operon Unreachable';
       statusBar.tooltip = `Operon daemon unreachable at ${client.baseUrl}. Click to retry or copy startup command.`;
       statusBar.backgroundColor = new vscode.ThemeColor(
         'statusBarItem.warningBackground',
@@ -98,7 +98,7 @@ export function activate(context: vscode.ExtensionContext): void {
         tasksProvider.refresh(),
         processesProvider.refresh(),
       ]);
-      renderStatusBar(true, profilesProvider.onlineCount);
+      renderStatusBar(true, profilesProvider.runningCount);
       return true;
     } catch {
       renderStatusBar(false, 0);
@@ -114,7 +114,7 @@ export function activate(context: vscode.ExtensionContext): void {
       const type = String(event.type || '');
       if (type.startsWith('browser_') || type.startsWith('driver_')) {
         void profilesProvider.refresh().then(() => {
-          renderStatusBar(true, profilesProvider.onlineCount);
+          renderStatusBar(true, profilesProvider.runningCount);
         });
       } else if (type.startsWith('process_')) {
         void processesProvider.refresh();
@@ -157,7 +157,7 @@ export function activate(context: vscode.ExtensionContext): void {
         return;
       }
       const pick = await vscode.window.showWarningMessage(
-        `Operon daemon is offline at ${client.baseUrl}. Start it locally to manage sandboxes.`,
+        `Operon daemon is unreachable at ${client.baseUrl}. Start it locally to manage sandboxes.`,
         'Copy `operon` command',
         'Retry',
       );
@@ -178,7 +178,7 @@ export function activate(context: vscode.ExtensionContext): void {
         try {
           const started = await client.browsers.startSession(target.id);
           await profilesProvider.refresh();
-          renderStatusBar(true, profilesProvider.onlineCount);
+          renderStatusBar(true, profilesProvider.runningCount);
           const portInfo = started.debuggingPort
             ? ` (CDP :${started.debuggingPort})`
             : '';
@@ -198,7 +198,7 @@ export function activate(context: vscode.ExtensionContext): void {
         try {
           await client.browsers.stopSession(target.id);
           await profilesProvider.refresh();
-          renderStatusBar(true, profilesProvider.onlineCount);
+          renderStatusBar(true, profilesProvider.runningCount);
         } catch (error: unknown) {
           showError(error);
         }
@@ -222,7 +222,7 @@ export function activate(context: vscode.ExtensionContext): void {
     ),
     vscode.commands.registerCommand('operon.killAllSessions', async () => {
       if (!daemonHealthy) {
-        void vscode.window.showWarningMessage('Operon daemon is offline.');
+        void vscode.window.showWarningMessage('Operon daemon is unreachable.');
         return;
       }
       const confirm = await vscode.window.showWarningMessage(
@@ -234,7 +234,7 @@ export function activate(context: vscode.ExtensionContext): void {
       try {
         await client.browsers.killAllSessions();
         await profilesProvider.refresh();
-        renderStatusBar(true, profilesProvider.onlineCount);
+        renderStatusBar(true, profilesProvider.runningCount);
       } catch (error: unknown) {
         showError(error);
       }
@@ -304,15 +304,15 @@ export function deactivate(): void {
 
 async function pickProfile(
   provider: ProfilesTreeProvider,
-  onlyOnline = false,
+  onlyRunning = false,
 ): Promise<BrowserResponse | undefined> {
   const candidates = provider
     .getItems()
-    .filter((p) => (onlyOnline ? p.isOnline : !p.isOnline));
+    .filter((p) => (onlyRunning ? p.isRunning : !p.isRunning));
   if (candidates.length === 0) return undefined;
   const picked = await vscode.window.showQuickPick(
     candidates.map((p) => ({ description: p.id, label: p.name, profile: p })),
-    { placeHolder: onlyOnline ? 'Select session to stop' : 'Select profile' },
+    { placeHolder: onlyRunning ? 'Select session to stop' : 'Select profile' },
   );
   return picked?.profile;
 }

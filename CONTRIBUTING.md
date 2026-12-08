@@ -25,7 +25,7 @@ You need Git, Rust (edition 2024), Node 20+, pnpm 9+, and optionally Docker.
   Set `DATA_DIR` to use a temporary runtime data folder. Set `OPERON_HOME` when you test installer scripts (`install.ps1` or `install.sh`). Restore release binaries with `node scripts/switch.mjs release`. For standalone Console ports (`5320..5326`), `subsystem.json` checkout, and updater simulation, see [`console/docs/DEVELOPMENT.md`](console/docs/DEVELOPMENT.md).
 - Reset local SQLite (`~/.operon/data/operon.sqlite`):
   ```bash
-  node scripts/db-reset.mjs               # --workspace <id> | --all | --offline
+  node scripts/db-reset.mjs               # --workspace <id> | --all | --local-only
   ```
   Seed fixtures are in [`crates/cli/src/infrastructure/db/seed.rs`](crates/cli/src/infrastructure/db/seed.rs).
 

@@ -454,7 +454,7 @@ pub async fn auto_detect_browsers(
         emit_browser_event(&state, "create", &id, &target_ws, None);
     }
 
-    let online_browsers = connected_browsers().read().await.clone();
+    let running_browsers = connected_browsers().read().await.clone();
     let running_registry = browser_registry().read().await.clone();
     let running_sessions: HashMap<String, browser::BrowserSession> =
         crate::core::browser::manager::browser_sessions()
@@ -465,7 +465,7 @@ pub async fn auto_detect_browsers(
     let response = updated_browsers
         .into_iter()
         .map(|p| {
-            let is_running = online_browsers.contains(&p.id) || running_registry.contains_key(&p.id);
+            let is_running = running_browsers.contains(&p.id) || running_registry.contains_key(&p.id);
             let sess = running_sessions.get(&p.id);
             build_browser_response(p, &settings, is_running, sess, None, &state.config.data_dir)
         })

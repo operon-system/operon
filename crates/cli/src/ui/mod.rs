@@ -10,7 +10,7 @@ pub mod prompt;
 pub mod response;
 pub mod table;
 
-pub use badges::{badge_error, badge_offline, badge_ready, badge_step, badge_warn, status_pill};
+pub use badges::{badge_error, badge_unreachable, badge_ready, badge_step, badge_warn, status_pill};
 pub use banner::{render_hero, render_update_banner};
 pub use card::Card;
 pub use colors::visible_width;
@@ -86,7 +86,7 @@ mod tests {
         let badge = badge_ready("ACTIVE");
         assert_eq!(visible_width(&badge), 8); // '●' (1) + ' ' (1) + 'ACTIVE' (6)
 
-        let standby = badge_offline("STANDBY");
+        let standby = badge_unreachable("STANDBY");
         assert_eq!(visible_width(&standby), 9); // '○' (1) + ' ' (1) + 'STANDBY' (7)
     }
 

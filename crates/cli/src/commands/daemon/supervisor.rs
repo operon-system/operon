@@ -114,7 +114,7 @@ pub async fn check_status(
                 ];
                 let card = crate::ui::create_tabular_card(
                     "DAEMON",
-                    Some(crate::ui::badge_ready("ONLINE (HTTP 200)")),
+                    Some(crate::ui::badge_ready("REACHABLE (HTTP 200)")),
                     ["COMPONENT", "ENDPOINT / ROUTE", "ROLE / DETAILS", "STATUS"],
                     &rows,
                     Some("Daemon is ready to receive and execute tasks"),
@@ -172,18 +172,18 @@ pub async fn check_status(
                         "Worker Daemon",
                         url,
                         "CDP Extension Worker",
-                        crate::ui::badge_offline("OFFLINE"),
+                        crate::ui::badge_unreachable("UNREACHABLE"),
                     ),
                     crate::ui::TabularRow::new(
                         "Health Route",
                         &target,
                         "Health Check Endpoint",
-                        crate::ui::badge_offline("UNREACHABLE"),
+                        crate::ui::badge_unreachable("UNREACHABLE"),
                     ),
                 ];
                 let card = crate::ui::create_tabular_card(
                     "WORKER ENGINE",
-                    Some(crate::ui::badge_offline("OFFLINE")),
+                    Some(crate::ui::badge_unreachable("UNREACHABLE")),
                     ["COMPONENT", "ENDPOINT / ROUTE", "ROLE / DETAILS", "STATUS"],
                     &rows,
                     Some("Start local daemon with 'opn daemon start -d'"),
@@ -285,7 +285,7 @@ async fn stop_daemon_inner(_force: bool) -> Result<Vec<u32>, Box<dyn std::error:
             .unwrap_or(false);
         if !is_running {
             let mut card = crate::ui::Card::new("DAEMON");
-            card.with_badge(crate::ui::badge_offline("NOT RUNNING"));
+            card.with_badge(crate::ui::badge_unreachable("NOT RUNNING"));
             card.with_min_width(64);
             card.add_line("No active daemon process found on this machine.");
             card.with_footer("Start daemon with 'opn daemon start -d'");

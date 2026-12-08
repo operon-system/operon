@@ -114,17 +114,17 @@
       "view/item/context": [
         {
           "command": "operon.launchProfile",
-          "when": "view == operon.profiles && viewItem == profile-offline",
+          "when": "view == operon.profiles && viewItem == profile-stopped",
           "group": "inline"
         },
         {
           "command": "operon.copyCdpUrl",
-          "when": "view == operon.profiles && viewItem == profile-online",
+          "when": "view == operon.profiles && viewItem == profile-running",
           "group": "inline"
         },
         {
           "command": "operon.stopProfile",
-          "when": "view == operon.profiles && viewItem == profile-online",
+          "when": "view == operon.profiles && viewItem == profile-running",
           "group": "inline"
         },
         {
