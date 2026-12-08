@@ -17,7 +17,7 @@ pub mod ports {
 pub mod protocols {
     /// Protocol identifier for dedicated browser runtime v1
     pub const PROTOCOL_BROWSER_V1: &str = "operon.browser.v1";
-    /// Protocol identifier for distributed execution agent v1
+    /// Protocol identifier for local run agent v1
     pub const PROTOCOL_AGENT_V1: &str = "operon.agent.v1";
 }
 

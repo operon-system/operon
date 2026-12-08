@@ -98,13 +98,6 @@ pub(crate) fn build_browser_response(
     let is_default = default_for_workspace == Some(p.id.as_str())
         || (default_for_workspace.is_none() && p.id == "default");
     let extensions = p.extensions.unwrap_or_default();
-    let source = if p.cloud_synced_at.is_some() {
-        "cloud"
-    } else {
-        "local"
-    }
-    .to_string();
-
     let mut fp = p.fingerprint_config;
     if fp.seed.unwrap_or(0) == 0 {
         fp.seed = Some(deterministic_seed_for_profile(&p.id));
@@ -119,7 +112,6 @@ pub(crate) fn build_browser_response(
     BrowserResponse {
         id: p.id,
         workspace_id: p.workspace_id,
-        source,
         name: p.name,
         group_name: p.group_name,
         tags: p.tags,
@@ -132,8 +124,6 @@ pub(crate) fn build_browser_response(
         startup_flags: p.startup_flags,
         startup_urls: p.startup_urls,
         deleted_at: p.deleted_at,
-        storage_hash: p.storage_hash,
-        cloud_synced_at: p.cloud_synced_at,
         is_default,
         created_at: p.created_at,
         updated_at: p.updated_at,
@@ -278,8 +268,6 @@ pub struct BrowserResponse {
     pub id: String,
     /// Owning workspace UUID identifier
     pub workspace_id: String,
-    /// Profile origin classification ('local' | 'cloud')
-    pub source: String,
     /// User-friendly profile label
     pub name: String,
     /// Logical group/folder name
@@ -304,10 +292,6 @@ pub struct BrowserResponse {
     pub startup_urls: Vec<String>,
     /// Soft-delete timestamp (NULL if active)
     pub deleted_at: Option<String>,
-    /// SHA-256 digest of last packed Cloud snapshot
-    pub storage_hash: Option<String>,
-    /// Timestamp of last Cloud snapshot sync
-    pub cloud_synced_at: Option<String>,
     /// Whether this profile is currently configured as the workspace default
     pub is_default: bool,
     /// Creation timestamp (ISO 8601)

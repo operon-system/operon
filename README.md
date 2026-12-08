@@ -17,7 +17,7 @@ Local-first browser manager and Chrome DevTools Protocol (CDP) server in Rust.
 
 ## Overview
 
-Operon is a free, offline-first browser manager and Chrome DevTools Protocol (CDP) server written in Rust. It uses a local SQLite database, a Vue 3 and Tauri v2 `console` (`host shell`, `kernel`, `micro-app`), and optional Cloud sync ports.
+Operon is a free, offline-first browser manager and Chrome DevTools Protocol (CDP) server written in Rust. It uses a local SQLite database and a Vue 3 and Tauri v2 `console` (`host shell`, `kernel`, `micro-app`).
 
 - Docs and specs: [docs/README.md](docs/README.md)
 - Newcomer workspace Q&A: [docs/WORKSPACE_QNA.md](docs/WORKSPACE_QNA.md)

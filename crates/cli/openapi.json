@@ -143,7 +143,7 @@
           {
             "name": "source",
             "in": "query",
-            "description": "Filter by origin source ('local' | 'cloud')",
+            "description": "Filter by local profile origin",
             "required": false,
             "schema": {
               "type": [
@@ -3611,7 +3611,6 @@
         "required": [
           "id",
           "workspaceId",
-          "source",
           "name",
           "tags",
           "extensions",
@@ -3637,13 +3636,6 @@
               "null"
             ],
             "description": "Live URL currently active in the running Chromium session"
-          },
-          "cloudSyncedAt": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Timestamp of last Cloud snapshot sync"
           },
           "createdAt": {
             "type": "string",
@@ -3747,10 +3739,6 @@
             ],
             "description": "Optional linked Proxy Pool ID"
           },
-          "source": {
-            "type": "string",
-            "description": "Profile origin classification ('local' | 'cloud')"
-          },
           "startupFlags": {
             "type": "array",
             "items": {
@@ -3764,13 +3752,6 @@
               "type": "string"
             },
             "description": "Initial URLs opened on profile launch"
-          },
-          "storageHash": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "SHA-256 digest of last packed Cloud snapshot"
           },
           "tabCount": {
             "type": [
@@ -6536,13 +6517,9 @@
         "required": [
           "success",
           "message",
-          "id",
-          "cloudReleased"
+          "id"
         ],
         "properties": {
-          "cloudReleased": {
-            "type": "boolean"
-          },
           "id": {
             "type": "string"
           },

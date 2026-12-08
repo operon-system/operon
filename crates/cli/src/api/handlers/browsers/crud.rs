@@ -97,7 +97,7 @@ pub struct GetBrowsersQuery {
     pub platform: Option<String>,
     /// Filter by group_name
     pub group: Option<String>,
-    /// Filter by origin source ('local' | 'cloud')
+    /// Filter by local profile origin
     pub source: Option<String>,
 }
 
@@ -1109,7 +1109,6 @@ pub struct UnbindBrowserResponse {
     pub success: bool,
     pub message: String,
     pub id: String,
-    pub cloud_released: bool,
 }
 
 #[utoipa::path(
@@ -1155,21 +1154,18 @@ pub async fn unbind_browser(
         )));
     }
 
-    let cloud_released = false;
-
     emit_browser_event(
         &state,
         "unbind",
         &id,
         &profile.workspace_id,
-        Some(json!({ "cloudReleased": cloud_released })),
+        None,
     );
 
     Ok(Json(UnbindBrowserResponse {
         success: true,
         message: format!("Unbound local lease state for '{}'", id),
         id,
-        cloud_released,
     }))
 }
 

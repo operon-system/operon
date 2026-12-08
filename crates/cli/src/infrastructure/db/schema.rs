@@ -68,8 +68,6 @@ pub fn init_db(conn: &Connection) -> Result<()> {
             startup_flags TEXT DEFAULT '[]',
             startup_urls TEXT DEFAULT '[]',
             deleted_at DATETIME,
-            storage_hash TEXT,
-            cloud_synced_at DATETIME,
             created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
             updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
         );
@@ -134,8 +132,7 @@ pub fn init_db(conn: &Connection) -> Result<()> {
         "#,
     )?;
 
-    // Rip-and-replace: the legacy Automa-style storage layer is removed — credentials live in the
-    // encrypted Secret Store (SPEC-secret-store), variables/secrets in Cloud, data tables in Cloud PostgREST.
+    // The legacy Automa-style storage tables are removed. Credentials live in the local secret store.
     let _ = conn.execute("DROP TABLE IF EXISTS storage_credentials", []);
     let _ = conn.execute("DROP TABLE IF EXISTS storage_table_rows", []);
     let _ = conn.execute("DROP TABLE IF EXISTS storage_tables", []);
@@ -184,14 +181,6 @@ pub fn init_db(conn: &Connection) -> Result<()> {
         (
             "deleted_at",
             "ALTER TABLE browsers ADD COLUMN deleted_at DATETIME",
-        ),
-        (
-            "storage_hash",
-            "ALTER TABLE browsers ADD COLUMN storage_hash TEXT",
-        ),
-        (
-            "cloud_synced_at",
-            "ALTER TABLE browsers ADD COLUMN cloud_synced_at DATETIME",
         ),
     ];
 

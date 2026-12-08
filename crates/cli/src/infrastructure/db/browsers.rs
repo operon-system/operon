@@ -49,8 +49,6 @@ pub struct Browser {
     pub startup_flags: Vec<String>,
     pub startup_urls: Vec<String>,
     pub deleted_at: Option<String>,
-    pub storage_hash: Option<String>,
-    pub cloud_synced_at: Option<String>,
     pub created_at: String,
     pub updated_at: String,
 }
@@ -142,14 +140,12 @@ fn map_browser_row(row: &rusqlite::Row<'_>) -> Result<Browser> {
         startup_flags: parse_string_vec(flags_raw),
         startup_urls: parse_string_vec(urls_raw),
         deleted_at: row.get(13)?,
-        storage_hash: row.get(14)?,
-        cloud_synced_at: row.get(15)?,
-        created_at: row.get(16)?,
-        updated_at: row.get(17)?,
+        created_at: row.get(14)?,
+        updated_at: row.get(15)?,
     })
 }
 
-const BROWSER_SELECT_COLS: &str = "id, workspace_id, name, group_name, tags, user_agent, timezone, proxy, proxy_id, extensions, fingerprint_config, startup_flags, startup_urls, deleted_at, storage_hash, cloud_synced_at, created_at, updated_at";
+const BROWSER_SELECT_COLS: &str = "id, workspace_id, name, group_name, tags, user_agent, timezone, proxy, proxy_id, extensions, fingerprint_config, startup_flags, startup_urls, deleted_at, created_at, updated_at";
 
 pub struct SqliteBrowserRepository<'a> {
     pub conn: &'a Connection,
@@ -291,14 +287,10 @@ impl<'a> SqliteBrowserRepository<'a> {
             );
             dyn_params.push(rusqlite::types::Value::Text(plat.to_string()));
         }
-        if let Some(src) = query.source.map(str::trim).filter(|s| !s.is_empty()) {
-            if src.eq_ignore_ascii_case("cloud") {
-                clauses.push("cloud_synced_at IS NOT NULL".to_string());
-            } else if src.eq_ignore_ascii_case("local") {
-                clauses.push("cloud_synced_at IS NULL".to_string());
-            } else {
-                return Ok(Vec::new());
-            }
+        if let Some(src) = query.source.map(str::trim).filter(|s| !s.is_empty())
+            && !src.eq_ignore_ascii_case("local")
+        {
+            return Ok(Vec::new());
         }
 
         let l = query.limit.map(|v| v as i64).unwrap_or(-1);

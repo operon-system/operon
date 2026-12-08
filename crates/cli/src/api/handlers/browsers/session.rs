@@ -234,7 +234,6 @@ pub(crate) async fn launch_browser_session(
         mut db_fp,
         db_flags,
         db_urls,
-        _local_hash,
     ) = match profile_opt {
         Some(p) => (
             p.workspace_id,
@@ -246,7 +245,6 @@ pub(crate) async fn launch_browser_session(
             p.fingerprint_config,
             p.startup_flags,
             p.startup_urls,
-            p.storage_hash,
         ),
         None => (
             String::new(),
@@ -258,7 +256,6 @@ pub(crate) async fn launch_browser_session(
             FingerprintConfig::default(),
             Vec::new(),
             Vec::new(),
-            None,
         ),
     };
 

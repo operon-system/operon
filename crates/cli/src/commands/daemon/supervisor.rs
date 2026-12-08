@@ -234,7 +234,7 @@ pub async fn stop_daemon(force: bool) -> Result<(), Box<dyn std::error::Error>> 
     stop_daemon_inner(force).await.map(|_| ())
 }
 
-async fn stop_daemon_inner(force: bool) -> Result<Vec<u32>, Box<dyn std::error::Error>> {
+async fn stop_daemon_inner(_force: bool) -> Result<Vec<u32>, Box<dyn std::error::Error>> {
     let config = AppConfig::load();
     let pid_file = get_pid_file_path(&config.data_dir);
 
