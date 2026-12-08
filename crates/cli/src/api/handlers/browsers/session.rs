@@ -290,14 +290,6 @@ pub(crate) async fn launch_browser_session(
         headless,
         has_proxy,
     );
-    if use_grid {
-        let active_browsers_count = connected_browsers().read().await.len() as u32;
-        let (pos_x, pos_y, slot_w, slot_h) = app_settings
-            .grid
-            .calculate_slot_bounds(active_browsers_count);
-        custom_args.push(format!("--window-position={},{}", pos_x, pos_y));
-        custom_args.push(format!("--window-size={},{}", slot_w, slot_h));
-    }
 
     let effective_ua = db_user_agent.or(app_settings.engine.user_agent.clone());
     if let Some(ref ua) = effective_ua
@@ -339,6 +331,21 @@ pub(crate) async fn launch_browser_session(
         use_grid,
         effective_runtime_version.as_deref(),
     );
+
+    let mut grid_slot_guard = None;
+    let grid_bounds = if use_grid {
+        let (guard, slot_idx) =
+            crate::core::browser::admission::reserve_grid_slot(&browser_id, &app_settings.grid)
+                .await;
+        grid_slot_guard = Some(guard);
+        Some(crate::core::browser::admission::apply_grid_launch_args(
+            &mut custom_args,
+            &app_settings.grid,
+            slot_idx,
+        ))
+    } else {
+        None
+    };
 
     if let Some(ref vp) = req.viewport
         && vp.len() >= 2
@@ -395,7 +402,25 @@ pub(crate) async fn launch_browser_session(
         .launch()
         .await
         .map_err(|e| ApiError::Internal(format!("Failed to launch browser: {}", e)))?;
+    if let Some(ref mut guard) = grid_slot_guard {
+        guard.disarm();
+    }
     drop(launch_slot);
+
+    if let Some((gx, gy, gw, gh)) = grid_bounds
+        && app_settings.grid.behavior.enforce_cdp_bounds
+        && !ws_url.starts_with("zero-port")
+    {
+        if let Ok(conn) = browser::CdpConnection::connect(&ws_url).await {
+            if let Err(err) = conn.set_browser_window_bounds(gx, gy, gw, gh).await {
+                tracing::debug!(
+                    "[Grid] CDP set_browser_window_bounds failed for {}: {}",
+                    browser_id,
+                    err
+                );
+            }
+        }
+    }
 
     let pid = manager.get_pid();
     let (debugging_port, actual_user_data_dir, proxy_forward_port) = {
@@ -542,6 +567,7 @@ pub(crate) async fn stop_browser_session(
             .await
             .remove(&browser_id);
         connected_browsers().write().await.remove(&browser_id);
+        crate::core::browser::admission::release_grid_slot(&browser_id).await;
     }
 
     let bid_for_stop_log = browser_id.clone();

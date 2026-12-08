@@ -239,6 +239,55 @@ impl CdpConnection {
             .map_err(|_| format!("CDP command '{}' timed out after 15s", method))?
             .map_err(|_| "CDP response channel dropped".to_string())?
     }
+
+    /// Moves and resizes the primary Chromium browser window to exact screen bounds via CDP.
+    pub async fn set_browser_window_bounds(
+        &self,
+        left: i32,
+        top: i32,
+        width: u32,
+        height: u32,
+    ) -> Result<(), String> {
+        let mut target_id = None;
+        if let Ok(targets_res) = self.send_command("Target.getTargets", Value::Null).await
+            && let Some(infos) = targets_res.get("targetInfos").and_then(|v| v.as_array())
+        {
+            target_id = infos
+                .iter()
+                .find(|t| t.get("type").and_then(|v| v.as_str()) == Some("page"))
+                .and_then(|t| t.get("targetId").and_then(|v| v.as_str()))
+                .map(str::to_string);
+        }
+
+        let win_params = match target_id {
+            Some(tid) => serde_json::json!({ "targetId": tid }),
+            None => serde_json::json!({}),
+        };
+        let win_res = self
+            .send_command("Browser.getWindowForTarget", win_params)
+            .await?;
+        let window_id = win_res
+            .get("windowId")
+            .and_then(|v| v.as_i64())
+            .ok_or_else(|| "CDP Browser.getWindowForTarget missing windowId".to_string())?;
+
+        self.send_command(
+            "Browser.setWindowBounds",
+            serde_json::json!({
+                "windowId": window_id,
+                "bounds": {
+                    "left": left,
+                    "top": top,
+                    "width": width,
+                    "height": height,
+                    "windowState": "normal"
+                }
+            }),
+        )
+        .await?;
+
+        Ok(())
+    }
 }
 
 #[cfg(test)]

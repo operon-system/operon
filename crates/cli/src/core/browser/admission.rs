@@ -1,6 +1,7 @@
 use crate::core::error::ApiError;
-use crate::core::models::settings::BrowsersSettings;
-use browser::browser_registry;
+use crate::core::models::settings::{BrowsersSettings, GridSettings};
+use browser::{browser_registry, connected_browsers};
+use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
@@ -87,6 +88,109 @@ impl Drop for LaunchSlotGuard {
 fn global_admission() -> &'static AdmissionState {
     static ADMISSION: OnceLock<AdmissionState> = OnceLock::new();
     ADMISSION.get_or_init(AdmissionState::new)
+}
+
+#[derive(Default)]
+pub struct GridSlotAllocator {
+    slots: HashMap<String, u32>,
+}
+
+impl GridSlotAllocator {
+    pub fn allocate_for_live_ids(
+        &mut self,
+        browser_id: &str,
+        grid: &GridSettings,
+        live_ids: &HashSet<String>,
+    ) -> u32 {
+        self.slots
+            .retain(|id, _| live_ids.contains(id) || id == browser_id);
+        if let Some(&existing) = self.slots.get(browser_id) {
+            return existing;
+        }
+        let total = grid.matrix.columns.max(1) * grid.matrix.rows.max(1);
+        let used: HashSet<u32> = self.slots.values().copied().collect();
+        let slot = (0..total)
+            .find(|candidate| !used.contains(candidate))
+            .unwrap_or(self.slots.len() as u32);
+        self.slots.insert(browser_id.to_string(), slot);
+        slot
+    }
+
+    pub fn release(&mut self, browser_id: &str) {
+        self.slots.remove(browser_id);
+    }
+}
+
+fn global_grid_slots() -> &'static Mutex<GridSlotAllocator> {
+    static SLOTS: OnceLock<Mutex<GridSlotAllocator>> = OnceLock::new();
+    SLOTS.get_or_init(|| Mutex::new(GridSlotAllocator::default()))
+}
+
+pub struct GridSlotGuard {
+    browser_id: String,
+    armed: bool,
+}
+
+impl GridSlotGuard {
+    pub fn disarm(&mut self) {
+        self.armed = false;
+    }
+}
+
+impl Drop for GridSlotGuard {
+    fn drop(&mut self) {
+        if !self.armed {
+            return;
+        }
+        if let Ok(mut guard) = global_grid_slots().try_lock() {
+            guard.release(&self.browser_id);
+        }
+    }
+}
+
+pub async fn reserve_grid_slot(browser_id: &str, grid: &GridSettings) -> (GridSlotGuard, u32) {
+    let mut live_ids: HashSet<String> = browser_registry().read().await.keys().cloned().collect();
+    for id in connected_browsers().read().await.iter() {
+        live_ids.insert(id.clone());
+    }
+    let slot = {
+        let mut allocator = global_grid_slots().lock().await;
+        allocator.allocate_for_live_ids(browser_id, grid, &live_ids)
+    };
+    (
+        GridSlotGuard {
+            browser_id: browser_id.to_string(),
+            armed: true,
+        },
+        slot,
+    )
+}
+
+pub async fn release_grid_slot(browser_id: &str) {
+    let mut allocator = global_grid_slots().lock().await;
+    allocator.release(browser_id);
+}
+
+pub fn apply_grid_launch_args(
+    args: &mut Vec<String>,
+    grid: &GridSettings,
+    slot_index: u32,
+) -> (i32, i32, u32, u32) {
+    let (pos_x, pos_y, slot_w, slot_h) = grid.calculate_slot_bounds(slot_index);
+    args.retain(|a| !a.starts_with("--window-position=") && !a.starts_with("--window-size="));
+    args.push(format!("--window-position={pos_x},{pos_y}"));
+    args.push(format!("--window-size={slot_w},{slot_h}"));
+    if (grid.behavior.scale_factor - 1.0).abs() > f64::EPSILON
+        && !args
+            .iter()
+            .any(|a| a.starts_with("--force-device-scale-factor="))
+    {
+        args.push(format!(
+            "--force-device-scale-factor={:.2}",
+            grid.behavior.scale_factor
+        ));
+    }
+    (pos_x, pos_y, slot_w, slot_h)
 }
 
 /// Evaluates session count, free RAM, and CPU utilization limits before spawning Chromium.
@@ -323,5 +427,36 @@ mod tests {
             t0.elapsed() >= Duration::from_millis(45),
             "launch_stagger_ms must pace subsequent launches"
         );
+    }
+
+    #[test]
+    fn grid_slot_allocator_assigns_distinct_slots_and_reuses_closed_slots() {
+        let grid = GridSettings::default();
+        let mut allocator = GridSlotAllocator::default();
+        let mut live = HashSet::new();
+
+        let s0 = allocator.allocate_for_live_ids("prf_1", &grid, &live);
+        assert_eq!(s0, 0);
+        live.insert("prf_1".to_string());
+
+        let s1 = allocator.allocate_for_live_ids("prf_2", &grid, &live);
+        assert_eq!(s1, 1);
+        live.insert("prf_2".to_string());
+
+        let s2 = allocator.allocate_for_live_ids("prf_3", &grid, &live);
+        assert_eq!(s2, 2);
+        live.insert("prf_3".to_string());
+
+        // Close prf_2 -> prf_4 should reclaim freed slot 1 instead of stacking on slot 0
+        live.remove("prf_2");
+        let s3 = allocator.allocate_for_live_ids("prf_4", &grid, &live);
+        assert_eq!(s3, 1);
+
+        let mut args = Vec::new();
+        let (x, y, w, h) = apply_grid_launch_args(&mut args, &grid, s3);
+        assert_eq!(x, 8 + 629 + 8);
+        assert_eq!(y, 8);
+        assert!(args.contains(&format!("--window-position={x},{y}")));
+        assert!(args.contains(&format!("--window-size={w},{h}")));
     }
 }

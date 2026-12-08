@@ -93,13 +93,17 @@ pub async fn ensure_browser_worker(
 
     let mut custom_args =
         crate::core::browser::admission::build_global_engine_args(app_settings, headless, false);
+    let mut grid_guard = None;
     if app_settings.grid.enabled && !headless {
-        let active_browsers_count = connected_browsers().read().await.len() as u32;
-        let (pos_x, pos_y, slot_w, slot_h) = app_settings
-            .grid
-            .calculate_slot_bounds(active_browsers_count);
-        custom_args.push(format!("--window-position={},{}", pos_x, pos_y));
-        custom_args.push(format!("--window-size={},{}", slot_w, slot_h));
+        let (guard, slot_idx) =
+            crate::core::browser::admission::reserve_grid_slot(browser_id, &app_settings.grid)
+                .await;
+        grid_guard = Some(guard);
+        crate::core::browser::admission::apply_grid_launch_args(
+            &mut custom_args,
+            &app_settings.grid,
+            slot_idx,
+        );
     }
 
     if let Some(ref ua) = app_settings.engine.user_agent
@@ -126,6 +130,9 @@ pub async fn ensure_browser_worker(
     drop(launch_slot);
     match launch_result {
         Ok(ws_url) => {
+            if let Some(ref mut guard) = grid_guard {
+                guard.disarm();
+            }
             tracing::info!(
                 "[ensure_browser_worker] Browser launched successfully via CDP: {}",
                 ws_url
