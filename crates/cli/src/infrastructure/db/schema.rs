@@ -129,6 +129,20 @@ pub fn init_db(conn: &Connection) -> Result<()> {
             ON workspaces(is_default)
             WHERE is_default = 1;
 
+        CREATE TABLE IF NOT EXISTS access_tokens (
+            id TEXT PRIMARY KEY,
+            name TEXT NOT NULL,
+            token_prefix TEXT NOT NULL,
+            token_hash TEXT NOT NULL UNIQUE,
+            expires_at DATETIME,
+            last_used_at DATETIME,
+            revoked_at DATETIME,
+            created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+        );
+
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_access_tokens_hash
+            ON access_tokens(token_hash);
+
         "#,
     )?;
 

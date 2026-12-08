@@ -1,3 +1,4 @@
+pub mod access_tokens;
 pub mod browser_ops;
 pub mod browsers;
 pub mod drivers;

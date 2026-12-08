@@ -1,3 +1,6 @@
+use crate::api::handlers::access_tokens::{
+    create_access_token, delete_access_token, list_access_tokens, revoke_access_token,
+};
 use crate::api::handlers::browser_ops::{
     export_browser_cookies, import_browser_cookies, inspect_browser_stealth, list_browser_presets,
     list_trashed_browsers, restore_browser,
@@ -57,6 +60,10 @@ use utoipa_swagger_ui::SwaggerUi;
         crate::api::handlers::system::delete_workspace,
         crate::api::handlers::system::switch_workspace,
         crate::api::handlers::system::migrate_workspaces,
+        crate::api::handlers::access_tokens::list_access_tokens,
+        crate::api::handlers::access_tokens::create_access_token,
+        crate::api::handlers::access_tokens::revoke_access_token,
+        crate::api::handlers::access_tokens::delete_access_token,
         crate::api::handlers::secrets::get_secrets,
         crate::api::handlers::secrets::list_credentials,
         crate::api::handlers::secrets::set_secret,
@@ -188,6 +195,11 @@ use utoipa_swagger_ui::SwaggerUi;
             crate::api::handlers::proxies::PatchProxyRequest,
             crate::api::handlers::proxies::BatchImportProxiesRequest,
             crate::api::handlers::proxies::BatchImportProxiesResponse,
+            crate::infrastructure::db::AccessTokenRecord,
+            crate::api::handlers::access_tokens::AccessTokenListResponse,
+            crate::api::handlers::access_tokens::CreateAccessTokenRequest,
+            crate::api::handlers::access_tokens::CreateAccessTokenResponse,
+            crate::api::handlers::access_tokens::DeleteAccessTokenResponse,
             crate::api::handlers::secrets::SecretRow,
         crate::api::handlers::secrets::SecretStoreStatus,
         crate::api::handlers::secrets::CredentialList,
@@ -204,6 +216,7 @@ use utoipa_swagger_ui::SwaggerUi;
         )
     ),
     tags(
+        (name = "Access Tokens", description = "Persistent revocable Bearer access token management"),
         (name = "Browsers", description = "Chromium instance lifecycle and profile isolation endpoints"),
         (name = "Events", description = "Real-time SSE telemetry endpoints"),
         (name = "Secrets", description = "Local encrypted secret store endpoints"),
@@ -261,6 +274,13 @@ pub fn create_router(state: crate::AppState) -> Router {
             "/browsers/settings",
             get(get_settings).put(update_settings).patch(patch_settings),
         )
+        // Access Tokens — revocable Bearer keys stored as SHA-256 hashes in SQLite
+        .route(
+            "/access-tokens",
+            get(list_access_tokens).post(create_access_token),
+        )
+        .route("/access-tokens/{id}/revoke", post(revoke_access_token))
+        .route("/access-tokens/{id}", delete(delete_access_token))
         // Secret Store — local AES-256-GCM store
         .route("/secrets", get(get_secrets))
         .route(

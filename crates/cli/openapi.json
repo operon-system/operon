@@ -19,6 +19,172 @@
     }
   ],
   "paths": {
+    "/api/v1/access-tokens": {
+      "get": {
+        "tags": [
+          "Access Tokens"
+        ],
+        "summary": "List access tokens",
+        "description": "Returns access token metadata without raw secret tokens or hashes.",
+        "operationId": "list_access_tokens",
+        "responses": {
+          "200": {
+            "description": "Access tokens list",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccessTokenListResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Database error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Access Tokens"
+        ],
+        "summary": "Create access token",
+        "description": "Issues a new revocable Bearer access token. The raw token is returned only once.",
+        "operationId": "create_access_token",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateAccessTokenRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Access token created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreateAccessTokenResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Database error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/access-tokens/{id}": {
+      "delete": {
+        "tags": [
+          "Access Tokens"
+        ],
+        "summary": "Delete access token",
+        "description": "Deletes an access token record from local storage.",
+        "operationId": "delete_access_token",
+        "responses": {
+          "200": {
+            "description": "Access token deleted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeleteAccessTokenResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Token not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Database error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/access-tokens/{id}/revoke": {
+      "post": {
+        "tags": [
+          "Access Tokens"
+        ],
+        "summary": "Revoke access token",
+        "description": "Marks an access token as revoked so future Bearer requests fail.",
+        "operationId": "revoke_access_token",
+        "responses": {
+          "200": {
+            "description": "Access token revoked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccessTokenRecord"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Token not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Database error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/browsers": {
       "get": {
         "tags": [
@@ -95,7 +261,7 @@
           {
             "name": "status",
             "in": "query",
-            "description": "Filter by runtime status ('online' | 'offline')",
+            "description": "Filter by browser process status ('running' | 'stopped')",
             "required": false,
             "schema": {
               "type": [
@@ -3312,6 +3478,65 @@
   },
   "components": {
     "schemas": {
+      "AccessTokenListResponse": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AccessTokenRecord"
+            }
+          }
+        }
+      },
+      "AccessTokenRecord": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "tokenPrefix",
+          "status",
+          "createdAt"
+        ],
+        "properties": {
+          "createdAt": {
+            "type": "string"
+          },
+          "expiresAt": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "string"
+          },
+          "lastUsedAt": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "revokedAt": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status": {
+            "type": "string"
+          },
+          "tokenPrefix": {
+            "type": "string"
+          }
+        }
+      },
       "ApiErrorResponse": {
         "type": "object",
         "required": [
@@ -3620,7 +3845,7 @@
           "isDefault",
           "createdAt",
           "updatedAt",
-          "isOnline"
+          "isRunning"
         ],
         "properties": {
           "activeTitle": {
@@ -3692,7 +3917,7 @@
             "type": "boolean",
             "description": "Whether this profile is currently configured as the workspace default"
           },
-          "isOnline": {
+          "isRunning": {
             "type": "boolean",
             "description": "Whether an active browser process is currently connected"
           },
@@ -3806,7 +4031,7 @@
           "groupName": "default",
           "id": "profile_1",
           "isDefault": true,
-          "isOnline": false,
+          "isRunning": false,
           "name": "Personal Profile",
           "proxy": "socks5://127.0.0.1:1080",
           "tags": [
@@ -4328,6 +4553,40 @@
           }
         }
       },
+      "CreateAccessTokenRequest": {
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "expiresInDays": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 0
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
+      "CreateAccessTokenResponse": {
+        "type": "object",
+        "required": [
+          "token",
+          "record"
+        ],
+        "properties": {
+          "record": {
+            "$ref": "#/components/schemas/AccessTokenRecord"
+          },
+          "token": {
+            "type": "string"
+          }
+        }
+      },
       "CreateBrowserRequest": {
         "type": "object",
         "description": "Request payload for creating a new browser profile",
@@ -4687,6 +4946,21 @@
           "row": {
             "type": "integer",
             "minimum": 0
+          }
+        }
+      },
+      "DeleteAccessTokenResponse": {
+        "type": "object",
+        "required": [
+          "ok",
+          "id"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "ok": {
+            "type": "boolean"
           }
         }
       },
@@ -7330,6 +7604,10 @@
     }
   },
   "tags": [
+    {
+      "name": "Access Tokens",
+      "description": "Persistent revocable Bearer access token management"
+    },
     {
       "name": "Browsers",
       "description": "Chromium instance lifecycle and profile isolation endpoints"

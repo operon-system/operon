@@ -1,5 +1,31 @@
 use std::path::{Path, PathBuf};
 
+use base64::Engine as _;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use rand::RngCore;
+use sha2::{Digest, Sha256};
+
+pub const ACCESS_TOKEN_PREFIX: &str = "opn_tok_";
+
+/// Computes lowercase hex SHA-256 hash for an access token.
+pub fn hash_access_token(raw: &str) -> String {
+    let mut hasher = Sha256::new();
+    hasher.update(raw.as_bytes());
+    hex::encode(hasher.finalize())
+}
+
+/// Generates a new access token `(raw_token, display_prefix, sha256_hex_hash)`.
+pub fn generate_access_token() -> (String, String, String) {
+    let mut bytes = [0u8; 32];
+    rand::rngs::OsRng.fill_bytes(&mut bytes);
+    let encoded = URL_SAFE_NO_PAD.encode(bytes);
+    let raw = format!("{ACCESS_TOKEN_PREFIX}{encoded}");
+    let prefix_len = (ACCESS_TOKEN_PREFIX.len() + 4).min(raw.len());
+    let prefix = raw[..prefix_len].to_string();
+    let hash = hash_access_token(&raw);
+    (raw, prefix, hash)
+}
+
 /// Resolves `<root>/daemon/daemon.token`.
 pub fn get_token_file_path(data_dir: &str) -> PathBuf {
     Path::new(data_dir)

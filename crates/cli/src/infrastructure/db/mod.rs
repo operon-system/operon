@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
+pub mod access_tokens;
 pub mod browsers;
 pub mod jobs;
 pub mod proxies;
@@ -12,6 +13,11 @@ pub mod seed;
 pub mod settings;
 pub mod tasks;
 pub mod workspaces;
+
+pub use access_tokens::{
+    AccessTokenAuthEntry, AccessTokenRecord, SqliteAccessTokenRepository,
+    compute_access_token_status, is_timestamp_expired,
+};
 
 pub use browsers::{
     Browser, BrowserActivityLog, BrowserListQuery, CreateBrowserRecord, FingerprintConfig,
@@ -148,6 +154,10 @@ impl OperonDb {
 
     pub fn workspaces(&self) -> SqliteWorkspaceRepository<'_> {
         SqliteWorkspaceRepository::new(&self.conn)
+    }
+
+    pub fn access_tokens(&self) -> SqliteAccessTokenRepository<'_> {
+        SqliteAccessTokenRepository::new(&self.conn)
     }
 }
 

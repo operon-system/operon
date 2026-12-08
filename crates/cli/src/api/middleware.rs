@@ -1,11 +1,13 @@
 use crate::AppState;
-use crate::core::daemon_auth::constant_time_eq;
-use crate::core::error::ApiErrorResponse;
+use crate::core::daemon_auth::{ACCESS_TOKEN_PREFIX, constant_time_eq, hash_access_token};
+use crate::core::error::{ApiError, ApiErrorResponse};
+use crate::infrastructure::db::is_timestamp_expired;
 use axum::Json;
 use axum::extract::{Request, State};
 use axum::http::{Method, StatusCode, header};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
+use chrono::{DateTime, Duration, Utc};
 
 fn extract_bearer_token(req: &Request) -> Option<&str> {
     let raw = req.headers().get(header::AUTHORIZATION)?.to_str().ok()?;
@@ -17,7 +19,61 @@ fn extract_bearer_token(req: &Request) -> Option<&str> {
         .filter(|t| !t.is_empty())
 }
 
-/// Enforces ephemeral loopback bearer authentication on all protected `/api/v1/*` routes
+fn should_touch_last_used(last_used_at: Option<&str>, now: DateTime<Utc>) -> bool {
+    let Some(raw) = last_used_at.map(str::trim).filter(|s| !s.is_empty()) else {
+        return true;
+    };
+    DateTime::parse_from_rfc3339(raw)
+        .map(|dt| now.signed_duration_since(dt.with_timezone(&Utc)) >= Duration::seconds(60))
+        .unwrap_or(true)
+}
+
+async fn verify_access_token(state: &AppState, bearer: &str) -> bool {
+    if !bearer.starts_with(ACCESS_TOKEN_PREFIX) {
+        return false;
+    }
+
+    let hash = hash_access_token(bearer);
+    let Ok(Some(entry)) = state
+        .db
+        .read(move |db| {
+            db.access_tokens()
+                .find_by_hash(&hash)
+                .map_err(|e| ApiError::DatabaseError(e.to_string()))
+        })
+        .await
+    else {
+        return false;
+    };
+
+    if entry.revoked_at.is_some() {
+        return false;
+    }
+
+    let now = Utc::now();
+    if is_timestamp_expired(entry.expires_at.as_deref(), now) {
+        return false;
+    }
+
+    if should_touch_last_used(entry.last_used_at.as_deref(), now) {
+        let db = state.db.clone();
+        let token_id = entry.id;
+        let ts = now.to_rfc3339();
+        tokio::spawn(async move {
+            let _ = db
+                .write(move |conn| {
+                    conn.access_tokens()
+                        .touch_last_used(&token_id, &ts)
+                        .map_err(|e| ApiError::DatabaseError(e.to_string()))
+                })
+                .await;
+        });
+    }
+
+    true
+}
+
+/// Enforces loopback daemon bearer token or persistent SQLite access token authentication on `/api/v1/*`
 /// when `AppState.daemon_token` is configured.
 pub async fn require_daemon_auth(
     State(state): State<AppState>,
@@ -37,7 +93,9 @@ pub async fn require_daemon_auth(
         return next.run(req).await;
     }
 
-    if extract_bearer_token(&req).is_some_and(|t| constant_time_eq(t, expected)) {
+    if let Some(bearer) = extract_bearer_token(&req)
+        && (constant_time_eq(bearer, expected) || verify_access_token(&state, bearer).await)
+    {
         return next.run(req).await;
     }
 
