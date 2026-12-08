@@ -712,7 +712,7 @@
           "Browsers"
         ],
         "summary": "Test proxy connectivity and egress latency",
-        "description": "Runs a pre-flight HTTP/SOCKS5 proxy probe via Cloudflare trace without launching Chromium.",
+        "description": "Runs a pre-flight HTTP/SOCKS5 proxy probe via a network trace without launching Chromium.",
         "operationId": "probe_browser_proxy",
         "requestBody": {
           "content": {
@@ -1667,7 +1667,7 @@
           "Browsers"
         ],
         "summary": "Move browser profile across workspaces",
-        "description": "Reassigns an offline browser profile to another workspace.",
+        "description": "Reassigns a stopped browser profile to another workspace.",
         "operationId": "move_browser_workspace",
         "parameters": [
           {

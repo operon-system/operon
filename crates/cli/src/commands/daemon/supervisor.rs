@@ -162,7 +162,7 @@ pub async fn check_status(
         }
         Err(e) => {
             let out = serde_json::json!({
-                "status": "offline",
+                "status": "unreachable",
                 "endpoint": url,
                 "error": format!("{}", e)
             });

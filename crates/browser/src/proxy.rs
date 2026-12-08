@@ -147,7 +147,7 @@ impl ProxyProbe {
         if err.is_timeout() {
             "Connection timed out (proxy server unreachable or slow)".to_string()
         } else if err.is_connect() {
-            "Connection refused (proxy server is offline or port is closed)".to_string()
+            "Connection refused (proxy server is unreachable or port is closed)".to_string()
         } else {
             err.to_string()
         }

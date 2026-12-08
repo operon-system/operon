@@ -277,7 +277,7 @@ pub async fn handle(
 
     if selected_action == "push-gateway" && !probe_port(1080) {
         return Err(
-            "SOCKS5 tunnel on port 1080 is offline. Run 'tunnel on' before pushing.".into(),
+            "SOCKS5 tunnel on port 1080 is unreachable. Run 'tunnel on' before pushing.".into(),
         );
     }
 

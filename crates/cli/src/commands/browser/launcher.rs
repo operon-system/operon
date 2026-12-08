@@ -158,7 +158,7 @@ pub async fn launch_browser(
                     pxy,
                     probe.error.as_deref().unwrap_or("connection failed")
                 );
-                eprintln!("- The configured proxy server is offline or unreachable.");
+                eprintln!("- The configured proxy server is unreachable.");
                 eprintln!("- To bypass this guardrail, launch with '--skip-proxy-check'.");
                 eprintln!("- Test proxy directly with: opn proxy probe {}", pxy);
                 return Err("Proxy unreachable (pre-flight check failed)".into());

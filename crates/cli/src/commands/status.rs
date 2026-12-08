@@ -39,7 +39,7 @@ pub async fn show_dashboard(format: OutputFormat) -> Result<(), Box<dyn std::err
         Some(badge_ready("LOCAL MODE")),
         ["COMPONENT", "IDENTITY / TARGET", "ROLE / DETAILS", "STATUS"],
         &system_rows,
-        Some("Running in offline-first device-local mode"),
+        Some("Running in local-first device mode"),
         72,
     );
 

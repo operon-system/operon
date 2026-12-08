@@ -142,7 +142,7 @@ impl TuiView {
                 if state.runner.daemon_reachable {
                     "[RUNNING]"
                 } else {
-                    "[STOPPED] (Offline)"
+                    "[STOPPED]"
                 }
             ),
         )?;

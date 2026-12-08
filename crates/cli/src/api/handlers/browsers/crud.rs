@@ -986,7 +986,7 @@ pub struct MoveBrowserRequest {
     path = "/api/v1/browsers/{id}/move",
     operation_id = "move_browser_workspace",
     summary = "Move browser profile across workspaces",
-    description = "Reassigns an offline browser profile to another workspace.",
+    description = "Reassigns a stopped browser profile to another workspace.",
     params(
         ("id" = String, Path, description = "Unique browser profile identifier")
     ),
