@@ -1,8 +1,9 @@
 use super::types::{
-    BrowserResponse, CreateBrowserRequest, CreateBrowserResponse, DeleteBrowserResponse,
-    PatchBrowserRequest, UpdateBrowserRequest, UpdateBrowserResponse,
-    apply_persisted_last_activity, build_browser_response, cleanup_profile_disk, dir_size_bytes,
-    emit_browser_event, enrich_live_activity, is_browser_running,
+    BatchCreateBrowsersRequest, BatchCreateBrowsersResponse, BrowserResponse, CreateBrowserRequest,
+    CreateBrowserResponse, DeleteBrowserResponse, PatchBrowserRequest, UpdateBrowserRequest,
+    UpdateBrowserResponse, apply_persisted_last_activity, build_browser_response,
+    cleanup_profile_disk, dir_size_bytes, emit_browser_event, enrich_live_activity,
+    is_browser_running,
 };
 use crate::AppState;
 use crate::core::browser::archive::get_browsers_base_path;
@@ -11,6 +12,10 @@ use crate::core::browser::profile_config::{
     apply_preset_config, generate_fingerprint_defaults, is_valid_id, normalize_extensions,
     normalize_tags, resolve_workspace_id_in_db, sanitize_startup_flags, validate_name,
     validate_optional_workspace_id, validate_proxy_uri,
+};
+use crate::core::browser::randomizer::{
+    RandomizeInput, generate_random_seed, normalize_brand, normalize_disable_spoofing,
+    normalize_os_platform, randomize_profile,
 };
 use crate::core::error::ApiError;
 use crate::infrastructure::db::{
@@ -177,7 +182,8 @@ pub async fn get_browsers(
     let mut response: Vec<BrowserResponse> = browsers
         .into_iter()
         .filter_map(|p| {
-            let is_running = running_browsers.contains(&p.id) || running_registry.contains_key(&p.id);
+            let is_running =
+                running_browsers.contains(&p.id) || running_registry.contains_key(&p.id);
             if let Some(ref st) = query.status {
                 if st.eq_ignore_ascii_case("running") && !is_running {
                     return None;
@@ -188,8 +194,14 @@ pub async fn get_browsers(
             }
             let sess = running_sessions.get(&p.id);
             let last_log = latest_activities.get(&p.id);
-            let mut item =
-                build_browser_response(p, &settings, is_running, sess, None, &state.config.data_dir);
+            let mut item = build_browser_response(
+                p,
+                &settings,
+                is_running,
+                sess,
+                None,
+                &state.config.data_dir,
+            );
             apply_persisted_last_activity(&mut item, last_log);
             Some(item)
         })
@@ -259,10 +271,15 @@ pub async fn create_browser(
     {
         return Err(ApiError::BadRequest("Invalid proxyId".to_string()));
     }
-    let (user_agent, fp_override) =
-        apply_preset_config(req.preset.as_deref(), user_agent, req.fingerprint_config)?;
-    let fp =
-        generate_fingerprint_defaults(&name, fp_override, proxy.as_deref(), timezone.as_deref());
+    let (user_agent, timezone, fp) = resolve_profile_fingerprint_and_locale(
+        &name,
+        req.preset.as_deref(),
+        user_agent,
+        timezone,
+        proxy.as_deref(),
+        req.fingerprint_config,
+        req.randomize.unwrap_or(true),
+    )?;
 
     let id_clone = final_id.clone();
     let (created_browser, settings, workspace_id) = state
@@ -317,6 +334,204 @@ pub async fn create_browser(
         browser: created_browser.map(|b| {
             build_browser_response(b, &settings, false, None, None, &state.config.data_dir)
         }),
+    }))
+}
+
+fn resolve_profile_fingerprint_and_locale(
+    name: &str,
+    preset: Option<&str>,
+    user_agent: Option<String>,
+    timezone: Option<String>,
+    proxy: Option<&str>,
+    fp_override: Option<crate::infrastructure::db::FingerprintConfig>,
+    should_randomize: bool,
+) -> Result<
+    (
+        Option<String>,
+        Option<String>,
+        crate::infrastructure::db::FingerprintConfig,
+    ),
+    ApiError,
+> {
+    if preset.is_some() {
+        let (preset_ua, preset_fp) = apply_preset_config(preset, user_agent, fp_override)?;
+        let mut overrides = preset_fp.unwrap_or_default();
+        if overrides.seed.filter(|&s| s > 0).is_none() {
+            overrides.seed = Some(generate_random_seed());
+        }
+        let generated = randomize_profile(RandomizeInput {
+            os_platform: overrides.os_platform.clone(),
+            user_agent: preset_ua,
+            timezone,
+            webrtc_mode: overrides.webrtc_mode.clone(),
+            overrides: Some(overrides),
+        })?;
+        return Ok((
+            Some(generated.user_agent),
+            Some(generated.timezone),
+            generated.fingerprint,
+        ));
+    }
+
+    if should_randomize {
+        let generated = randomize_profile(RandomizeInput {
+            os_platform: None,
+            user_agent,
+            timezone,
+            webrtc_mode: None,
+            overrides: fp_override,
+        })?;
+        return Ok((
+            Some(generated.user_agent),
+            Some(generated.timezone),
+            generated.fingerprint,
+        ));
+    }
+
+    let mut clean_fp = fp_override.unwrap_or_default();
+    if let Some(brand) = normalize_brand(clean_fp.brand.as_deref())? {
+        clean_fp.brand = Some(brand);
+    }
+    clean_fp.disable_spoofing = normalize_disable_spoofing(clean_fp.disable_spoofing)?;
+    let fp = generate_fingerprint_defaults(name, Some(clean_fp), proxy, timezone.as_deref());
+    Ok((user_agent, timezone, fp))
+}
+
+#[utoipa::path(
+    tag = "Browsers",
+    post,
+    path = "/api/v1/browsers/batch",
+    operation_id = "batch_create_browsers",
+    summary = "Batch create randomized browser profiles",
+    description = "Generates 1 to 50 isolated profiles on the backend with consistent OS, hardware, User-Agent, and locale matrices.",
+    request_body = BatchCreateBrowsersRequest,
+    responses(
+        (status = 200, description = "Batch browser profiles created", body = BatchCreateBrowsersResponse),
+        (status = 400, description = "Invalid count, OS platform, preset, or proxyId", body = crate::core::error::ApiErrorResponse),
+        (status = 500, description = "Database write error", body = crate::core::error::ApiErrorResponse)
+    )
+)]
+pub async fn batch_create_browsers(
+    State(state): State<AppState>,
+    Json(req): Json<BatchCreateBrowsersRequest>,
+) -> Result<Json<BatchCreateBrowsersResponse>, ApiError> {
+    if req.count == 0 || req.count > 50 {
+        return Err(ApiError::BadRequest(
+            "Batch count must be between 1 and 50".to_string(),
+        ));
+    }
+
+    let requested_os = normalize_os_platform(req.os_platform.as_deref())?;
+    let requested_ws = validate_optional_workspace_id(req.workspace_id.as_deref())?;
+    let proxy_id = trim_opt_str(req.proxy_id.as_deref());
+    if let Some(ref pid) = proxy_id
+        && !is_valid_id(pid)
+    {
+        return Err(ApiError::BadRequest("Invalid proxyId".to_string()));
+    }
+    let group_name =
+        trim_opt_str(req.group_name.as_deref()).unwrap_or_else(|| "default".to_string());
+    let name_prefix =
+        trim_opt_str(req.name_prefix.as_deref()).unwrap_or_else(|| "Profile".to_string());
+    let stamp = &uuid::Uuid::new_v4().simple().to_string()[..4];
+
+    let mut planned = Vec::with_capacity(req.count as usize);
+    for idx in 0..req.count {
+        let id = format!("prf_{}", &uuid::Uuid::new_v4().simple().to_string()[..12]);
+        let name = format!("{name_prefix} {stamp}-{}", idx + 1);
+        let validated_name = validate_name(&name)?;
+
+        let (user_agent, timezone, fp) = if req.preset.is_some() {
+            resolve_profile_fingerprint_and_locale(
+                &validated_name,
+                req.preset.as_deref(),
+                None,
+                None,
+                None,
+                req.webrtc_mode
+                    .clone()
+                    .map(|m| crate::infrastructure::db::FingerprintConfig {
+                        webrtc_mode: Some(m),
+                        ..Default::default()
+                    }),
+                true,
+            )?
+        } else {
+            let generated = randomize_profile(RandomizeInput {
+                os_platform: requested_os.clone(),
+                user_agent: None,
+                timezone: None,
+                webrtc_mode: req.webrtc_mode.clone(),
+                overrides: None,
+            })?;
+            (
+                Some(generated.user_agent),
+                Some(generated.timezone),
+                generated.fingerprint,
+            )
+        };
+
+        planned.push((id, validated_name, user_agent, timezone, fp));
+    }
+
+    let (records, settings, workspace_id) = state
+        .db
+        .write(move |db| {
+            let ws_id = resolve_workspace_id_in_db(db, requested_ws.as_deref())?;
+            let empty_vec: Vec<String> = Vec::new();
+            let mut inserted = Vec::with_capacity(planned.len());
+
+            for (id, name, ua, tz, fp) in &planned {
+                db.browsers()
+                    .create_browser_record(&CreateBrowserRecord {
+                        id,
+                        workspace_id: &ws_id,
+                        name,
+                        group_name: Some(&group_name),
+                        tags: Some(&empty_vec),
+                        user_agent: ua.as_deref(),
+                        timezone: tz.as_deref(),
+                        proxy: None,
+                        proxy_id: proxy_id.as_deref(),
+                        extensions: Some(&empty_vec),
+                        fingerprint_config: Some(fp),
+                        startup_flags: Some(&empty_vec),
+                        startup_urls: Some(&empty_vec),
+                    })
+                    .map_err(|e| ApiError::DatabaseError(e.to_string()))?;
+
+                if let Some(rec) = db
+                    .browsers()
+                    .get_browser(id)
+                    .map_err(|e| ApiError::DatabaseError(e.to_string()))?
+                {
+                    inserted.push(rec);
+                }
+            }
+
+            let settings = db.settings().get_settings().unwrap_or_default();
+            Ok((inserted, settings, ws_id))
+        })
+        .await?;
+
+    let created: Vec<BrowserResponse> = records
+        .into_iter()
+        .map(|b| build_browser_response(b, &settings, false, None, None, &state.config.data_dir))
+        .collect();
+    let count = created.len();
+
+    emit_browser_event(
+        &state,
+        "batch_created",
+        "batch",
+        &workspace_id,
+        Some(json!({ "count": count })),
+    );
+
+    Ok(Json(BatchCreateBrowsersResponse {
+        success: true,
+        count,
+        created,
     }))
 }
 
@@ -1154,13 +1369,7 @@ pub async fn unbind_browser(
         )));
     }
 
-    emit_browser_event(
-        &state,
-        "unbind",
-        &id,
-        &profile.workspace_id,
-        None,
-    );
+    emit_browser_event(&state, "unbind", &id, &profile.workspace_id, None);
 
     Ok(Json(UnbindBrowserResponse {
         success: true,

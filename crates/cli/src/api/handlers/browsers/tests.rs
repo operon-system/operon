@@ -537,3 +537,84 @@ async fn list_browsers_filters_pooled_proxy_and_paginates_in_sql() {
     assert_eq!(proxied.len(), 1);
     assert_eq!(proxied[0].id, "prf_c");
 }
+
+#[tokio::test]
+async fn test_single_create_randomizes_with_coherent_ua_brand_and_locale() {
+    let state = create_test_state();
+    seed_test_workspaces(&state, &["ws_rand"]).await;
+
+    let res = create_browser(
+        State(state),
+        Json(CreateBrowserRequest {
+            workspace_id: Some("ws_rand".to_string()),
+            name: "API Minimal Profile".to_string(),
+            ..Default::default()
+        }),
+    )
+    .await
+    .unwrap();
+
+    let browser = res.0.browser.expect("created browser response");
+    assert!(browser.fingerprint_config.seed.unwrap_or(0) > 0);
+    assert_eq!(browser.fingerprint_config.brand.as_deref(), Some("Chrome"));
+    assert!(browser.fingerprint_config.brand_version.is_some());
+    assert!(browser.user_agent.is_some());
+    assert!(browser.timezone.is_some());
+    assert!(browser.fingerprint_config.lang.is_some());
+}
+
+#[tokio::test]
+async fn test_batch_create_browsers_enforces_bounds_and_diversity() {
+    let state = create_test_state();
+    seed_test_workspaces(&state, &["ws_batch"]).await;
+
+    let zero_err = batch_create_browsers(
+        State(state.clone()),
+        Json(BatchCreateBrowsersRequest {
+            count: 0,
+            ..Default::default()
+        }),
+    )
+    .await
+    .unwrap_err();
+    assert!(matches!(zero_err, ApiError::BadRequest(_)));
+
+    let over_err = batch_create_browsers(
+        State(state.clone()),
+        Json(BatchCreateBrowsersRequest {
+            count: 51,
+            ..Default::default()
+        }),
+    )
+    .await
+    .unwrap_err();
+    assert!(matches!(over_err, ApiError::BadRequest(_)));
+
+    let mac_batch = batch_create_browsers(
+        State(state.clone()),
+        Json(BatchCreateBrowsersRequest {
+            count: 8,
+            os_platform: Some("macos".to_string()),
+            workspace_id: Some("ws_batch".to_string()),
+            name_prefix: Some("MacBatch".to_string()),
+            ..Default::default()
+        }),
+    )
+    .await
+    .unwrap();
+
+    assert!(mac_batch.0.success);
+    assert_eq!(mac_batch.0.count, 8);
+    assert_eq!(mac_batch.0.created.len(), 8);
+    let mut seeds = std::collections::HashSet::new();
+    for item in &mac_batch.0.created {
+        assert_eq!(
+            item.fingerprint_config.os_platform.as_deref(),
+            Some("macos")
+        );
+        assert_eq!(item.fingerprint_config.device_pixel_ratio, Some(2.0));
+        assert!(item.user_agent.as_deref().unwrap().contains("Macintosh"));
+        seeds.insert(item.fingerprint_config.seed.unwrap());
+    }
+    assert!(seeds.len() >= 6);
+}

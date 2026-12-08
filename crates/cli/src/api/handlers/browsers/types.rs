@@ -369,6 +369,9 @@ pub struct CreateBrowserRequest {
     /// Optional antidetect fingerprint overrides
     #[serde(default)]
     pub fingerprint_config: Option<FingerprintConfig>,
+    /// Randomize omitted hardware, display, locale, and User-Agent fields via backend matrix (defaults to true)
+    #[serde(default)]
+    pub randomize: Option<bool>,
     /// Optional extra Chromium startup flags
     #[serde(default)]
     pub startup_flags: Option<Vec<String>>,
@@ -479,4 +482,42 @@ pub struct UpdateBrowserResponse {
 pub struct DeleteBrowserResponse {
     pub success: bool,
     pub message: String,
+}
+
+#[derive(Debug, Deserialize, ToSchema, Default)]
+#[serde(rename_all = "camelCase")]
+/// Request payload for batch creating randomized browser profiles
+pub struct BatchCreateBrowsersRequest {
+    /// Number of profiles to generate (1..=50)
+    pub count: u32,
+    /// Optional OS filter (`auto`, `windows`, `macos`, `linux`)
+    #[serde(default)]
+    pub os_platform: Option<String>,
+    /// Optional coherent hardware preset ID
+    #[serde(default)]
+    pub preset: Option<String>,
+    /// Optional display name prefix (defaults to "Profile")
+    #[serde(default)]
+    pub name_prefix: Option<String>,
+    /// Optional group folder name (defaults to "default")
+    #[serde(default)]
+    pub group_name: Option<String>,
+    /// Optional owning workspace UUID
+    #[serde(default)]
+    pub workspace_id: Option<String>,
+    /// Optional Proxy Pool ID applied to generated profiles
+    #[serde(default)]
+    pub proxy_id: Option<String>,
+    /// Optional WebRTC policy (`proxy_shielded`, `disabled`, `default`)
+    #[serde(default)]
+    pub webrtc_mode: Option<String>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+/// Response payload returned from batch browser creation
+pub struct BatchCreateBrowsersResponse {
+    pub success: bool,
+    pub count: usize,
+    pub created: Vec<BrowserResponse>,
 }

@@ -461,6 +461,58 @@
         }
       }
     },
+    "/api/v1/browsers/batch": {
+      "post": {
+        "tags": [
+          "Browsers"
+        ],
+        "summary": "Batch create randomized browser profiles",
+        "description": "Generates 1 to 50 isolated profiles on the backend with consistent OS, hardware, User-Agent, and locale matrices.",
+        "operationId": "batch_create_browsers",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BatchCreateBrowsersRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Batch browser profiles created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BatchCreateBrowsersResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid count, OS platform, preset, or proxyId",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Database write error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/browsers/batch/delete": {
       "post": {
         "tags": [
@@ -3565,6 +3617,94 @@
           }
         }
       },
+      "BatchCreateBrowsersRequest": {
+        "type": "object",
+        "description": "Request payload for batch creating randomized browser profiles",
+        "required": [
+          "count"
+        ],
+        "properties": {
+          "count": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Number of profiles to generate (1..=50)",
+            "minimum": 0
+          },
+          "groupName": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional group folder name (defaults to \"default\")"
+          },
+          "namePrefix": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional display name prefix (defaults to \"Profile\")"
+          },
+          "osPlatform": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional OS filter (`auto`, `windows`, `macos`, `linux`)"
+          },
+          "preset": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional coherent hardware preset ID"
+          },
+          "proxyId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional Proxy Pool ID applied to generated profiles"
+          },
+          "webrtcMode": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional WebRTC policy (`proxy_shielded`, `disabled`, `default`)"
+          },
+          "workspaceId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional owning workspace UUID"
+          }
+        }
+      },
+      "BatchCreateBrowsersResponse": {
+        "type": "object",
+        "description": "Response payload returned from batch browser creation",
+        "required": [
+          "success",
+          "count",
+          "created"
+        ],
+        "properties": {
+          "count": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "created": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BrowserResponse"
+            }
+          },
+          "success": {
+            "type": "boolean"
+          }
+        }
+      },
       "BatchDeleteBrowsersRequest": {
         "type": "object",
         "required": [
@@ -4654,6 +4794,13 @@
             ],
             "description": "Optional Proxy Pool ID"
           },
+          "randomize": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Randomize omitted hardware, display, locale, and User-Agent fields via backend matrix (defaults to true)"
+          },
           "startupFlags": {
             "type": [
               "array",
@@ -5182,6 +5329,18 @@
               "null"
             ]
           },
+          "brand": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "brandVersion": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "deviceMemoryGb": {
             "type": [
               "integer",
@@ -5196,6 +5355,15 @@
               "null"
             ],
             "format": "float"
+          },
+          "disableSpoofing": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            }
           },
           "hardwareConcurrency": {
             "type": [

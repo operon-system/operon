@@ -305,6 +305,7 @@ pub fn reset_and_seed(db: &OperonDb, workspace_id: &str, clear_all: bool) -> Res
             noise_level: Some("balanced".to_string()),
             lang: Some("en-US".to_string()),
             accept_lang: Some("en-US,en;q=0.9".to_string()),
+            ..Default::default()
         };
 
         browsers_repo.create_browser_record(&CreateBrowserRecord {

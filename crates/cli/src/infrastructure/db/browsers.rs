@@ -31,6 +31,12 @@ pub struct FingerprintConfig {
     pub lang: Option<String>,
     #[serde(default)]
     pub accept_lang: Option<String>,
+    #[serde(default)]
+    pub brand: Option<String>,
+    #[serde(default)]
+    pub brand_version: Option<String>,
+    #[serde(default)]
+    pub disable_spoofing: Option<Vec<String>>,
 }
 
 #[derive(Debug, Serialize, Deserialize, ToSchema, Clone)]

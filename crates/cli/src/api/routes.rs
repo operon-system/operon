@@ -6,8 +6,8 @@ use crate::api::handlers::browser_ops::{
     list_trashed_browsers, restore_browser,
 };
 use crate::api::handlers::browsers::{
-    auto_detect_browsers, batch_delete_browsers, clear_browser_activity, clone_browser,
-    create_browser, delete_browser, get_browser_detail, get_browsers, import_csv,
+    auto_detect_browsers, batch_create_browsers, batch_delete_browsers, clear_browser_activity,
+    clone_browser, create_browser, delete_browser, get_browser_detail, get_browsers, import_csv,
     list_browser_activity, move_browser, patch_browser, probe_browser_proxy, set_default_browser,
     sideload_extension, start_browser, stop_browser, unbind_browser, update_browser,
     update_browser_extensions,
@@ -80,6 +80,7 @@ use utoipa_swagger_ui::SwaggerUi;
         crate::api::handlers::browsers::move_browser,
         crate::api::handlers::browsers::unbind_browser,
         crate::api::handlers::browsers::probe_browser_proxy,
+        crate::api::handlers::browsers::batch_create_browsers,
         crate::api::handlers::browsers::batch_delete_browsers,
         crate::api::handlers::browsers::start_browser,
         crate::api::handlers::browsers::stop_browser,
@@ -168,6 +169,8 @@ use utoipa_swagger_ui::SwaggerUi;
             crate::api::handlers::browsers::UnbindBrowserResponse,
             crate::api::handlers::browsers::ProbeProxyRequest,
             crate::api::handlers::browsers::ProbeProxyResponse,
+            crate::api::handlers::browsers::BatchCreateBrowsersRequest,
+            crate::api::handlers::browsers::BatchCreateBrowsersResponse,
             crate::api::handlers::browsers::BatchDeleteBrowsersRequest,
             crate::api::handlers::browsers::BatchDeleteFailure,
             crate::api::handlers::browsers::BatchDeleteBrowsersResponse,
@@ -293,6 +296,7 @@ pub fn create_router(state: crate::AppState) -> Router {
         .route("/browsers/trash", get(list_trashed_browsers))
         .route("/browsers/auto-detect", post(auto_detect_browsers))
         .route("/browsers/proxy/probe", post(probe_browser_proxy))
+        .route("/browsers/batch", post(batch_create_browsers))
         .route("/browsers/batch/delete", post(batch_delete_browsers))
         .route("/browsers/sessions", delete(kill_browsers))
         .route(

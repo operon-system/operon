@@ -186,6 +186,9 @@ pub fn generate_fingerprint_defaults(
             .or_else(|| Some("balanced".to_string())),
         lang: provided.lang.or(generated.lang),
         accept_lang: provided.accept_lang.or(generated.accept_lang),
+        brand: provided.brand.or(generated.browser_brand),
+        brand_version: provided.brand_version,
+        disable_spoofing: provided.disable_spoofing,
     }
 }
 
@@ -212,6 +215,12 @@ pub fn apply_preset_config(
     fp.screen_width = Some(spec.screen_width);
     fp.screen_height = Some(spec.screen_height);
     fp.device_pixel_ratio = Some(spec.device_pixel_ratio);
+    if fp.brand.is_none() {
+        fp.brand = Some(spec.browser_brand.to_string());
+    }
+    if fp.brand_version.is_none() {
+        fp.brand_version = Some(browser::resolver::get_active_version());
+    }
     let next_ua = user_agent.or_else(|| Some(spec.user_agent.to_string()));
     Ok((next_ua, Some(fp)))
 }
@@ -235,11 +244,25 @@ pub fn push_antidetect_args(
     {
         args.push(format!("--fingerprint-platform-version={}", ver.trim()));
     }
+    if let Some(ref brand) = fp.brand
+        && !brand.trim().is_empty()
+    {
+        args.push(format!("--fingerprint-brand={}", brand.trim()));
+    }
+    if let Some(ref brand_ver) = fp.brand_version
+        && !brand_ver.trim().is_empty()
+    {
+        args.push(format!("--fingerprint-brand-version={}", brand_ver.trim()));
+    }
     if let Some(cores) = fp.hardware_concurrency {
         args.push(format!("--fingerprint-hardware-concurrency={}", cores));
     }
-    if let Some(ram) = fp.device_memory_gb {
-        args.push(format!("--fingerprint-device-memory={}", ram));
+    if let Some(ref targets) = fp.disable_spoofing {
+        if !targets.is_empty() {
+            args.push(format!("--disable-spoofing={}", targets.join(",")));
+        }
+    } else if fp.noise_level.as_deref() == Some("off") {
+        args.push("--disable-spoofing=font,audio,canvas,clientrects,gpu".to_string());
     }
     if let Some(ref lang) = fp.lang
         && !lang.trim().is_empty()
@@ -289,14 +312,25 @@ mod tests {
     fn push_antidetect_args_respects_grid_and_webrtc() {
         let fp = FingerprintConfig {
             seed: Some(42),
+            brand: Some("Chrome".to_string()),
+            brand_version: Some("148.0.7778.215".to_string()),
             screen_width: Some(1280),
             screen_height: Some(720),
             webrtc_mode: Some("proxy_shielded".to_string()),
+            noise_level: Some("off".to_string()),
             ..Default::default()
         };
         let mut args = Vec::new();
         push_antidetect_args(&mut args, &fp, true, false);
         assert!(args.contains(&"--fingerprint=42".to_string()));
+        assert!(args.contains(&"--fingerprint-brand=Chrome".to_string()));
+        assert!(args.contains(&"--fingerprint-brand-version=148.0.7778.215".to_string()));
+        assert!(args.contains(&"--disable-spoofing=font,audio,canvas,clientrects,gpu".to_string()));
+        assert!(
+            !args
+                .iter()
+                .any(|a| a.starts_with("--fingerprint-device-memory="))
+        );
         assert!(args.contains(&"--window-size=1280,720".to_string()));
         assert!(args.contains(&"--disable-non-proxied-udp".to_string()));
 
