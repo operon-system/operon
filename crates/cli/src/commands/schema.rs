@@ -70,10 +70,7 @@ pub async fn handle(
                             "Antidetect Chromium Runtime (browser.schema.json)",
                         ),
                         ("daemon", "Local Daemon (daemon.schema.json)"),
-                        (
-                            "system",
-                            "Machine Identity (system.schema.json)",
-                        ),
+                        ("system", "Machine Identity (system.schema.json)"),
                     ];
                     let opts: Vec<ClackOption> = services
                         .iter()

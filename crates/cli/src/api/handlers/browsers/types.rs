@@ -516,9 +516,21 @@ pub struct BatchCreateBrowsersRequest {
     /// Optional owning workspace UUID
     #[serde(default)]
     pub workspace_id: Option<String>,
+    /// Optional tags applied to every generated profile
+    #[serde(default)]
+    pub tags: Option<Vec<String>>,
+    /// Optional list of custom proxy URIs assigned round-robin across generated profiles
+    #[serde(default)]
+    pub proxies: Option<Vec<String>>,
     /// Optional Proxy Pool ID applied to generated profiles
     #[serde(default)]
     pub proxy_id: Option<String>,
+    /// Optional Chromium driver version override
+    #[serde(default)]
+    pub runtime_version: Option<String>,
+    /// Optional initial URLs opened on launch
+    #[serde(default)]
+    pub startup_urls: Option<Vec<String>>,
     /// Optional WebRTC policy (`proxy_shielded`, `disabled`, `default`)
     #[serde(default)]
     pub webrtc_mode: Option<String>,

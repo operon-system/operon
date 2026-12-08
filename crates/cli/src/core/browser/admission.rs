@@ -8,20 +8,41 @@ use std::time::{Duration, Instant};
 use tokio::sync::Mutex;
 
 pub struct AdmissionState {
+    queue_gate: Mutex<()>,
     last_launch: Mutex<Option<Instant>>,
     pending_launches: Arc<AtomicU32>,
+    sys: Mutex<sysinfo::System>,
 }
 
 impl AdmissionState {
     pub fn new() -> Self {
+        let mut sys = sysinfo::System::new();
+        sys.refresh_memory();
+        sys.refresh_cpu_all();
         Self {
+            queue_gate: Mutex::new(()),
             last_launch: Mutex::new(None),
             pending_launches: Arc::new(AtomicU32::new(0)),
+            sys: Mutex::new(sys),
         }
     }
 
     pub fn pending_count(&self) -> u32 {
         self.pending_launches.load(Ordering::SeqCst)
+    }
+
+    async fn sample_host_metrics(&self, wait_min_interval: bool) -> (usize, u64, u64, f32) {
+        if wait_min_interval {
+            tokio::time::sleep(sysinfo::MINIMUM_CPU_UPDATE_INTERVAL).await;
+        }
+        let mut sys = self.sys.lock().await;
+        sys.refresh_memory();
+        sys.refresh_cpu_all();
+        let host_threads = sys.cpus().len().max(1);
+        let total_mem = sys.total_memory();
+        let available_mb = sys.available_memory() / (1024 * 1024);
+        let cpu_percent = sys.global_cpu_usage();
+        (host_threads, total_mem, available_mb, cpu_percent)
     }
 
     pub async fn reserve_slot_with_metrics(
@@ -99,7 +120,7 @@ impl GridSlotAllocator {
     pub fn allocate_for_live_ids(
         &mut self,
         browser_id: &str,
-        grid: &GridSettings,
+        _grid: &GridSettings,
         live_ids: &HashSet<String>,
     ) -> u32 {
         self.slots
@@ -107,17 +128,39 @@ impl GridSlotAllocator {
         if let Some(&existing) = self.slots.get(browser_id) {
             return existing;
         }
-        let total = grid.matrix.columns.max(1) * grid.matrix.rows.max(1);
         let used: HashSet<u32> = self.slots.values().copied().collect();
-        let slot = (0..total)
+        let slot = (0u32..)
             .find(|candidate| !used.contains(candidate))
-            .unwrap_or(self.slots.len() as u32);
+            .unwrap_or(0);
         self.slots.insert(browser_id.to_string(), slot);
         slot
     }
 
     pub fn release(&mut self, browser_id: &str) {
         self.slots.remove(browser_id);
+    }
+
+    /// Computes non-overlapping CDP teleport targets for all ordered live session IDs.
+    pub fn build_live_teleport_plan(
+        &mut self,
+        grid: &GridSettings,
+        live_sessions: &[(String, String)],
+    ) -> Vec<(String, String, i32, i32, u32, u32)> {
+        let live_set: HashSet<String> = live_sessions.iter().map(|(id, _)| id.clone()).collect();
+        self.slots.retain(|id, _| live_set.contains(id));
+
+        let total = live_sessions.len().max(1);
+        let mut plan = Vec::with_capacity(live_sessions.len());
+        let mut ordered = live_sessions.to_vec();
+        ordered.sort_by_key(|(id, _)| self.slots.get(id).copied().unwrap_or(u32::MAX));
+
+        for (dense_idx, (id, ws_url)) in ordered.into_iter().enumerate() {
+            let slot_idx = dense_idx as u32;
+            self.slots.insert(id.clone(), slot_idx);
+            let (left, top, width, height) = grid.calculate_slot_bounds_for_count(slot_idx, total);
+            plan.push((id, ws_url, left, top, width, height));
+        }
+        plan
     }
 }
 
@@ -148,11 +191,19 @@ impl Drop for GridSlotGuard {
     }
 }
 
-pub async fn reserve_grid_slot(browser_id: &str, grid: &GridSettings) -> (GridSlotGuard, u32) {
+pub async fn reserve_grid_slot(
+    browser_id: &str,
+    grid: &GridSettings,
+) -> (GridSlotGuard, u32, usize) {
     let mut live_ids: HashSet<String> = browser_registry().read().await.keys().cloned().collect();
     for id in connected_browsers().read().await.iter() {
         live_ids.insert(id.clone());
     }
+    let active_after = if live_ids.contains(browser_id) {
+        live_ids.len().max(1)
+    } else {
+        live_ids.len() + 1
+    };
     let slot = {
         let mut allocator = global_grid_slots().lock().await;
         allocator.allocate_for_live_ids(browser_id, grid, &live_ids)
@@ -163,6 +214,7 @@ pub async fn reserve_grid_slot(browser_id: &str, grid: &GridSettings) -> (GridSl
             armed: true,
         },
         slot,
+        active_after,
     )
 }
 
@@ -171,12 +223,14 @@ pub async fn release_grid_slot(browser_id: &str) {
     allocator.release(browser_id);
 }
 
-pub fn apply_grid_launch_args(
+pub fn apply_grid_launch_args_for_count(
     args: &mut Vec<String>,
     grid: &GridSettings,
     slot_index: u32,
+    active_count: usize,
 ) -> (i32, i32, u32, u32) {
-    let (pos_x, pos_y, slot_w, slot_h) = grid.calculate_slot_bounds(slot_index);
+    let (pos_x, pos_y, slot_w, slot_h) =
+        grid.calculate_slot_bounds_for_count(slot_index, active_count);
     args.retain(|a| !a.starts_with("--window-position=") && !a.starts_with("--window-size="));
     args.push(format!("--window-position={pos_x},{pos_y}"));
     args.push(format!("--window-size={slot_w},{slot_h}"));
@@ -191,6 +245,48 @@ pub fn apply_grid_launch_args(
         ));
     }
     (pos_x, pos_y, slot_w, slot_h)
+}
+
+pub fn apply_grid_launch_args(
+    args: &mut Vec<String>,
+    grid: &GridSettings,
+    slot_index: u32,
+) -> (i32, i32, u32, u32) {
+    apply_grid_launch_args_for_count(
+        args,
+        grid,
+        slot_index,
+        (grid.matrix.columns.max(1) * grid.matrix.rows.max(1)) as usize,
+    )
+}
+
+/// Computes non-overlapping CDP bounds for all running sessions and teleports them concurrently.
+pub async fn teleport_live_grid_windows(grid: &GridSettings) -> (usize, usize, (u32, u32)) {
+    let sessions: Vec<(String, String)> = {
+        let guard = browser::browser_sessions().read().await;
+        guard
+            .iter()
+            .filter(|(_, s)| !s.ws_url.trim().is_empty() && !s.ws_url.starts_with("zero-port"))
+            .map(|(id, s)| (id.clone(), s.ws_url.clone()))
+            .collect()
+    };
+    if sessions.is_empty() {
+        return (0, 0, grid.calculate_grid_dimensions(0));
+    }
+
+    let dims = grid.calculate_grid_dimensions(sessions.len());
+    let plan = {
+        let mut allocator = global_grid_slots().lock().await;
+        allocator.build_live_teleport_plan(grid, &sessions)
+    };
+    let targets: Vec<(String, i32, i32, u32, u32)> = plan
+        .into_iter()
+        .map(|(_, ws_url, x, y, w, h)| (ws_url, x, y, w, h))
+        .collect();
+    let results = browser::teleport_browser_windows_batch(targets).await;
+    let tiled = results.iter().filter(|(_, r)| r.is_ok()).count();
+    let failed = results.len().saturating_sub(tiled);
+    (tiled, failed, dims)
 }
 
 /// Evaluates session count, free RAM, and CPU utilization limits before spawning Chromium.
@@ -230,42 +326,69 @@ pub fn evaluate_hardware_limits(
     Ok(())
 }
 
-/// Atomically enforces session cap, RAM/CPU guardrails, and sequential launch staggering.
+/// Atomically enforces session cap, RAM/CPU guardrails, and sequential FIFO launch stagger queue.
 /// Caller must hold the returned `LaunchSlotGuard` across `BrowserManager::launch()`.
 pub async fn check_and_reserve_launch_slot(
     settings: &BrowsersSettings,
 ) -> Result<LaunchSlotGuard, ApiError> {
-    let active_sessions = browser_registry().read().await.len() as u32;
-    let mut sys = sysinfo::System::new();
-    sys.refresh_memory();
-    sys.refresh_cpu_all();
+    let admission = global_admission();
+    let _queue_guard = admission.queue_gate.lock().await;
 
-    let host_threads = sys.cpus().len().max(1);
-    let total_mem = sys.total_memory();
-    let available_mb = sys.available_memory() / (1024 * 1024);
+    // Respect launch stagger before sampling CPU/RAM so queued starts settle naturally.
+    let stagger_ms = settings.resources.launch_stagger_ms.min(10_000);
+    if stagger_ms > 0 {
+        let wait_for = {
+            let last = admission.last_launch.lock().await;
+            last.and_then(|prev| {
+                Duration::from_millis(u64::from(stagger_ms)).checked_sub(prev.elapsed())
+            })
+        };
+        if let Some(remaining) = wait_for {
+            tokio::time::sleep(remaining).await;
+        }
+    }
 
-    let first_cpu = sys.global_cpu_usage();
-    let effective_cpu = if settings.resources.max_cpu_percent > 0
-        && first_cpu >= f32::from(settings.resources.max_cpu_percent)
-    {
-        // Average two short samples (200ms apart) so brief OS spikes do not block valid starts.
-        tokio::time::sleep(Duration::from_millis(200)).await;
-        sys.refresh_cpu_all();
-        (first_cpu + sys.global_cpu_usage()) / 2.0
-    } else {
-        first_cpu
-    };
+    // Retry briefly in queue when transient launch CPU spikes exceed max_cpu_percent.
+    const MAX_CPU_QUEUE_WAIT_ATTEMPTS: usize = 6;
+    let retry_sleep = Duration::from_millis(u64::from(stagger_ms).clamp(500, 1_500));
 
-    global_admission()
-        .reserve_slot_with_metrics(
-            settings,
-            active_sessions,
-            host_threads,
-            total_mem,
-            available_mb,
-            effective_cpu,
-        )
-        .await
+    for attempt in 0..=MAX_CPU_QUEUE_WAIT_ATTEMPTS {
+        let active_sessions = browser_registry().read().await.len() as u32;
+        let (host_threads, total_mem, available_mb, first_cpu) =
+            admission.sample_host_metrics(false).await;
+
+        let effective_cpu = if settings.resources.max_cpu_percent > 0
+            && first_cpu >= f32::from(settings.resources.max_cpu_percent)
+        {
+            // Discard stale baseline and read a fresh CPU window over MINIMUM_CPU_UPDATE_INTERVAL.
+            let (_, _, _, fresh_cpu) = admission.sample_host_metrics(true).await;
+            fresh_cpu
+        } else {
+            first_cpu
+        };
+
+        match admission
+            .reserve_slot_with_metrics(
+                settings,
+                active_sessions,
+                host_threads,
+                total_mem,
+                available_mb,
+                effective_cpu,
+            )
+            .await
+        {
+            Ok(guard) => return Ok(guard),
+            Err(ApiError::TooManyRequests(msg))
+                if attempt < MAX_CPU_QUEUE_WAIT_ATTEMPTS && msg.contains("CPU load") =>
+            {
+                tokio::time::sleep(retry_sleep).await;
+            }
+            Err(err) => return Err(err),
+        }
+    }
+
+    unreachable!("loop returns before exhausting MAX_CPU_QUEUE_WAIT_ATTEMPTS")
 }
 
 /// Builds Chromium CLI flags from `BrowsersSettings` engine, resource, optimization, and network fields.
@@ -458,5 +581,28 @@ mod tests {
         assert_eq!(y, 8);
         assert!(args.contains(&format!("--window-position={x},{y}")));
         assert!(args.contains(&format!("--window-size={w},{h}")));
+    }
+
+    #[tokio::test]
+    async fn check_and_reserve_launch_slot_queues_and_staggers_sequential_starts() {
+        let mut settings = BrowsersSettings::default();
+        settings.resources.max_concurrent_sessions = 4;
+        settings.resources.min_free_memory_mb = 0;
+        settings.resources.max_cpu_percent = 0;
+        settings.resources.launch_stagger_ms = 50;
+
+        let t0 = Instant::now();
+        let g1 = check_and_reserve_launch_slot(&settings)
+            .await
+            .expect("first queued launch must pass");
+        let g2 = check_and_reserve_launch_slot(&settings)
+            .await
+            .expect("second queued launch must pass after stagger");
+        assert!(
+            t0.elapsed() >= Duration::from_millis(40),
+            "sequential queue must wait at least launch_stagger_ms"
+        );
+        drop(g2);
+        drop(g1);
     }
 }

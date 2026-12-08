@@ -406,6 +406,170 @@
         }
       }
     },
+    "/api/v1/browsers/activity": {
+      "get": {
+        "tags": [
+          "Browsers"
+        ],
+        "summary": "List collected activity logs across browser profiles in a workspace",
+        "description": "Returns collected page visits, session start/stop lifecycle events, and stealth check logs across matching profiles (newest first).",
+        "operationId": "list_workspace_browser_activity",
+        "parameters": [
+          {
+            "name": "workspaceId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "browserId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "eventType",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 0
+            },
+            "example": 500
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Workspace browser activity logs",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserActivityListResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid filter ID",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Browsers"
+        ],
+        "summary": "Clear collected activity logs across a workspace or profile",
+        "operationId": "clear_workspace_browser_activity",
+        "parameters": [
+          {
+            "name": "workspaceId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "browserId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Cleared browser activity logs",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClearBrowserActivityResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid workspace or browser ID",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/browsers/activity/batch/delete": {
+      "post": {
+        "tags": [
+          "Browsers"
+        ],
+        "summary": "Delete selected browser activity log rows by ID",
+        "operationId": "batch_delete_browser_activity",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BatchDeleteBrowserActivityRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Deleted selected activity logs",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClearBrowserActivityResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/browsers/auto-detect": {
       "post": {
         "tags": [
@@ -653,6 +817,38 @@
         }
       }
     },
+    "/api/v1/browsers/drivers/{version}/cancel": {
+      "post": {
+        "tags": [
+          "Browsers"
+        ],
+        "summary": "Cancel an in-flight browser driver download",
+        "operationId": "cancel_browser_driver_download",
+        "parameters": [
+          {
+            "name": "version",
+            "in": "path",
+            "description": "Target driver version or active alias",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Cancellation signal delivered",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DriverActionResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/browsers/drivers/{version}/install": {
       "post": {
         "tags": [
@@ -730,6 +926,37 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/browsers/grid/tile": {
+      "post": {
+        "tags": [
+          "Browsers"
+        ],
+        "summary": "Arrange all running browser windows across screen grid cells via CDP",
+        "operationId": "tile_browser_windows",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TileBrowserWindowsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Running windows teleported cleanly into grid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TileBrowserWindowsResponse"
                 }
               }
             }
@@ -3693,12 +3920,49 @@
             ],
             "description": "Optional coherent hardware preset ID"
           },
+          "proxies": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "Optional list of custom proxy URIs assigned round-robin across generated profiles"
+          },
           "proxyId": {
             "type": [
               "string",
               "null"
             ],
             "description": "Optional Proxy Pool ID applied to generated profiles"
+          },
+          "runtimeVersion": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional Chromium driver version override"
+          },
+          "startupUrls": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "Optional initial URLs opened on launch"
+          },
+          "tags": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "Optional tags applied to every generated profile"
           },
           "webrtcMode": {
             "type": [
@@ -3737,6 +4001,21 @@
           },
           "success": {
             "type": "boolean"
+          }
+        }
+      },
+      "BatchDeleteBrowserActivityRequest": {
+        "type": "object",
+        "required": [
+          "ids"
+        ],
+        "properties": {
+          "ids": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            }
           }
         }
       },
@@ -3896,6 +4175,12 @@
           "browserId": {
             "type": "string"
           },
+          "browserName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "createdAt": {
             "type": "string"
           },
@@ -3926,6 +4211,12 @@
             ]
           },
           "url": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "workspaceId": {
             "type": [
               "string",
               "null"
@@ -4238,6 +4529,7 @@
               "extraFlags": [],
               "headless": false,
               "runtimeVersion": null,
+              "startUrl": null,
               "type": "chromium",
               "userAgent": null
             }
@@ -4266,7 +4558,8 @@
               "matrix": {
                 "columns": 3,
                 "rows": 2
-              }
+              },
+              "mode": "auto"
             }
           },
           "lifecycle": {
@@ -4340,6 +4633,7 @@
             "extraFlags": [],
             "headless": false,
             "runtimeVersion": null,
+            "startUrl": "https://www.google.com",
             "type": "chromium",
             "userAgent": null
           },
@@ -5483,6 +5777,14 @@
             "description": "Optional installed antidetect runtime version under ~/.operon/browser/runtimes/",
             "default": null
           },
+          "startUrl": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional default URL opened when starting profiles that do not define startup URLs",
+            "default": null
+          },
           "type": {
             "type": "string",
             "description": "Locked antidetect engine identifier (\"chromium\")",
@@ -5726,6 +6028,47 @@
               "columns": 3,
               "rows": 2
             }
+          },
+          "mode": {
+            "type": "string",
+            "description": "Layout mode: \"auto\" (fit live window count) or \"fixed\" (use matrix columns x rows)",
+            "default": "auto"
+          }
+        }
+      },
+      "GridWorkArea": {
+        "type": "object",
+        "description": "Optional host display work-area bounds reported by UI (`screen.avail*`).",
+        "properties": {
+          "offsetX": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          },
+          "offsetY": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          },
+          "screenHeight": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 0
+          },
+          "screenWidth": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 0
           }
         }
       },
@@ -6936,6 +7279,16 @@
               "format": "int32",
               "minimum": 0
             }
+          },
+          "workArea": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/GridWorkArea"
+              }
+            ]
           }
         },
         "example": {
@@ -7184,6 +7537,54 @@
           },
           "workspaceId": {
             "type": "string"
+          }
+        }
+      },
+      "TileBrowserWindowsRequest": {
+        "type": "object",
+        "properties": {
+          "workArea": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/GridWorkArea"
+              }
+            ]
+          }
+        }
+      },
+      "TileBrowserWindowsResponse": {
+        "type": "object",
+        "required": [
+          "tiled",
+          "failed",
+          "columns",
+          "rows",
+          "mode"
+        ],
+        "properties": {
+          "columns": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "failed": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "mode": {
+            "type": "string"
+          },
+          "rows": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "tiled": {
+            "type": "integer",
+            "minimum": 0
           }
         }
       },
@@ -7507,6 +7908,12 @@
               "null"
             ]
           },
+          "startUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "type": {
             "type": [
               "string",
@@ -7617,6 +8024,12 @@
               {
                 "$ref": "#/components/schemas/UpdateGridMatrixRequest"
               }
+            ]
+          },
+          "mode": {
+            "type": [
+              "string",
+              "null"
             ]
           }
         }

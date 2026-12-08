@@ -1,4 +1,4 @@
-use super::badges::{badge_unreachable, badge_ready};
+use super::badges::{badge_ready, badge_unreachable};
 use super::card::Card;
 use super::colors::{self, visible_width};
 

@@ -1,27 +1,35 @@
 ---
 id: SPEC-0402
-title: Operon MCP Server
+title: Operon Local MCP Server
 status: implemented
-updated: 2026-12-02
+updated: 2026-12-08
 depends_on: [SPEC-0401]
 ---
 
-# SPEC-0402: Operon MCP Server
+# SPEC-0402: Operon Local MCP Server
 
-## Goal
+## 1. Purpose
 
-Let IDEs and AI tools read local Operon status, directory trees, and `ci log` / `daemon` logs over MCP (`JSON-RPC 2.0` on stdio).
+Let IDEs and AI coding assistants inspect local Operon runtime health, installed `browser drivers`, project files, and local logs directly over stdio JSON-RPC (`opn mcp`).
 
-## Contracts
+## 2. Scope
 
-- Command and framing: `operon mcp` (`opn mcp`) in [`commands/mcp/`](../../../crates/cli/src/commands/mcp/mod.rs) uses line-delimited JSON-RPC 2.0 on `stdin` and `stdout` (`protocolVersion: "2024-11-05"`). It writes logs to `stderr` only.
-- **Methods:** `initialize`, `ping`, `tools/list`, `tools/call`, `resources/list`, `prompts/list` ([`registry.rs`](../../../crates/cli/src/commands/mcp/registry.rs)). `notifications/*` receive no reply.
-- **Tools:**
-  - `status`: Local local-only runtime mode (`mode: "local"`), `daemon` health (`:8765`), and `browser driver` status ([`status.rs`](../../../crates/cli/src/commands/mcp/tools/status.rs)).
-  - `browser_status`: Installed `browser driver` version, path, and disk usage ([`status.rs`](../../../crates/cli/src/commands/mcp/tools/status.rs)).
-  - `tree`: Directory tree scan (`depth` default `3`, max `10`; skips `.git`, `node_modules`, `target`, `dist`, `build`, `.turbo`, `.output`, `.next`) ([`tree.rs`](../../../crates/cli/src/commands/mcp/tools/tree.rs)).
-  - `logs_read`: Reads `~/.operon/logs/` (`source`: `ci` or `daemon`, optional `suite`, `errors_only`, `search`, `tail` `1`–`500`) ([`logs.rs`](../../../crates/cli/src/commands/mcp/tools/logs.rs)).
+- **In-Scope:**
+  - Stdio JSON-RPC 2.0 server (`opn mcp`) keeping protocol framing clean on `stdout` and diagnostics on `stderr`.
+  - Four read-only local tools: `status` (`mode: "local"`), `browser_status`, `tree`, and `logs_read`.
+- **Out-of-Scope:**
+  - Remote account tools, cloud identity tools, or destructive browser writes via MCP.
 
-## Verification
+## 3. Business Rules
 
-- `node scripts/local-ci.mjs core`
+- **BR-1 (Read-Only Local Scope):** Tool calls report only local `daemon` status, local `browser driver` state, filtered directory trees (excluding `node_modules`, `.git`, `target`), and `~/.operon/logs/` tails (`1`–`500` lines).
+- **BR-2 (Clean Framing):** No log text may leak onto `stdout` so IDE MCP hosts parse every JSON-RPC frame reliably.
+
+## 4. Acceptance Scenarios
+
+- **Driver Inspection:** Calling `browser_status` through MCP returns installed versions, active version, binary paths, and local disk size with `mode: "local"`.
+
+## 5. Technical Anchors
+
+- **MCP Dispatch & Tools:** `crates/cli/src/commands/mcp/`.
+- **Verification:** `node scripts/local-ci.mjs core`.

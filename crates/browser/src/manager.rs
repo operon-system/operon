@@ -95,6 +95,7 @@ pub struct BrowserManagerOptions {
     pub user_data_dir: Option<String>,
     pub launch_timeout_secs: u64,
     pub graceful_shutdown_timeout_ms: u64,
+    pub window_bounds: Option<(i32, i32, u32, u32)>,
 }
 
 impl Default for BrowserManagerOptions {
@@ -109,6 +110,7 @@ impl Default for BrowserManagerOptions {
             user_data_dir: None,
             launch_timeout_secs: 30,
             graceful_shutdown_timeout_ms: 5000,
+            window_bounds: None,
         }
     }
 }
@@ -253,6 +255,17 @@ impl BrowserManager {
                 let _ = old.close().await;
             }
             launchers.insert(self.options.browser_id.clone(), launcher);
+        }
+
+        if let Some((left, top, width, height)) = self.options.window_bounds
+            && let Err(err) =
+                crate::cdp::teleport_browser_window(&ws_url, left, top, width, height).await
+        {
+            tracing::debug!(
+                "[BrowserManager] Initial CDP window teleport skipped for {}: {}",
+                self.options.browser_id,
+                err
+            );
         }
 
         Ok(ws_url)
@@ -454,7 +467,7 @@ pub async fn graceful_stop_browser_with_timeout(
                 .send_command("Browser.close", serde_json::json!({}))
                 .await;
             tokio::time::sleep(std::time::Duration::from_millis(
-                timeout_ms.clamp(500, 5000),
+                timeout_ms.clamp(500, 30_000),
             ))
             .await;
         }

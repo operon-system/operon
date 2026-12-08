@@ -94,15 +94,19 @@ pub async fn ensure_browser_worker(
     let mut custom_args =
         crate::core::browser::admission::build_global_engine_args(app_settings, headless, false);
     let mut grid_guard = None;
+    let mut grid_bounds = None;
     if app_settings.grid.enabled && !headless {
-        let (guard, slot_idx) =
+        let (guard, slot_idx, active_after) =
             crate::core::browser::admission::reserve_grid_slot(browser_id, &app_settings.grid)
                 .await;
         grid_guard = Some(guard);
-        crate::core::browser::admission::apply_grid_launch_args(
-            &mut custom_args,
-            &app_settings.grid,
-            slot_idx,
+        grid_bounds = Some(
+            crate::core::browser::admission::apply_grid_launch_args_for_count(
+                &mut custom_args,
+                &app_settings.grid,
+                slot_idx,
+                active_after,
+            ),
         );
     }
 
@@ -124,6 +128,7 @@ pub async fn ensure_browser_worker(
         graceful_shutdown_timeout_ms: u64::from(
             app_settings.lifecycle.graceful_shutdown_timeout_secs,
         ) * 1000,
+        window_bounds: grid_bounds,
     });
 
     let launch_result = manager.launch().await;

@@ -638,6 +638,8 @@ impl<'a> SqliteBrowserRepository<'a> {
                 Ok(BrowserActivityLog {
                     id: row.get(0)?,
                     browser_id: row.get(1)?,
+                    browser_name: None,
+                    workspace_id: None,
                     event_type: row.get(2)?,
                     title: row.get(3)?,
                     url: row.get(4)?,
@@ -659,6 +661,80 @@ impl<'a> SqliteBrowserRepository<'a> {
             "DELETE FROM browser_activity_logs WHERE browser_id = ?1",
             params![browser_id],
         )
+    }
+
+    pub fn list_workspace_browser_activity(
+        &self,
+        workspace_id: Option<&str>,
+        browser_id: Option<&str>,
+        event_type: Option<&str>,
+        limit: usize,
+    ) -> Result<Vec<BrowserActivityLog>> {
+        let clamped_limit = limit.clamp(1, 2000) as i64;
+        let mut stmt = self.conn.prepare(
+            r#"
+            SELECT a.id, a.browser_id, b.name, b.workspace_id, a.event_type, a.title, a.url, a.detail, a.tab_count, a.created_at
+            FROM browser_activity_logs a
+            INNER JOIN browsers b ON b.id = a.browser_id
+            WHERE b.deleted_at IS NULL
+              AND (?1 IS NULL OR b.workspace_id = ?1)
+              AND (?2 IS NULL OR a.browser_id = ?2)
+              AND (?3 IS NULL OR a.event_type = ?3)
+            ORDER BY a.id DESC
+            LIMIT ?4
+            "#,
+        )?;
+        let rows = stmt.query_map(
+            params![
+                workspace_id.map(str::trim).filter(|s| !s.is_empty()),
+                browser_id.map(str::trim).filter(|s| !s.is_empty()),
+                event_type.map(str::trim).filter(|s| !s.is_empty()),
+                clamped_limit
+            ],
+            |row| {
+                Ok(BrowserActivityLog {
+                    id: row.get(0)?,
+                    browser_id: row.get(1)?,
+                    browser_name: row.get(2)?,
+                    workspace_id: row.get(3)?,
+                    event_type: row.get(4)?,
+                    title: row.get(5)?,
+                    url: row.get(6)?,
+                    detail: row.get(7)?,
+                    tab_count: row.get::<_, Option<i64>>(8)?.map(|n| n.max(0) as usize),
+                    created_at: row.get(9)?,
+                })
+            },
+        )?;
+        let mut items = Vec::new();
+        for row in rows {
+            items.push(row?);
+        }
+        Ok(items)
+    }
+
+    pub fn delete_browser_activity_logs(&self, ids: &[i64]) -> Result<usize> {
+        let valid_ids: Vec<i64> = ids.iter().copied().filter(|&id| id > 0).collect();
+        if valid_ids.is_empty() {
+            return Ok(0);
+        }
+        let placeholders: Vec<String> = (1..=valid_ids.len()).map(|i| format!("?{i}")).collect();
+        let sql = format!(
+            "DELETE FROM browser_activity_logs WHERE id IN ({})",
+            placeholders.join(", ")
+        );
+        self.conn
+            .execute(&sql, rusqlite::params_from_iter(valid_ids))
+    }
+
+    pub fn clear_workspace_browser_activity(&self, workspace_id: Option<&str>) -> Result<usize> {
+        match workspace_id.map(str::trim).filter(|s| !s.is_empty()) {
+            Some(ws_id) => self.conn.execute(
+                "DELETE FROM browser_activity_logs WHERE browser_id IN (SELECT id FROM browsers WHERE workspace_id = ?1)",
+                params![ws_id],
+            ),
+            None => self.conn.execute("DELETE FROM browser_activity_logs", []),
+        }
     }
 
     pub fn get_latest_browser_activities(
@@ -683,6 +759,8 @@ impl<'a> SqliteBrowserRepository<'a> {
             Ok(BrowserActivityLog {
                 id: row.get(0)?,
                 browser_id: row.get(1)?,
+                browser_name: None,
+                workspace_id: None,
                 event_type: row.get(2)?,
                 title: row.get(3)?,
                 url: row.get(4)?,
@@ -705,6 +783,10 @@ impl<'a> SqliteBrowserRepository<'a> {
 pub struct BrowserActivityLog {
     pub id: i64,
     pub browser_id: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub browser_name: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub workspace_id: Option<String>,
     pub event_type: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
@@ -910,5 +992,77 @@ mod tests {
         assert_eq!(logs.len(), MAX_BROWSER_ACTIVITY_LOGS_PER_PROFILE);
         assert_eq!(logs[0].url.as_deref(), Some("https://example.com/54"));
         assert_eq!(logs[49].url.as_deref(), Some("https://example.com/5"));
+    }
+
+    #[test]
+    fn test_workspace_browser_activity_list_and_cleanup() {
+        let db = OperonDb::new_in_memory().unwrap();
+        let conn = db.raw_conn();
+        let repo = SqliteBrowserRepository::new(conn);
+
+        repo.create_browser_record(&CreateBrowserRecord {
+            id: "b_ws_a1",
+            workspace_id: "ws-a",
+            name: "Alpha Profile",
+            ..Default::default()
+        })
+        .unwrap();
+        repo.create_browser_record(&CreateBrowserRecord {
+            id: "b_ws_b1",
+            workspace_id: "ws-b",
+            name: "Beta Profile",
+            ..Default::default()
+        })
+        .unwrap();
+
+        repo.append_browser_activity(
+            "b_ws_a1",
+            "page_visit",
+            Some("Home"),
+            Some("https://a.example.com"),
+            None,
+            Some(2),
+        )
+        .unwrap();
+        repo.append_browser_activity("b_ws_a1", "session_start", None, None, None, None)
+            .unwrap();
+        repo.append_browser_activity(
+            "b_ws_b1",
+            "page_visit",
+            Some("Other"),
+            Some("https://b.example.com"),
+            None,
+            Some(1),
+        )
+        .unwrap();
+
+        let ws_a = repo
+            .list_workspace_browser_activity(Some("ws-a"), None, None, 100)
+            .unwrap();
+        assert_eq!(ws_a.len(), 2);
+        assert_eq!(ws_a[0].browser_name.as_deref(), Some("Alpha Profile"));
+        assert_eq!(ws_a[0].workspace_id.as_deref(), Some("ws-a"));
+
+        let visits_only = repo
+            .list_workspace_browser_activity(Some("ws-a"), None, Some("page_visit"), 100)
+            .unwrap();
+        assert_eq!(visits_only.len(), 1);
+        let visit_id = visits_only[0].id;
+
+        let deleted_one = repo.delete_browser_activity_logs(&[visit_id]).unwrap();
+        assert_eq!(deleted_one, 1);
+
+        let ws_a_after_one = repo
+            .list_workspace_browser_activity(Some("ws-a"), None, None, 100)
+            .unwrap();
+        assert_eq!(ws_a_after_one.len(), 1);
+
+        let cleared_ws_a = repo.clear_workspace_browser_activity(Some("ws-a")).unwrap();
+        assert_eq!(cleared_ws_a, 1);
+
+        let ws_b_remaining = repo
+            .list_workspace_browser_activity(Some("ws-b"), None, None, 100)
+            .unwrap();
+        assert_eq!(ws_b_remaining.len(), 1);
     }
 }

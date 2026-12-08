@@ -205,51 +205,19 @@ pub async fn install_driver(
     let tx = state.tx.clone();
     let ver_clone = clean.clone();
     tokio::spawn(async move {
-        let tx_progress = tx.clone();
-        let ver_progress = ver_clone.clone();
-        let res =
-            browser::download_stealth_runtime_with_progress(false, Some(&ver_clone), move |ev| {
-                let _ = tx_progress.send(
-                    json!({
-                        "type": "driver_download_progress",
-                        "version": ver_progress,
-                        "stage": ev.stage,
-                        "percent": ev.percent,
-                        "downloadedBytes": ev.downloaded_bytes,
-                        "totalBytes": ev.total_bytes
-                    })
-                    .to_string(),
-                );
-            })
-            .await;
-
-        match res {
+        match browser::ensure_stealth_runtime_single_flight(false, Some(&ver_clone), false).await {
             Ok(_) => {
                 let _ = tx.send(
                     json!({
-                        "type": "driver_download_progress",
+                        "type": "driver_changed",
+                        "action": "installed",
                         "version": ver_clone,
-                        "stage": "ready",
-                        "percent": 100,
-                        "downloadedBytes": 0,
-                        "totalBytes": 0
                     })
                     .to_string(),
                 );
             }
-            Err(err) => {
-                let _ = tx.send(
-                    json!({
-                        "type": "driver_download_progress",
-                        "version": ver_clone,
-                        "stage": "error",
-                        "percent": 0,
-                        "downloadedBytes": 0,
-                        "totalBytes": 0,
-                        "error": err.to_string()
-                    })
-                    .to_string(),
-                );
+            Err(_) => {
+                // Detailed error & cancellation SSE already emitted via progress_broadcaster -> supervisor.
             }
         }
     });
@@ -258,6 +226,36 @@ pub async fn install_driver(
         success: true,
         version: clean,
         message: "Driver installation started".to_string(),
+    }))
+}
+
+#[utoipa::path(
+    tag = "Browsers",
+    post,
+    path = "/api/v1/browsers/drivers/{version}/cancel",
+    operation_id = "cancel_browser_driver_download",
+    summary = "Cancel an in-flight browser driver download",
+    params(("version" = String, Path, description = "Target driver version or active alias")),
+    responses(
+        (status = 200, description = "Cancellation signal delivered", body = DriverActionResponse)
+    )
+)]
+pub async fn cancel_driver_download(
+    Path(version): Path<String>,
+) -> Result<Json<DriverActionResponse>, ApiError> {
+    let clean = version.trim().to_string();
+    if clean.is_empty() {
+        return Err(ApiError::BadRequest("Version is required".to_string()));
+    }
+    let canceled = browser::cancel_driver_download(&clean).await;
+    Ok(Json(DriverActionResponse {
+        success: canceled,
+        version: clean,
+        message: if canceled {
+            "Driver download canceled".to_string()
+        } else {
+            "No active download matched version".to_string()
+        },
     }))
 }
 

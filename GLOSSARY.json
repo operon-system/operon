@@ -231,7 +231,7 @@
         "rust": "secret",
         "sql": "secrets"
       },
-      "definition": "Encrypted password, key, or token stored in Vault or the local secret store."
+      "definition": "Encrypted password, key, or token held in the local secret store."
     },
     {
       "id": "plugin",
@@ -240,7 +240,7 @@
         "ts": "plugin",
         "sql": "system_plugins"
       },
-      "definition": "Platform module (identity, operon, vault) listed in public.system_plugins."
+      "definition": "Platform micro-app module mounted in the console workbench."
     },
     {
       "id": "ci_suite",

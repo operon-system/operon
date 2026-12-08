@@ -563,6 +563,33 @@ pub async fn run_server(
 
     let app = crate::api::routes::create_router(state.clone());
 
+    // Bridge single-flight driver download events from crates/browser onto SSE
+    let driver_sse_tx = state.tx.clone();
+    tokio::spawn(async move {
+        let mut rx = browser::subscribe_driver_downloads();
+        loop {
+            match rx.recv().await {
+                Ok(ev) => {
+                    let _ = driver_sse_tx.send(
+                        serde_json::json!({
+                            "type": "driver_download_progress",
+                            "version": ev.version,
+                            "stage": ev.stage,
+                            "percent": ev.percent,
+                            "downloadedBytes": ev.downloaded_bytes,
+                            "totalBytes": ev.total_bytes,
+                            "errorCode": ev.error_code,
+                            "error": ev.error,
+                        })
+                        .to_string(),
+                    );
+                }
+                Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
+                Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
+            }
+        }
+    });
+
     // Watch for browsers closed directly by the user (OS close button) and reap idle sessions
     let exit_monitor_state = state.clone();
     tokio::spawn(async move {
@@ -572,16 +599,25 @@ pub async fn run_server(
             ticker.tick().await;
             let exited = crate::core::browser::manager::reap_exited_browsers().await;
             if !exited.is_empty() {
-                let mut connected = browser::connected_browsers().write().await;
-                for id in exited {
-                    connected.remove(&id);
-                    let _ = exit_monitor_state.tx.send(
-                        serde_json::json!({
-                            "type": "browser_stopped",
-                            "id": id,
-                        })
-                        .to_string(),
-                    );
+                for id in &exited {
+                    crate::api::handlers::browsers::finalize_stopped_browser_profile(
+                        &exit_monitor_state,
+                        id,
+                        "Closed manually",
+                        false,
+                        false,
+                    )
+                    .await;
+                }
+                if let Ok(grid) = exit_monitor_state
+                    .db
+                    .read(|db| Ok(db.settings().get_settings().unwrap_or_default().grid))
+                    .await
+                    && grid.enabled
+                    && grid.mode.eq_ignore_ascii_case("auto")
+                {
+                    let _ =
+                        crate::core::browser::admission::teleport_live_grid_windows(&grid).await;
                 }
             }
             idle_tick = idle_tick.wrapping_add(1);

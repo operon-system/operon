@@ -47,6 +47,117 @@ pub struct DownloadProgressEvent {
     pub percent: u8,
     pub downloaded_bytes: u64,
     pub total_bytes: u64,
+    pub error_code: Option<&'static str>,
+    pub error: Option<String>,
+}
+
+struct ActiveDriverDownload {
+    cancel: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    aliases: Vec<String>,
+    result_tx: tokio::sync::broadcast::Sender<std::result::Result<String, String>>,
+}
+
+static IN_FLIGHT_DOWNLOADS: std::sync::OnceLock<
+    tokio::sync::Mutex<std::collections::HashMap<String, std::sync::Arc<ActiveDriverDownload>>>,
+> = std::sync::OnceLock::new();
+
+static PROGRESS_BROADCASTER: std::sync::OnceLock<
+    tokio::sync::broadcast::Sender<DownloadProgressEvent>,
+> = std::sync::OnceLock::new();
+
+static TEMP_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+fn in_flight_downloads() -> &'static tokio::sync::Mutex<
+    std::collections::HashMap<String, std::sync::Arc<ActiveDriverDownload>>,
+> {
+    IN_FLIGHT_DOWNLOADS.get_or_init(|| tokio::sync::Mutex::new(std::collections::HashMap::new()))
+}
+
+fn progress_broadcaster() -> &'static tokio::sync::broadcast::Sender<DownloadProgressEvent> {
+    PROGRESS_BROADCASTER.get_or_init(|| {
+        let (tx, _) = tokio::sync::broadcast::channel(128);
+        tx
+    })
+}
+
+/// Subscribes to daemon-wide driver download and failure events.
+pub fn subscribe_driver_downloads() -> tokio::sync::broadcast::Receiver<DownloadProgressEvent> {
+    progress_broadcaster().subscribe()
+}
+
+/// Requests cancellation of any active single-flight driver download matching `version_or_query`.
+pub async fn cancel_driver_download(version_or_query: &str) -> bool {
+    let clean = version_or_query.trim();
+    let stripped = clean.strip_prefix('v').unwrap_or(clean);
+    let guard = in_flight_downloads().lock().await;
+    let mut matched = false;
+    for entry in guard.values() {
+        if entry
+            .aliases
+            .iter()
+            .any(|a| a.eq_ignore_ascii_case(clean) || a.eq_ignore_ascii_case(stripped))
+        {
+            entry
+                .cancel
+                .store(true, std::sync::atomic::Ordering::SeqCst);
+            matched = true;
+        }
+    }
+    matched
+}
+
+/// Classifies raw download/extraction errors into stable actionable recovery codes.
+pub fn classify_driver_error_code(err_msg: &str) -> &'static str {
+    let lower = err_msg.to_ascii_lowercase();
+    if lower.contains("driver_download_canceled") || lower.contains("canceled by user") {
+        return "DRIVER_DOWNLOAD_CANCELED";
+    }
+    if lower.contains("checksum") || lower.contains("sha256") {
+        return "DRIVER_CHECKSUM_MISMATCH";
+    }
+    if lower.contains("no space left")
+        || lower.contains("not enough space")
+        || lower.contains("disk full")
+        || lower.contains("os error 112")
+        || lower.contains("os error 28")
+    {
+        return "DRIVER_DISK_FULL";
+    }
+    if lower.contains("timed out") || lower.contains("timeout") {
+        return "DRIVER_TIMEOUT";
+    }
+    if lower.contains("not found in browser manifest") {
+        return "DRIVER_VERSION_NOT_FOUND";
+    }
+    "DRIVER_NETWORK_ERROR"
+}
+
+struct TempDownloadGuard {
+    archive_path: Option<std::path::PathBuf>,
+    extract_dir: Option<std::path::PathBuf>,
+    armed: bool,
+}
+
+impl Drop for TempDownloadGuard {
+    fn drop(&mut self) {
+        if !self.armed {
+            return;
+        }
+        if let Some(ref p) = self.archive_path {
+            let _ = std::fs::remove_file(p);
+        }
+        if let Some(ref d) = self.extract_dir {
+            let _ = std::fs::remove_dir_all(d);
+        }
+    }
+}
+
+fn emit_progress_event<F>(on_progress: &mut F, ev: DownloadProgressEvent)
+where
+    F: FnMut(DownloadProgressEvent),
+{
+    let _ = progress_broadcaster().send(ev.clone());
+    on_progress(ev);
 }
 
 fn compute_download_percent(downloaded: u64, total: u64) -> u8 {
@@ -62,33 +173,165 @@ pub async fn download_stealth_runtime(force: bool, query: Option<&str>) -> Resul
     download_stealth_runtime_with_progress(force, query, |_| {}).await
 }
 
+/// Ensures a target driver is installed, sharing a single-flight download if already in progress.
+pub async fn ensure_stealth_runtime_single_flight(
+    force: bool,
+    query: Option<&str>,
+    update_active: bool,
+) -> Result<String> {
+    let raw_target = query
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("lts");
+    let target_query = raw_target
+        .strip_prefix('v')
+        .unwrap_or(raw_target)
+        .to_string();
+
+    let canonical_key = {
+        let manifest = crate::manifest::fetch_manifest(false)
+            .await
+            .unwrap_or_else(|_| crate::manifest::BrowserManifest::get_embedded());
+        manifest
+            .find_release(&target_query)
+            .map(|r| r.version.clone())
+            .unwrap_or_else(|| target_query.clone())
+    };
+
+    let mut existing_rx = None;
+    let entry_arc = {
+        let mut guard = in_flight_downloads().lock().await;
+        if let Some(existing) = guard.get(&canonical_key) {
+            existing_rx = Some(existing.result_tx.subscribe());
+            std::sync::Arc::clone(existing)
+        } else {
+            let (tx, _) = tokio::sync::broadcast::channel(4);
+            let mut aliases = vec![canonical_key.clone(), target_query.clone()];
+            if raw_target != target_query {
+                aliases.push(raw_target.to_string());
+            }
+            let created = std::sync::Arc::new(ActiveDriverDownload {
+                cancel: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
+                aliases,
+                result_tx: tx,
+            });
+            guard.insert(canonical_key.clone(), std::sync::Arc::clone(&created));
+            created
+        }
+    };
+
+    if let Some(mut rx) = existing_rx {
+        return match rx.recv().await {
+            Ok(Ok(path)) => Ok(path),
+            Ok(Err(err_msg)) => Err(anyhow!("{}", err_msg)),
+            Err(_) => Err(anyhow!(
+                "DRIVER_NETWORK_ERROR: Active download channel closed unexpectedly"
+            )),
+        };
+    }
+
+    let cancel_flag = std::sync::Arc::clone(&entry_arc.cancel);
+    let outcome = download_stealth_runtime_internal(
+        force,
+        Some(&target_query),
+        update_active,
+        cancel_flag,
+        |_| {},
+    )
+    .await;
+
+    {
+        let mut guard = in_flight_downloads().lock().await;
+        guard.remove(&canonical_key);
+    }
+
+    match outcome {
+        Ok(path) => {
+            let _ = entry_arc.result_tx.send(Ok(path.clone()));
+            Ok(path)
+        }
+        Err(err) => {
+            let err_str = err.to_string();
+            let code = classify_driver_error_code(&err_str);
+            let stage = if code == "DRIVER_DOWNLOAD_CANCELED" {
+                "canceled"
+            } else {
+                "error"
+            };
+            let _ = progress_broadcaster().send(DownloadProgressEvent {
+                version: canonical_key,
+                stage,
+                percent: 0,
+                downloaded_bytes: 0,
+                total_bytes: 0,
+                error_code: Some(code),
+                error: Some(err_str.clone()),
+            });
+            let formatted = if err_str.starts_with(code) {
+                err_str
+            } else {
+                format!("{code}: {err_str}")
+            };
+            let _ = entry_arc.result_tx.send(Err(formatted.clone()));
+            Err(anyhow!("{}", formatted))
+        }
+    }
+}
+
 /// Downloads and provisions the C++ Antidetect Engine while streaming byte & stage progress.
 pub async fn download_stealth_runtime_with_progress<F>(
     force: bool,
     query: Option<&str>,
+    on_progress: F,
+) -> Result<String>
+where
+    F: FnMut(DownloadProgressEvent) + Send,
+{
+    download_stealth_runtime_internal(
+        force,
+        query,
+        true,
+        std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
+        on_progress,
+    )
+    .await
+}
+
+async fn download_stealth_runtime_internal<F>(
+    force: bool,
+    query: Option<&str>,
+    update_active: bool,
+    cancel_flag: std::sync::Arc<std::sync::atomic::AtomicBool>,
     mut on_progress: F,
 ) -> Result<String>
 where
     F: FnMut(DownloadProgressEvent) + Send,
 {
     use sha2::{Digest, Sha256};
+    use std::sync::atomic::Ordering;
     use tokio::io::AsyncWriteExt;
 
     let target_query = query.unwrap_or("lts");
-    on_progress(DownloadProgressEvent {
-        version: target_query.to_string(),
-        stage: "downloading",
-        percent: 5,
-        downloaded_bytes: 0,
-        total_bytes: 0,
-    });
     let manifest = crate::manifest::fetch_manifest(false).await?;
     let release = manifest.find_release(target_query).ok_or_else(|| {
         anyhow!(
-            "Release '{}' not found in browser manifest. Run 'opn browser search' to see available releases.",
+            "DRIVER_VERSION_NOT_FOUND: Release '{}' not found in browser manifest. Run 'opn browser search' to see available releases.",
             target_query
         )
     })?;
+
+    emit_progress_event(
+        &mut on_progress,
+        DownloadProgressEvent {
+            version: release.version.clone(),
+            stage: "downloading",
+            percent: 5,
+            downloaded_bytes: 0,
+            total_bytes: 0,
+            error_code: None,
+            error: None,
+        },
+    );
 
     let platform_key = get_platform_key();
     let asset = release.platforms.get(platform_key).ok_or_else(|| {
@@ -173,10 +416,20 @@ where
             .map(|(_, ext)| ext)
             .unwrap_or("archive")
     };
+    let seq = TEMP_SEQ.fetch_add(1, Ordering::Relaxed);
     let temp_archive_path = std::env::temp_dir().join(format!(
-        "stealth_chromium_{}_{}.{}",
-        platform_key, release.version, extension
+        "stealth_chromium_{}_{}_{}_{}.{}",
+        platform_key,
+        release.version,
+        std::process::id(),
+        seq,
+        extension
     ));
+    let mut cleanup_guard = TempDownloadGuard {
+        archive_path: Some(temp_archive_path.clone()),
+        extract_dir: None,
+        armed: true,
+    };
 
     let mut file = tokio::fs::File::create(&temp_archive_path).await?;
     let response = client.get(&asset.url).send().await?;
@@ -197,15 +450,26 @@ where
     let mut last_reported = std::time::Instant::now();
     let mut hasher = Sha256::new();
 
-    on_progress(DownloadProgressEvent {
-        version: release.version.clone(),
-        stage: "downloading",
-        percent: 5,
-        downloaded_bytes: 0,
-        total_bytes,
-    });
+    emit_progress_event(
+        &mut on_progress,
+        DownloadProgressEvent {
+            version: release.version.clone(),
+            stage: "downloading",
+            percent: 5,
+            downloaded_bytes: 0,
+            total_bytes,
+            error_code: None,
+            error: None,
+        },
+    );
 
     while let Some(chunk_res) = stream.next().await {
+        if cancel_flag.load(Ordering::SeqCst) {
+            return Err(anyhow!(
+                "DRIVER_DOWNLOAD_CANCELED: Driver v{} download canceled by user",
+                release.version
+            ));
+        }
         let chunk = chunk_res?;
         file.write_all(&chunk).await?;
         hasher.update(&chunk);
@@ -219,13 +483,18 @@ where
             } else {
                 0.0
             };
-            on_progress(DownloadProgressEvent {
-                version: release.version.clone(),
-                stage: "downloading",
-                percent: compute_download_percent(downloaded_bytes, total_bytes),
-                downloaded_bytes,
-                total_bytes,
-            });
+            emit_progress_event(
+                &mut on_progress,
+                DownloadProgressEvent {
+                    version: release.version.clone(),
+                    stage: "downloading",
+                    percent: compute_download_percent(downloaded_bytes, total_bytes),
+                    downloaded_bytes,
+                    total_bytes,
+                    error_code: None,
+                    error: None,
+                },
+            );
             print!(
                 "\r[StealthDownloader] {:>5.1}% ({:.1} MB / {:.1} MB)...",
                 pct.min(100.0),
@@ -235,6 +504,13 @@ where
             let _ = std::io::stdout().flush();
             last_reported = std::time::Instant::now();
         }
+    }
+
+    if cancel_flag.load(Ordering::SeqCst) {
+        return Err(anyhow!(
+            "DRIVER_DOWNLOAD_CANCELED: Driver v{} download canceled by user",
+            release.version
+        ));
     }
 
     file.flush().await?;
@@ -247,22 +523,25 @@ where
         calculated_hash
     );
 
-    if let Err(err) = verify_expected_sha256(asset.sha256.as_deref(), &calculated_hash) {
-        let _ = tokio::fs::remove_file(&temp_archive_path).await;
-        return Err(err);
-    }
+    verify_expected_sha256(asset.sha256.as_deref(), &calculated_hash)?;
     println!("[StealthDownloader] ✓ SHA256 checksum verified successfully.");
 
     println!("[StealthDownloader] Extracting archive...");
-    on_progress(DownloadProgressEvent {
-        version: release.version.clone(),
-        stage: "extracting",
-        percent: 90,
-        downloaded_bytes,
-        total_bytes,
-    });
+    emit_progress_event(
+        &mut on_progress,
+        DownloadProgressEvent {
+            version: release.version.clone(),
+            stage: "extracting",
+            percent: 90,
+            downloaded_bytes,
+            total_bytes,
+            error_code: None,
+            error: None,
+        },
+    );
     let archive_clone = temp_archive_path.clone();
-    let temp_extract = runtimes_root.join(format!("temp_extract_{}", release.version));
+    let temp_extract = runtimes_root.join(format!("temp_extract_{}_{}", release.version, seq));
+    cleanup_guard.extract_dir = Some(temp_extract.clone());
     let _ = std::fs::remove_dir_all(&temp_extract);
     std::fs::create_dir_all(&temp_extract)?;
 
@@ -273,6 +552,7 @@ where
     .await??;
 
     let _ = tokio::fs::remove_file(&temp_archive_path).await;
+    cleanup_guard.archive_path = None;
 
     // Discover unpacked root folder
     let mut source_dir = temp_extract.clone();
@@ -345,20 +625,28 @@ where
         }
     }
 
-    let _ = set_active_version(&release.version);
+    cleanup_guard.armed = false;
+    if update_active || !get_runtime_exe_path().exists() {
+        let _ = set_active_version(&release.version);
+    }
 
     println!(
         "✓ Successfully installed C++ Antidetect Chromium v{} at: {}",
         release.version,
         effective_exe.display()
     );
-    on_progress(DownloadProgressEvent {
-        version: release.version.clone(),
-        stage: "ready",
-        percent: 100,
-        downloaded_bytes,
-        total_bytes,
-    });
+    emit_progress_event(
+        &mut on_progress,
+        DownloadProgressEvent {
+            version: release.version.clone(),
+            stage: "ready",
+            percent: 100,
+            downloaded_bytes,
+            total_bytes,
+            error_code: None,
+            error: None,
+        },
+    );
     Ok(effective_exe.to_string_lossy().to_string())
 }
 
@@ -661,17 +949,12 @@ pub async fn download_chromium_runtime(
     Ok(abs_path.to_string_lossy().to_string())
 }
 
-/// Resolves the executable path of a specific or active antidetect Chromium runtime.
-///
-/// Priority:
-/// 1. `CHROME_PATH` environment variable override (explicit debug/CI binary).
-/// 2. Explicit `runtime_version` installed under `~/.operon/browser/runtimes/` (fails fast if missing).
-/// 3. Active standalone C++ Antidetect Chromium runtime (`download_stealth_runtime` if missing).
-pub async fn resolve_runtime_executable_path(runtime_version: Option<&str>) -> Result<String> {
+/// Fast non-downloading check whether the requested runtime executable already exists on disk.
+pub fn resolve_installed_runtime_executable_path(runtime_version: Option<&str>) -> Option<String> {
     if let Ok(path) = env::var("CHROME_PATH") {
         let trimmed = path.trim();
         if !trimmed.is_empty() {
-            return Ok(trimmed.to_string());
+            return Some(trimmed.to_string());
         }
     }
 
@@ -685,13 +968,9 @@ pub async fn resolve_runtime_executable_path(runtime_version: Option<&str>) -> R
                 || r.id == stripped
                 || r.channel.eq_ignore_ascii_case(stripped)
         }) {
-            return Ok(matched.path);
+            return Some(matched.path);
         }
-        return Err(anyhow!(
-            "Antidetect Chromium runtime '{}' is not installed. Run 'opn browser install {}' first.",
-            target_ver,
-            target_ver
-        ));
+        return None;
     }
 
     let cached_exe = get_runtime_exe_path();
@@ -701,15 +980,36 @@ pub async fn resolve_runtime_executable_path(runtime_version: Option<&str>) -> R
                 .map(|cwd| cwd.join(&cached_exe))
                 .unwrap_or_else(|_| cached_exe.clone())
         } else {
-            cached_exe.clone()
+            cached_exe
         };
-        return Ok(abs_path.to_string_lossy().to_string());
+        return Some(abs_path.to_string_lossy().to_string());
+    }
+    None
+}
+
+/// Resolves the executable path of a specific or active antidetect Chromium runtime.
+///
+/// Priority:
+/// 1. `CHROME_PATH` environment variable override (explicit debug/CI binary).
+/// 2. Explicit `runtime_version` installed under `~/.operon/browser/runtimes/` (auto-downloads via single-flight if missing).
+/// 3. Active standalone C++ Antidetect Chromium runtime (auto-downloads Golden LTS via single-flight if missing).
+pub async fn resolve_runtime_executable_path(runtime_version: Option<&str>) -> Result<String> {
+    if let Some(found) = resolve_installed_runtime_executable_path(runtime_version) {
+        return Ok(found);
+    }
+
+    if let Some(target_ver) = runtime_version.map(str::trim).filter(|s| !s.is_empty()) {
+        tracing::info!(
+            "Pinned driver '{}' missing locally. Starting single-flight download...",
+            target_ver
+        );
+        return ensure_stealth_runtime_single_flight(false, Some(target_ver), false).await;
     }
 
     tracing::info!(
-        "Dedicated C++ Antidetect Chromium runtime not found. Auto-provisioning Golden LTS..."
+        "Dedicated C++ Antidetect Chromium runtime not found. Starting single-flight Golden LTS download..."
     );
-    download_stealth_runtime(false, Some("lts")).await
+    ensure_stealth_runtime_single_flight(false, Some("lts"), true).await
 }
 
 pub(crate) fn verify_expected_sha256(expected: Option<&str>, actual_hex: &str) -> Result<()> {
@@ -742,5 +1042,47 @@ mod tests {
             "mismatched checksum must fail"
         );
         assert!(verify_expected_sha256(Some(&digest.to_uppercase()), digest).is_ok());
+    }
+
+    #[test]
+    fn classify_driver_error_code_categorizes_failures() {
+        assert_eq!(
+            classify_driver_error_code("DRIVER_DOWNLOAD_CANCELED: canceled"),
+            "DRIVER_DOWNLOAD_CANCELED"
+        );
+        assert_eq!(
+            classify_driver_error_code("SHA256 checksum mismatch!"),
+            "DRIVER_CHECKSUM_MISMATCH"
+        );
+        assert_eq!(
+            classify_driver_error_code("No space left on device (os error 28)"),
+            "DRIVER_DISK_FULL"
+        );
+        assert_eq!(
+            classify_driver_error_code("operation timed out after 30s"),
+            "DRIVER_TIMEOUT"
+        );
+        assert_eq!(
+            classify_driver_error_code("connection reset by peer"),
+            "DRIVER_NETWORK_ERROR"
+        );
+    }
+
+    #[test]
+    fn temp_download_guard_removes_partial_files_on_drop() {
+        let unique = format!("operon_dl_guard_{}", std::process::id());
+        let dir = std::env::temp_dir().join(&unique);
+        let archive = std::env::temp_dir().join(format!("{unique}.tar.xz"));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(&archive, b"partial").unwrap();
+        {
+            let _guard = TempDownloadGuard {
+                archive_path: Some(archive.clone()),
+                extract_dir: Some(dir.clone()),
+                armed: true,
+            };
+        }
+        assert!(!archive.exists());
+        assert!(!dir.exists());
     }
 }

@@ -1,6 +1,6 @@
 use crate::config::AppConfig;
 use crate::ui::{
-    OutputFormat, TabularRow, badge_unreachable, badge_ready, badge_warn,
+    OutputFormat, TabularRow, badge_ready, badge_unreachable, badge_warn,
     create_network_topology_card, create_tabular_card, default_desktop_endpoints, respond_with,
 };
 use std::path::PathBuf;

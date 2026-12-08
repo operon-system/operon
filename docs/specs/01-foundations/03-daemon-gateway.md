@@ -1,29 +1,38 @@
 ---
 id: SPEC-0103
-title: Daemon HTTP Gateway, SQLite WAL Pool & Loopback Auth
+title: Local Daemon Gateway & Live Event Stream
 status: implemented
-updated: 2026-12-02
+updated: 2026-12-08
 depends_on: [SPEC-0102]
 ---
 
-# SPEC-0103: Daemon HTTP Gateway, SQLite WAL Pool & Loopback Auth
+# SPEC-0103: Local Daemon Gateway & Live Event Stream
 
-## Goal
+## 1. Purpose
 
-Keep the local `:8765` `daemon` fast under parallel reads/writes and block unauthenticated local calls to protected APIs.
+Provide one fast, authenticated local HTTP gateway (`127.0.0.1:8765`) so CLI, Desktop, Web Console, and IDE tools share SQLite state safely under parallel reads/writes and receive live updates.
 
-## Contracts
+## 2. Scope
 
-- **Gateway & OpenAPI SSOT:** [`routes.rs`](../../../crates/cli/src/api/routes.rs) serves `/api/v1/*`, `/api/v1/events` (SSE), and exports the schema to [`openapi.json`](../../../crates/cli/openapi.json). Browser handlers live in [`browsers/`](../../../crates/cli/src/api/handlers/browsers/mod.rs) (`types`, `crud`, `session`, `extras`, `tests`).
-- **SQLite WAL pool (`OperonDbPool`):** [`db/mod.rs`](../../../crates/cli/src/infrastructure/db/mod.rs) wraps 1 writer + 4 read-only connections on `tokio::task::spawn_blocking` using `journal_mode = WAL`, `synchronous = NORMAL`, `busy_timeout = 5000`, and `foreign_keys = ON` ([`schema.rs`](../../../crates/cli/src/infrastructure/db/schema.rs)). In-memory test pools share the writer connection.
-- **Loopback bearer token (`daemon.token`):**
-  - On start, [`daemon_auth.rs`](../../../crates/cli/src/core/daemon_auth.rs) reads `OPERON_DAEMON_TOKEN` or creates a 256-bit hex token, writes `<DATA_DIR>/daemon/daemon.token` (`0600` on Unix), and [`supervisor.rs`](../../../crates/cli/src/commands/daemon/supervisor.rs) deletes it on shutdown.
-  - When set, [`middleware.rs`](../../../crates/cli/src/api/middleware.rs) makes sure that `Authorization: Bearer <token>` matches either the loopback `daemon.token` or an active, unrevoked, unexpired SHA-256 hashed row (`opn_tok_*`) in SQLite `access_tokens` (`/api/v1/access-tokens*`), and returns `401` otherwise.
-  - **Public routes:** `OPTIONS`, `GET /api/v1/health` (`CONSTRAINTS.md` P1), and `GET /api/v1/auth/callback` (OAuth loopback return).
-  - **Local readers:** `opn` CLI (`read_local_daemon_token()`), Desktop app Tauri `get_daemon_token` ([`lib.rs`](../../../console/apps/shell/src-tauri/src/lib.rs)), Vite dev `/__operon/daemon-token` for loopback hosts only ([`vite.config.ts`](../../../console/apps/shell/vite.config.ts)), and VS Code extension (`SPEC-0403`).
+- **In-Scope:**
+  - Single local `daemon` HTTP API (`/api/v1/*`) and Server-Sent Events stream (`/api/v1/events`).
+  - Concurrent read / serialized write access to local SQLite (`WAL` + `foreign_keys = ON`).
+  - Per-boot bearer token guard (`daemon.token`) + revocable user API keys (`opn_tok_*`).
+  - Exported OpenAPI document as the single API schema contract.
+- **Out-of-Scope:**
+  - Running multiple competing daemons on the same data root, public internet exposure, or OAuth cloud callbacks.
 
-## Verification
+## 3. Business Rules
 
-- `cargo fmt --all -- --check`
-- `cargo clippy --workspace --lib --tests -- -D warnings`
-- `cargo test --workspace --lib`
+- **BR-1 (Single Active Daemon):** Only one `daemon` owns `127.0.0.1:8765` at a time. New clients check `/api/v1/health` and connect to the running instance instead of spawning duplicates.
+- **BR-2 (Authenticated Protected Routes):** Only `/api/v1/health` is public; all other `/api/v1/*` routes require a valid local `daemon token` or active access token (`401` otherwise).
+- **BR-3 (Live Broadcast on State Change):** Profile, proxy, task, driver download, settings, and workspace changes emit SSE events so open views update without manual refresh.
+
+## 4. Acceptance Scenarios
+
+- **Independent Lifecycle:** Closing Web Console leaves the `daemon` and open `browser sessions` running undisturbed; reopening reconnects to live state.
+
+## 5. Technical Anchors
+
+- **Gateway & Auth:** `crates/cli/src/api/routes.rs`, `crates/cli/src/api/middleware.rs`, `crates/cli/openapi.json`.
+- **Verification:** `node scripts/local-ci.mjs core`.

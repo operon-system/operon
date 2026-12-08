@@ -2,24 +2,34 @@
 id: SPEC-0403
 title: VS Code Extension (operon-vscode)
 status: implemented
-updated: 2026-12-02
+updated: 2026-12-08
 depends_on: [SPEC-0103, SPEC-0104, SPEC-0402]
 ---
 
 # SPEC-0403: VS Code Extension (`operon-vscode`)
 
-## Goal
+## 1. Purpose
 
-Let developers list, start, and stop `browser profiles`, `tasks`, `daemon` processes, and MCP configuration inside VS Code using `@operon/sdk`.
+Let developers launch or stop `browser profiles`, copy `cdp` URLs for Playwright/Puppeteer scripts, toggle `tasks`, monitor `daemon` processes, and register `.vscode/mcp.json` directly from VS Code.
 
-## Contracts
+## 2. Scope
 
-- **Package & bundle:** [`extensions/vscode/`](../../../extensions/vscode/package.json) depends on `@operon/sdk` (`file:../../console/packages/sdk`) and compiles with `esbuild` to `dist/extension.cjs` (`vscode ^1.93.0`).
-- **Views ([`providers.ts`](../../../extensions/vscode/src/providers.ts)):** Activity Bar `operon` shows `operon.profiles`, `operon.tasks`, and `operon.processes`.
-- **Commands ([`extension.ts`](../../../extensions/vscode/src/extension.ts)):** `operon.refresh`, `operon.launchProfile`, `operon.stopProfile`, `operon.copyCdpUrl`, `operon.killAllSessions`, `operon.toggleTaskStatus`, `operon.stopProcess`, `operon.configureMcp`, `operon.openConsole`, and `operon.checkConnection`.
-- **Auth & live refresh:** `readLocalDaemonToken()` reads `OPERON_DAEMON_TOKEN`, `$DATA_DIR/daemon/daemon.token`, or `~/.operon/daemon/daemon.token`, and passes it to `createOperonClient` + `subscribeOperonEvents` (`SPEC-0103`).
-- **MCP setup ([`mcp.ts`](../../../extensions/vscode/src/mcp.ts)):** `buildMcpConfigPatch()` adds `servers.operon = { type: "stdio", command: "operon", args: ["mcp"] }` into `.vscode/mcp.json` without removing existing servers (`SPEC-0402`).
+- **In-Scope:**
+  - VS Code Activity Bar views for Profiles, Tasks, and Processes.
+  - Commands to launch/stop profiles, copy `wsUrl`, kill active sessions, stop processes, toggle tasks, open Web Console, check connection, and patch `.vscode/mcp.json`.
+- **Out-of-Scope:**
+  - Custom direct API wrappers bypassing `@operon/sdk` or overwriting existing unrelated servers inside `.vscode/mcp.json`.
 
-## Verification
+## 3. Business Rules
 
-- `node scripts/local-ci.mjs vscode` (`typecheck`, `build`, `test`)
+- **BR-1 (Additive MCP Configuration):** Configuring MCP adds `servers.operon` while preserving any user-configured MCP entries in `.vscode/mcp.json`.
+- **BR-2 (Live Sync via SDK):** The extension authenticates using the local `daemon token` and updates views live via SSE events.
+
+## 4. Acceptance Scenarios
+
+- **One-Click CDP Copy:** Launching a running profile inside VS Code copies its `wsUrl` directly to the clipboard via `operon.copyCdpUrl`.
+
+## 5. Technical Anchors
+
+- **Extension Package:** `extensions/vscode/`.
+- **Verification:** `node scripts/local-ci.mjs vscode`.

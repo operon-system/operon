@@ -465,7 +465,8 @@ pub async fn auto_detect_browsers(
     let response = updated_browsers
         .into_iter()
         .map(|p| {
-            let is_running = running_browsers.contains(&p.id) || running_registry.contains_key(&p.id);
+            let is_running =
+                running_browsers.contains(&p.id) || running_registry.contains_key(&p.id);
             let sess = running_sessions.get(&p.id);
             build_browser_response(p, &settings, is_running, sess, None, &state.config.data_dir)
         })

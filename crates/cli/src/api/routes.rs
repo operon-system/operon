@@ -6,14 +6,16 @@ use crate::api::handlers::browser_ops::{
     list_trashed_browsers, restore_browser,
 };
 use crate::api::handlers::browsers::{
-    auto_detect_browsers, batch_create_browsers, batch_delete_browsers, clear_browser_activity,
-    clone_browser, create_browser, delete_browser, get_browser_detail, get_browsers, import_csv,
-    list_browser_activity, move_browser, patch_browser, probe_browser_proxy, set_default_browser,
-    sideload_extension, start_browser, stop_browser, unbind_browser, update_browser,
-    update_browser_extensions,
+    auto_detect_browsers, batch_create_browsers, batch_delete_browser_activity,
+    batch_delete_browsers, clear_browser_activity, clear_workspace_browser_activity, clone_browser,
+    create_browser, delete_browser, get_browser_detail, get_browsers, import_csv,
+    list_browser_activity, list_workspace_browser_activity, move_browser, patch_browser,
+    probe_browser_proxy, set_default_browser, sideload_extension, start_browser, stop_browser,
+    tile_browser_windows, unbind_browser, update_browser, update_browser_extensions,
 };
 use crate::api::handlers::drivers::{
-    delete_driver, get_driver_schema, install_driver, list_drivers, use_driver,
+    cancel_driver_download, delete_driver, get_driver_schema, install_driver, list_drivers,
+    use_driver,
 };
 use crate::api::handlers::health::health;
 use crate::api::handlers::proxies::{
@@ -72,6 +74,9 @@ use utoipa_swagger_ui::SwaggerUi;
         crate::api::handlers::secrets::delete_secret,
         crate::api::handlers::browsers::get_browsers,
         crate::api::handlers::browsers::get_browser_detail,
+        crate::api::handlers::browsers::list_workspace_browser_activity,
+        crate::api::handlers::browsers::clear_workspace_browser_activity,
+        crate::api::handlers::browsers::batch_delete_browser_activity,
         crate::api::handlers::browsers::list_browser_activity,
         crate::api::handlers::browsers::clear_browser_activity,
         crate::api::handlers::browsers::create_browser,
@@ -86,6 +91,7 @@ use utoipa_swagger_ui::SwaggerUi;
         crate::api::handlers::browsers::batch_delete_browsers,
         crate::api::handlers::browsers::start_browser,
         crate::api::handlers::browsers::stop_browser,
+        crate::api::handlers::browsers::tile_browser_windows,
         crate::api::handlers::browser_ops::list_browser_presets,
         crate::api::handlers::browser_ops::list_trashed_browsers,
         crate::api::handlers::browser_ops::restore_browser,
@@ -109,6 +115,7 @@ use utoipa_swagger_ui::SwaggerUi;
         crate::api::handlers::drivers::list_drivers,
         crate::api::handlers::drivers::get_driver_schema,
         crate::api::handlers::drivers::install_driver,
+        crate::api::handlers::drivers::cancel_driver_download,
         crate::api::handlers::drivers::use_driver,
         crate::api::handlers::drivers::delete_driver,
         crate::api::handlers::tasks::list_tasks,
@@ -160,6 +167,7 @@ use utoipa_swagger_ui::SwaggerUi;
             crate::infrastructure::db::BrowserActivityLog,
             crate::api::handlers::browsers::BrowserActivityListResponse,
             crate::api::handlers::browsers::ClearBrowserActivityResponse,
+            crate::api::handlers::browsers::BatchDeleteBrowserActivityRequest,
             crate::core::browser::importer::CsvImportError,
             crate::api::handlers::browsers::BrowserResponse,
             crate::api::handlers::browsers::CreateBrowserRequest,
@@ -179,8 +187,11 @@ use utoipa_swagger_ui::SwaggerUi;
             crate::api::handlers::browsers::BatchDeleteBrowsersResponse,
             crate::api::handlers::browsers::UpdateExtensionsRequest,
             crate::api::handlers::browsers::DeleteBrowserResponse,
+            crate::api::handlers::browsers::GridWorkArea,
             crate::api::handlers::browsers::StartBrowserSessionRequest,
             crate::api::handlers::browsers::StartBrowserSessionResponse,
+            crate::api::handlers::browsers::TileBrowserWindowsRequest,
+            crate::api::handlers::browsers::TileBrowserWindowsResponse,
             crate::api::handlers::browsers::StopBrowserResponse,
             crate::api::handlers::browsers::SetDefaultBrowserResponse,
             crate::api::handlers::drivers::DriverReleaseItem,
@@ -303,11 +314,20 @@ pub fn create_router(state: crate::AppState) -> Router {
         .route("/browsers", get(get_browsers).post(create_browser))
         .route("/browsers/presets", get(list_browser_presets))
         .route("/browsers/trash", get(list_trashed_browsers))
+        .route(
+            "/browsers/activity",
+            get(list_workspace_browser_activity).delete(clear_workspace_browser_activity),
+        )
+        .route(
+            "/browsers/activity/batch/delete",
+            post(batch_delete_browser_activity),
+        )
         .route("/browsers/auto-detect", post(auto_detect_browsers))
         .route("/browsers/proxy/probe", post(probe_browser_proxy))
         .route("/browsers/batch", post(batch_create_browsers))
         .route("/browsers/batch/delete", post(batch_delete_browsers))
         .route("/browsers/sessions", delete(kill_browsers))
+        .route("/browsers/grid/tile", post(tile_browser_windows))
         .route(
             "/browsers/{id}",
             get(get_browser_detail)
@@ -347,6 +367,10 @@ pub fn create_router(state: crate::AppState) -> Router {
         .route("/browsers/drivers", get(list_drivers))
         .route("/browsers/drivers/schema", get(get_driver_schema))
         .route("/browsers/drivers/{version}/install", post(install_driver))
+        .route(
+            "/browsers/drivers/{version}/cancel",
+            post(cancel_driver_download),
+        )
         .route("/browsers/drivers/{version}/use", post(use_driver))
         .route("/browsers/drivers/{version}", delete(delete_driver))
         .route("/tasks", get(list_tasks).post(create_task))

@@ -1,24 +1,36 @@
-# Operon Specifications (`specs_new`)
+# Operon Specifications (`specs`)
 
-Product-lifecycle specification tree ordered alphabetically from **Foundations (`01-`)** to **Delivery & Ops (`05-`)**. Each Spec ID (`SPEC-XXYY`) matches its phase folder (`XX`) and spec order (`YY`).
+Product-lifecycle specification tree ordered from **Foundations (`01-`)** to **Delivery & Ops (`05-`)**. Each Spec ID (`SPEC-XXYY`) acts as a product quality commitment written in Simple English ([`GLOSSARY.json`](../../GLOSSARY.json)).
+
+## Spec Standard (Anti-Hallucination Contract)
+
+Every specification separates **what the product guarantees** from **how files implement it**:
+
+1. **Purpose:** The user outcome and business problem solved.
+2. **Scope:** Explicit **In-Scope**, **Out-of-Scope**, and **Deferred** boundaries so contributors and AI tools never restore removed cloud features or invent unbuilt automation.
+3. **Business Rules:** Numbered rules (`BR-1`, `BR-2`, ...), ownership boundaries, precedence order, and blocking errors (`409` / `429`).
+4. **Acceptance Scenarios:** Observable behaviors using user actions and outcomes.
+5. **Technical Anchors:** Short SSOT directory pointers and local verification commands separated from business prose.
 
 ## Build Order
 
-| Phase | Spec ID | File | Summary |
-| :--- | :--- | :--- | :--- |
-| **01. Foundations** | `SPEC-0100` | [`01-foundations/00-coding-conventions.md`](01-foundations/00-coding-conventions.md) | Coding conventions, `GLOSSARY.json`, and Simple English standards |
-| | `SPEC-0101` | [`01-foundations/01-design-system.md`](01-foundations/01-design-system.md) | Core UI boundaries, typography scale, and Shadcn-native z-index ladder (`0`–`85`) |
-| | `SPEC-0102` | [`01-foundations/02-data-and-sync.md`](01-foundations/02-data-and-sync.md) | Local SQLite and encrypted `secret` stores |
-| | `SPEC-0103` | [`01-foundations/03-daemon-gateway.md`](01-foundations/03-daemon-gateway.md) | `OperonDbPool` SQLite WAL pool, `daemon.token` auth, OpenAPI SSOT, and SSE |
-| | `SPEC-0104` | [`01-foundations/04-operon-sdk.md`](01-foundations/04-operon-sdk.md) | `@operon/sdk` typed client, `createDaemonEndpointFetch`, `subscribeOperonEvents`, and auth headers |
-| **02. Platform** | `SPEC-0201` | [`02-platform/01-auth-and-session.md`](02-platform/01-auth-and-session.md) | Local daemon auth and session boundary |
-| | `SPEC-0202` | [`02-platform/02-workspace.md`](02-platform/02-workspace.md) | Multi-workspace CRUD, `WorkspaceSelector`, and `daemon` switching |
-| | `SPEC-0203` | [`02-platform/03-host-shell-kernel.md`](02-platform/03-host-shell-kernel.md) | `@operon/kernel`, `host shell` boundaries, and code route SSOT pointers |
-| **03. Core Product** | `SPEC-0301` | [`03-core-product/01-browsers.md`](03-core-product/01-browsers.md) | Antidetect browser core, `ProxyForwarder`, `proxy pool`, CDP contract, cookie I/O, and Trash |
-| | `SPEC-0302` | [`03-core-product/02-tasks-and-jobs.md`](03-core-product/02-tasks-and-jobs.md) | `Task` CRUD and `browser profile` rules; automated `job` execution deferred |
-| | `SPEC-0303` | [`03-core-product/03-browser-settings.md`](03-core-product/03-browser-settings.md) | Global `browser session` settings, fixed antidetect `engine`, hardware crash guards, and `grid` / `network` / `lifecycle` rules |
-| **04. Surfaces & Tooling** | `SPEC-0401` | [`04-surfaces-tooling/01-cli-overview.md`](04-surfaces-tooling/01-cli-overview.md) | `operon` / `opn` CLI, `daemon :8765`, install scripts, Desktop app, and self-update |
-| | `SPEC-0402` | [`04-surfaces-tooling/02-mcp-server.md`](04-surfaces-tooling/02-mcp-server.md) | `opn mcp` stdio server (`status`, `browser_status`, `tree`, `logs_read`) |
-| | `SPEC-0403` | [`04-surfaces-tooling/03-vscode-extension.md`](04-surfaces-tooling/03-vscode-extension.md) | `operon-vscode` extension (`browser profiles`, `tasks`, `daemon` processes, and `.vscode/mcp.json`) |
-| **05. Delivery & Ops** | `SPEC-0501` | [`05-delivery-ops/01-local-ci.md`](05-delivery-ops/01-local-ci.md) | Local CI, GitHub Actions, Gitleaks, and release policy |
-| | `SPEC-0502` | [`05-delivery-ops/02-ci-log-viewer.md`](05-delivery-ops/02-ci-log-viewer.md) | Actions CI log viewer (`@operon/actions`) and MCP `logs_read` |
+| Phase | Spec ID | File | Status | Business Commitment |
+| :--- | :--- | :--- | :--- | :--- |
+| **01. Foundations** | `SPEC-0100` | [`01-foundations/00-coding-conventions.md`](01-foundations/00-coding-conventions.md) | `implemented` | Canonical terms, Simple English rules, and fail-fast engineering rules |
+| | `SPEC-0101` | [`01-foundations/01-design-system.md`](01-foundations/01-design-system.md) | `implemented` | Consistent visual tokens, readable forms, empty states, and overlay layering |
+| | `SPEC-0102` | [`01-foundations/02-data-and-sync.md`](01-foundations/02-data-and-sync.md) | `implemented` | 100% local SQLite storage and AES-256-GCM secret store under `~/.operon/` |
+| | `SPEC-0103` | [`01-foundations/03-daemon-gateway.md`](01-foundations/03-daemon-gateway.md) | `implemented` | Single local HTTP gateway (`:8765`), bearer token protection, and live SSE updates |
+| | `SPEC-0104` | [`01-foundations/04-operon-sdk.md`](01-foundations/04-operon-sdk.md) | `implemented` | One typed TypeScript client (`@operon/sdk`) matching the local API schema |
+| **02. Platform** | `SPEC-0201` | [`02-platform/01-auth-and-session.md`](02-platform/01-auth-and-session.md) | `implemented` | Single local operator identity with zero remote account or multi-tenant roles |
+| | `SPEC-0202` | [`02-platform/02-workspace.md`](02-platform/02-workspace.md) | `implemented` | Multi-workspace project isolation, locked default workspace, and live context switch |
+| | `SPEC-0203` | [`02-platform/03-host-shell-kernel.md`](02-platform/03-host-shell-kernel.md) | `implemented` | Decoupled desktop/web frame and isolated micro-app boundary via `@operon/kernel` |
+| | `SPEC-0204` | [`02-platform/04-secrets-tokens-and-chat.md`](02-platform/04-secrets-tokens-and-chat.md) | `implemented` | Local secret store, local automation access tokens, and workspace-aware AI chat |
+| **03. Core Product** | `SPEC-0301` | [`03-core-product/01-browsers.md`](03-core-product/01-browsers.md) | `implemented` | Versioned browser drivers, per-profile fingerprints, dynamic schemas, proxy tunnels, cookies, and trash |
+| | `SPEC-0302` | [`03-core-product/02-tasks-and-jobs.md`](03-core-product/02-tasks-and-jobs.md) | `implemented` | Workspace task management linked to browser profiles; automated playback deferred |
+| | `SPEC-0303` | [`03-core-product/03-browser-settings.md`](03-core-product/03-browser-settings.md) | `implemented` | Global launch and post-stop protection rules (safety limits, window grid, WebRTC, cache cleanup) |
+| | `SPEC-0304` | [`03-core-product/04-browser-launch-behavior.md`](03-core-product/04-browser-launch-behavior.md) | `draft` | Missing-driver auto-download, failed download recovery, batch launch caps, and edge-case behaviors |
+| **04. Surfaces & Tooling** | `SPEC-0401` | [`04-surfaces-tooling/01-cli-overview.md`](04-surfaces-tooling/01-cli-overview.md) | `implemented` | Local `opn` CLI, desktop launcher, verified installation, and self-update |
+| | `SPEC-0402` | [`04-surfaces-tooling/02-mcp-server.md`](04-surfaces-tooling/02-mcp-server.md) | `implemented` | Read-only stdio MCP server for IDE and AI inspection of status, trees, and logs |
+| | `SPEC-0403` | [`04-surfaces-tooling/03-vscode-extension.md`](04-surfaces-tooling/03-vscode-extension.md) | `implemented` | VS Code extension for profiles, tasks, local processes, and MCP setup |
+| **05. Delivery & Ops** | `SPEC-0501` | [`05-delivery-ops/01-local-ci.md`](05-delivery-ops/01-local-ci.md) | `implemented` | Mandatory pre-push local CI checks across Rust, Console, Glossary, and Docker |
+| | `SPEC-0502` | [`05-delivery-ops/02-ci-log-viewer.md`](05-delivery-ops/02-ci-log-viewer.md) | `implemented` | In-console local CI log runner and inspection viewer (`@operon/actions`) |

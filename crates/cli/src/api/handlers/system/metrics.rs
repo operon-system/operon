@@ -41,19 +41,9 @@ pub async fn get_metrics() -> impl IntoResponse {
         .into_response()
 }
 
-#[utoipa::path(
-    tag = "System",
-    get,
-    path = "/api/v1/system/info",
-    operation_id = "get_system_info",
-    summary = "Get runner machine identity and system capabilities",
-    description = "Returns host machine identity (hostname, OS, architecture), runner service protocol, and runtime capabilities for Runner orchestration.",
-    responses(
-        (status = 200, description = "Runner machine identity information", body = RunnerIdentityResponse)
-    )
-)]
-pub async fn get_system_info(State(state): State<crate::AppState>) -> impl IntoResponse {
+pub(crate) fn collect_machine_info() -> MachineInfo {
     let mut sys = System::new();
+    sys.refresh_cpu_all();
     sys.refresh_memory();
 
     let hostname = std::env::var("COMPUTERNAME")
@@ -75,6 +65,31 @@ pub async fn get_system_info(State(state): State<crate::AppState>) -> impl IntoR
         .unwrap_or(cpu_threads)
         .max(1);
 
+    MachineInfo {
+        hostname,
+        os,
+        os_version,
+        cpu_arch,
+        cpu_cores,
+        cpu_threads,
+        total_memory,
+    }
+}
+
+#[utoipa::path(
+    tag = "System",
+    get,
+    path = "/api/v1/system/info",
+    operation_id = "get_system_info",
+    summary = "Get runner machine identity and system capabilities",
+    description = "Returns host machine identity (hostname, OS, architecture), runner service protocol, and runtime capabilities for Runner orchestration.",
+    responses(
+        (status = 200, description = "Runner machine identity information", body = RunnerIdentityResponse)
+    )
+)]
+pub async fn get_system_info(State(state): State<crate::AppState>) -> impl IntoResponse {
+    let machine = collect_machine_info();
+
     let active_runners = {
         let guard = browser::connected_browsers().read().await;
         guard.len()
@@ -87,19 +102,29 @@ pub async fn get_system_info(State(state): State<crate::AppState>) -> impl IntoR
             protocol: crate::constants::PROTOCOL_BROWSER_V1.to_string(),
             version: env!("CARGO_PKG_VERSION").to_string(),
             status: "ready".to_string(),
-            machine: MachineInfo {
-                hostname,
-                os,
-                os_version,
-                cpu_arch,
-                cpu_cores,
-                cpu_threads,
-                total_memory,
-            },
+            machine,
             active_runners,
             server_port: state.config.server_port,
             data_dir: state.config.data_dir.clone(),
         }),
     )
         .into_response()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn collect_machine_info_populates_logical_cpu_threads() {
+        let info = collect_machine_info();
+        assert!(info.cpu_threads >= 1);
+        if let Some(physical) = sysinfo::System::physical_core_count() {
+            assert!(
+                info.cpu_threads >= physical,
+                "expected logical threads ({}) >= physical cores ({physical})",
+                info.cpu_threads
+            );
+        }
+    }
 }

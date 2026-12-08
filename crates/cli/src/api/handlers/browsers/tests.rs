@@ -544,7 +544,7 @@ async fn test_single_create_randomizes_with_coherent_ua_brand_and_locale() {
     seed_test_workspaces(&state, &["ws_rand"]).await;
 
     let res = create_browser(
-        State(state),
+        State(state.clone()),
         Json(CreateBrowserRequest {
             workspace_id: Some("ws_rand".to_string()),
             name: "API Minimal Profile".to_string(),
@@ -559,8 +559,22 @@ async fn test_single_create_randomizes_with_coherent_ua_brand_and_locale() {
     assert_eq!(browser.fingerprint_config.brand.as_deref(), Some("Chrome"));
     assert!(browser.fingerprint_config.brand_version.is_some());
     assert!(browser.user_agent.is_some());
-    assert!(browser.timezone.is_some());
+    assert_eq!(browser.timezone, None);
     assert!(browser.fingerprint_config.lang.is_some());
+
+    let proxied = create_browser(
+        State(state),
+        Json(CreateBrowserRequest {
+            workspace_id: Some("ws_rand".to_string()),
+            name: "API Proxied Profile".to_string(),
+            proxy: Some("socks5://127.0.0.1:1080".to_string()),
+            ..Default::default()
+        }),
+    )
+    .await
+    .unwrap();
+    let proxied_browser = proxied.0.browser.expect("created proxied response");
+    assert!(proxied_browser.timezone.is_some());
 }
 
 #[tokio::test]
@@ -597,6 +611,14 @@ async fn test_batch_create_browsers_enforces_bounds_and_diversity() {
             os_platform: Some("macos".to_string()),
             workspace_id: Some("ws_batch".to_string()),
             name_prefix: Some("MacBatch".to_string()),
+            group_name: Some("seeding".to_string()),
+            tags: Some(vec!["q4".to_string(), "vip".to_string()]),
+            proxies: Some(vec![
+                "http://127.0.0.1:8080".to_string(),
+                "socks5://127.0.0.1:1080".to_string(),
+            ]),
+            runtime_version: Some("148.0.7778.215".to_string()),
+            startup_urls: Some(vec!["https://www.google.com".to_string()]),
             ..Default::default()
         }),
     )
@@ -614,6 +636,12 @@ async fn test_batch_create_browsers_enforces_bounds_and_diversity() {
         );
         assert_eq!(item.fingerprint_config.device_pixel_ratio, Some(2.0));
         assert!(item.user_agent.as_deref().unwrap().contains("Macintosh"));
+        assert_eq!(item.group_name.as_deref(), Some("seeding"));
+        assert_eq!(item.tags, vec!["q4", "vip"]);
+        assert_eq!(item.runtime_version.as_deref(), Some("148.0.7778.215"));
+        assert_eq!(item.startup_urls, vec!["https://www.google.com"]);
+        assert!(item.proxy.is_some());
+        assert!(item.timezone.is_some());
         seeds.insert(item.fingerprint_config.seed.unwrap());
     }
     assert!(seeds.len() >= 6);

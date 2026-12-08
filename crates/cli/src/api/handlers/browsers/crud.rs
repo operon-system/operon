@@ -272,12 +272,14 @@ pub async fn create_browser(
     {
         return Err(ApiError::BadRequest("Invalid proxyId".to_string()));
     }
+    let has_proxy = proxy.is_some() || proxy_id.is_some();
     let (user_agent, timezone, fp) = resolve_profile_fingerprint_and_locale(
         &name,
         req.preset.as_deref(),
         user_agent,
         timezone,
         proxy.as_deref(),
+        has_proxy,
         req.fingerprint_config,
         req.randomize.unwrap_or(true),
     )?;
@@ -345,6 +347,7 @@ fn resolve_profile_fingerprint_and_locale(
     user_agent: Option<String>,
     timezone: Option<String>,
     proxy: Option<&str>,
+    has_proxy: bool,
     fp_override: Option<crate::infrastructure::db::FingerprintConfig>,
     should_randomize: bool,
 ) -> Result<
@@ -355,6 +358,8 @@ fn resolve_profile_fingerprint_and_locale(
     ),
     ApiError,
 > {
+    // Direct profiles (no proxy) inherit host IP timezone automatically to avoid IP/timezone bot detection.
+    let explicit_tz = if has_proxy { timezone } else { None };
     if preset.is_some() {
         let (preset_ua, preset_fp) = apply_preset_config(preset, user_agent, fp_override)?;
         let mut overrides = preset_fp.unwrap_or_default();
@@ -364,13 +369,17 @@ fn resolve_profile_fingerprint_and_locale(
         let generated = randomize_profile(RandomizeInput {
             os_platform: overrides.os_platform.clone(),
             user_agent: preset_ua,
-            timezone,
+            timezone: explicit_tz,
             webrtc_mode: overrides.webrtc_mode.clone(),
             overrides: Some(overrides),
         })?;
         return Ok((
             Some(generated.user_agent),
-            Some(generated.timezone),
+            if has_proxy {
+                Some(generated.timezone)
+            } else {
+                None
+            },
             generated.fingerprint,
         ));
     }
@@ -379,13 +388,17 @@ fn resolve_profile_fingerprint_and_locale(
         let generated = randomize_profile(RandomizeInput {
             os_platform: None,
             user_agent,
-            timezone,
+            timezone: explicit_tz,
             webrtc_mode: None,
             overrides: fp_override,
         })?;
         return Ok((
             Some(generated.user_agent),
-            Some(generated.timezone),
+            if has_proxy {
+                Some(generated.timezone)
+            } else {
+                None
+            },
             generated.fingerprint,
         ));
     }
@@ -395,8 +408,8 @@ fn resolve_profile_fingerprint_and_locale(
         clean_fp.brand = Some(brand);
     }
     clean_fp.disable_spoofing = normalize_disable_spoofing(clean_fp.disable_spoofing)?;
-    let fp = generate_fingerprint_defaults(name, Some(clean_fp), proxy, timezone.as_deref());
-    Ok((user_agent, timezone, fp))
+    let fp = generate_fingerprint_defaults(name, Some(clean_fp), proxy, explicit_tz.as_deref());
+    Ok((user_agent, explicit_tz, fp))
 }
 
 #[utoipa::path(
@@ -435,6 +448,25 @@ pub async fn batch_create_browsers(
         trim_opt_str(req.group_name.as_deref()).unwrap_or_else(|| "default".to_string());
     let name_prefix =
         trim_opt_str(req.name_prefix.as_deref()).unwrap_or_else(|| "Profile".to_string());
+    let tags = normalize_tags(req.tags.as_deref().unwrap_or(&[]));
+    let startup_urls = normalize_startup_urls(req.startup_urls).unwrap_or_default();
+    let runtime_version = trim_opt_str(req.runtime_version.as_deref());
+
+    let mut sealed_proxies = Vec::new();
+    if proxy_id.is_none()
+        && let Some(raw_proxies) = req.proxies.as_deref()
+    {
+        for entry in raw_proxies {
+            if let Some(validated) = validate_proxy_uri(Some(entry))? {
+                if let Some(sealed) =
+                    super::types::seal_opt_proxy_uri(&state.config.data_dir, Some(validated))?
+                {
+                    sealed_proxies.push(sealed);
+                }
+            }
+        }
+    }
+
     let stamp = &uuid::Uuid::new_v4().simple().to_string()[..4];
 
     let mut planned = Vec::with_capacity(req.count as usize);
@@ -443,6 +475,12 @@ pub async fn batch_create_browsers(
         let name = format!("{name_prefix} {stamp}-{}", idx + 1);
         let validated_name = validate_name(&name)?;
 
+        let assigned_proxy = if proxy_id.is_none() && !sealed_proxies.is_empty() {
+            Some(sealed_proxies[(idx as usize) % sealed_proxies.len()].clone())
+        } else {
+            None
+        };
+        let has_proxy = proxy_id.is_some() || assigned_proxy.is_some();
         let (user_agent, timezone, fp) = if req.preset.is_some() {
             resolve_profile_fingerprint_and_locale(
                 &validated_name,
@@ -450,6 +488,7 @@ pub async fn batch_create_browsers(
                 None,
                 None,
                 None,
+                has_proxy,
                 req.webrtc_mode
                     .clone()
                     .map(|m| crate::infrastructure::db::FingerprintConfig {
@@ -468,12 +507,16 @@ pub async fn batch_create_browsers(
             })?;
             (
                 Some(generated.user_agent),
-                Some(generated.timezone),
+                if has_proxy {
+                    Some(generated.timezone)
+                } else {
+                    None
+                },
                 generated.fingerprint,
             )
         };
 
-        planned.push((id, validated_name, user_agent, timezone, fp));
+        planned.push((id, validated_name, user_agent, timezone, assigned_proxy, fp));
     }
 
     let (records, settings, workspace_id) = state
@@ -483,23 +526,23 @@ pub async fn batch_create_browsers(
             let empty_vec: Vec<String> = Vec::new();
             let mut inserted = Vec::with_capacity(planned.len());
 
-            for (id, name, ua, tz, fp) in &planned {
+            for (id, name, ua, tz, assigned_proxy, fp) in &planned {
                 db.browsers()
                     .create_browser_record(&CreateBrowserRecord {
                         id,
                         workspace_id: &ws_id,
                         name,
                         group_name: Some(&group_name),
-                        tags: Some(&empty_vec),
+                        tags: Some(&tags),
                         user_agent: ua.as_deref(),
                         timezone: tz.as_deref(),
-                        proxy: None,
+                        proxy: assigned_proxy.as_deref(),
                         proxy_id: proxy_id.as_deref(),
                         extensions: Some(&empty_vec),
                         fingerprint_config: Some(fp),
                         startup_flags: Some(&empty_vec),
-                        startup_urls: Some(&empty_vec),
-                        runtime_version: None,
+                        startup_urls: Some(&startup_urls),
+                        runtime_version: runtime_version.as_deref(),
                     })
                     .map_err(|e| ApiError::DatabaseError(e.to_string()))?;
 
@@ -1543,6 +1586,77 @@ pub struct GetBrowserActivityQuery {
     pub limit: Option<usize>,
 }
 
+#[derive(Deserialize, IntoParams, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct ListWorkspaceBrowserActivityQuery {
+    pub workspace_id: Option<String>,
+    pub browser_id: Option<String>,
+    pub event_type: Option<String>,
+    #[param(example = 500)]
+    pub limit: Option<usize>,
+}
+
+#[derive(Deserialize, IntoParams, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct ClearWorkspaceBrowserActivityQuery {
+    pub workspace_id: Option<String>,
+    pub browser_id: Option<String>,
+}
+
+#[derive(Debug, Deserialize, ToSchema, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct BatchDeleteBrowserActivityRequest {
+    pub ids: Vec<i64>,
+}
+
+async fn refresh_live_page_activity_for_profile(state: &AppState, browser_id: &str) {
+    if !is_browser_running(browser_id).await {
+        return;
+    }
+    let sess = crate::core::browser::manager::browser_sessions()
+        .read()
+        .await
+        .get(browser_id)
+        .cloned();
+    if let Some(port) = sess.map(|s| s.debugging_port).filter(|&p| p > 0)
+        && let Ok(targets) = browser::CdpConnection::list_page_targets(port).await
+    {
+        let preferred = targets
+            .iter()
+            .find(|t| {
+                t.url
+                    .as_deref()
+                    .is_some_and(|u| u.starts_with("http://") || u.starts_with("https://"))
+            })
+            .or_else(|| {
+                targets.iter().find(|t| {
+                    t.url
+                        .as_deref()
+                        .is_some_and(|u| !u.starts_with("devtools://"))
+                })
+            })
+            .or_else(|| targets.first());
+        if let Some(target) = preferred {
+            let bid = browser_id.to_string();
+            let url_clone = target.url.clone();
+            let title_clone = target.title.clone();
+            let tabs = Some(targets.len());
+            let _ = state
+                .db
+                .write(move |db| {
+                    let _ = db.browsers().record_live_page_activity(
+                        &bid,
+                        url_clone.as_deref(),
+                        title_clone.as_deref(),
+                        tabs,
+                    );
+                    Ok(())
+                })
+                .await;
+        }
+    }
+}
+
 #[derive(Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct BrowserActivityListResponse {
@@ -1596,52 +1710,7 @@ pub async fn list_browser_activity(
         return Err(ApiError::NotFound(format!("Browser '{id}' not found")));
     };
 
-    // Refresh live CDP page targets if running so opening/refreshing Activity tab captures latest URL immediately.
-    let is_running = is_browser_running(&profile.id).await;
-    if is_running {
-        let sess = crate::core::browser::manager::browser_sessions()
-            .read()
-            .await
-            .get(&profile.id)
-            .cloned();
-        if let Some(port) = sess.map(|s| s.debugging_port).filter(|&p| p > 0)
-            && let Ok(targets) = browser::CdpConnection::list_page_targets(port).await
-        {
-            let preferred = targets
-                .iter()
-                .find(|t| {
-                    t.url
-                        .as_deref()
-                        .is_some_and(|u| u.starts_with("http://") || u.starts_with("https://"))
-                })
-                .or_else(|| {
-                    targets.iter().find(|t| {
-                        t.url
-                            .as_deref()
-                            .is_some_and(|u| !u.starts_with("devtools://"))
-                    })
-                })
-                .or_else(|| targets.first());
-            if let Some(target) = preferred {
-                let bid = profile.id.clone();
-                let url_clone = target.url.clone();
-                let title_clone = target.title.clone();
-                let tabs = Some(targets.len());
-                let _ = state
-                    .db
-                    .write(move |db| {
-                        let _ = db.browsers().record_live_page_activity(
-                            &bid,
-                            url_clone.as_deref(),
-                            title_clone.as_deref(),
-                            tabs,
-                        );
-                        Ok(())
-                    })
-                    .await;
-            }
-        }
-    }
+    refresh_live_page_activity_for_profile(&state, &profile.id).await;
 
     let limit = query
         .limit
@@ -1658,6 +1727,154 @@ pub async fn list_browser_activity(
         .await?;
     let total = items.len();
     Ok(Json(BrowserActivityListResponse { items, total }))
+}
+
+#[utoipa::path(
+    tag = "Browsers",
+    get,
+    path = "/api/v1/browsers/activity",
+    operation_id = "list_workspace_browser_activity",
+    summary = "List collected activity logs across browser profiles in a workspace",
+    description = "Returns collected page visits, session start/stop lifecycle events, and stealth check logs across matching profiles (newest first).",
+    params(ListWorkspaceBrowserActivityQuery),
+    responses(
+        (status = 200, description = "Workspace browser activity logs", body = BrowserActivityListResponse),
+        (status = 400, description = "Invalid filter ID", body = crate::core::error::ApiErrorResponse)
+    )
+)]
+pub async fn list_workspace_browser_activity(
+    State(state): State<AppState>,
+    Query(query): Query<ListWorkspaceBrowserActivityQuery>,
+) -> Result<Json<BrowserActivityListResponse>, ApiError> {
+    if let Some(ws) = query.workspace_id.as_deref().map(str::trim).filter(|s| !s.is_empty())
+        && !is_valid_id(ws)
+    {
+        return Err(ApiError::BadRequest("Invalid workspace ID".to_string()));
+    }
+    if let Some(bid) = query.browser_id.as_deref().map(str::trim).filter(|s| !s.is_empty())
+        && !is_valid_id(bid)
+    {
+        return Err(ApiError::BadRequest("Invalid browser ID".to_string()));
+    }
+
+    // Refresh live CDP page targets for active sessions so opening/refreshing Activity tab stays current.
+    let active_ids: Vec<String> = {
+        let sessions = crate::core::browser::manager::browser_sessions().read().await;
+        sessions.keys().cloned().collect()
+    };
+    for bid in active_ids {
+        if let Some(filter_bid) = query.browser_id.as_deref().map(str::trim).filter(|s| !s.is_empty())
+            && bid != filter_bid
+        {
+            continue;
+        }
+        refresh_live_page_activity_for_profile(&state, &bid).await;
+    }
+
+    let limit = query.limit.unwrap_or(500).clamp(1, 2000);
+    let ws = query.workspace_id;
+    let bid = query.browser_id;
+    let et = query.event_type;
+    let items = state
+        .db
+        .read(move |db| {
+            db.browsers()
+                .list_workspace_browser_activity(
+                    ws.as_deref(),
+                    bid.as_deref(),
+                    et.as_deref(),
+                    limit,
+                )
+                .map_err(|e| ApiError::DatabaseError(e.to_string()))
+        })
+        .await?;
+    let total = items.len();
+    Ok(Json(BrowserActivityListResponse { items, total }))
+}
+
+#[utoipa::path(
+    tag = "Browsers",
+    delete,
+    path = "/api/v1/browsers/activity",
+    operation_id = "clear_workspace_browser_activity",
+    summary = "Clear collected activity logs across a workspace or profile",
+    params(ClearWorkspaceBrowserActivityQuery),
+    responses(
+        (status = 200, description = "Cleared browser activity logs", body = ClearBrowserActivityResponse),
+        (status = 400, description = "Invalid workspace or browser ID", body = crate::core::error::ApiErrorResponse)
+    )
+)]
+pub async fn clear_workspace_browser_activity(
+    State(state): State<AppState>,
+    Query(query): Query<ClearWorkspaceBrowserActivityQuery>,
+) -> Result<Json<ClearBrowserActivityResponse>, ApiError> {
+    if let Some(ws) = query.workspace_id.as_deref().map(str::trim).filter(|s| !s.is_empty())
+        && !is_valid_id(ws)
+    {
+        return Err(ApiError::BadRequest("Invalid workspace ID".to_string()));
+    }
+    if let Some(bid) = query.browser_id.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        if !is_valid_id(bid) {
+            return Err(ApiError::BadRequest("Invalid browser ID".to_string()));
+        }
+        let bid_owned = bid.to_string();
+        let deleted = state
+            .db
+            .write(move |db| {
+                db.browsers()
+                    .clear_browser_activity(&bid_owned)
+                    .map_err(|e| ApiError::DatabaseError(e.to_string()))
+            })
+            .await?;
+        return Ok(Json(ClearBrowserActivityResponse {
+            success: true,
+            deleted,
+        }));
+    }
+
+    let ws_owned = query.workspace_id;
+    let deleted = state
+        .db
+        .write(move |db| {
+            db.browsers()
+                .clear_workspace_browser_activity(ws_owned.as_deref())
+                .map_err(|e| ApiError::DatabaseError(e.to_string()))
+        })
+        .await?;
+    Ok(Json(ClearBrowserActivityResponse {
+        success: true,
+        deleted,
+    }))
+}
+
+#[utoipa::path(
+    tag = "Browsers",
+    post,
+    path = "/api/v1/browsers/activity/batch/delete",
+    operation_id = "batch_delete_browser_activity",
+    summary = "Delete selected browser activity log rows by ID",
+    request_body = BatchDeleteBrowserActivityRequest,
+    responses(
+        (status = 200, description = "Deleted selected activity logs", body = ClearBrowserActivityResponse)
+    )
+)]
+pub async fn batch_delete_browser_activity(
+    State(state): State<AppState>,
+    Json(req): Json<BatchDeleteBrowserActivityRequest>,
+) -> Result<Json<ClearBrowserActivityResponse>, ApiError> {
+    let ids = req.ids;
+    let deleted = state
+        .db
+        .write(move |db| {
+            db.browsers()
+                .delete_browser_activity_logs(&ids)
+                .map_err(|e| ApiError::DatabaseError(e.to_string()))
+        })
+        .await?;
+    Ok(Json(ClearBrowserActivityResponse {
+        success: true,
+        deleted,
+    }))
 }
 
 #[utoipa::path(

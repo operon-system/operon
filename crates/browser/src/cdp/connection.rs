@@ -240,7 +240,14 @@ impl CdpConnection {
             .map_err(|_| "CDP response channel dropped".to_string())?
     }
 
+    /// Checks whether Chromium reports a constrained OS state before applying bounds.
+    pub(crate) fn should_reset_window_state(state: Option<&str>) -> bool {
+        matches!(state, Some("maximized" | "minimized" | "fullscreen"))
+    }
+
     /// Moves and resizes the primary Chromium browser window to exact screen bounds via CDP.
+    /// Mirrors WebDriver window-rect semantics: clears maximized/fullscreen states first and
+    /// verifies the resulting bounds once so freshly launched frames settle reliably.
     pub async fn set_browser_window_bounds(
         &self,
         left: i32,
@@ -271,28 +278,119 @@ impl CdpConnection {
             .and_then(|v| v.as_i64())
             .ok_or_else(|| "CDP Browser.getWindowForTarget missing windowId".to_string())?;
 
-        self.send_command(
-            "Browser.setWindowBounds",
-            serde_json::json!({
-                "windowId": window_id,
-                "bounds": {
-                    "left": left,
-                    "top": top,
-                    "width": width,
-                    "height": height,
-                    "windowState": "normal"
-                }
-            }),
-        )
-        .await?;
+        if let Ok(current) = self
+            .send_command(
+                "Browser.getWindowBounds",
+                serde_json::json!({ "windowId": window_id }),
+            )
+            .await
+        {
+            let cur_state = current
+                .get("bounds")
+                .and_then(|b| b.get("windowState"))
+                .and_then(|v| v.as_str());
+            if Self::should_reset_window_state(cur_state) {
+                let _ = self
+                    .send_command(
+                        "Browser.setWindowBounds",
+                        serde_json::json!({
+                            "windowId": window_id,
+                            "bounds": { "windowState": "normal" }
+                        }),
+                    )
+                    .await;
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+        }
+
+        let bounds_payload = serde_json::json!({
+            "windowId": window_id,
+            "bounds": {
+                "left": left,
+                "top": top,
+                "width": width,
+                "height": height,
+                "windowState": "normal"
+            }
+        });
+        self.send_command("Browser.setWindowBounds", bounds_payload.clone())
+            .await?;
+
+        if let Ok(verified) = self
+            .send_command(
+                "Browser.getWindowBounds",
+                serde_json::json!({ "windowId": window_id }),
+            )
+            .await
+        {
+            let actual_left = verified
+                .get("bounds")
+                .and_then(|b| b.get("left"))
+                .and_then(|v| v.as_i64());
+            let actual_top = verified
+                .get("bounds")
+                .and_then(|b| b.get("top"))
+                .and_then(|v| v.as_i64());
+            if actual_left != Some(i64::from(left)) || actual_top != Some(i64::from(top)) {
+                tokio::time::sleep(Duration::from_millis(80)).await;
+                let _ = self
+                    .send_command("Browser.setWindowBounds", bounds_payload)
+                    .await;
+            }
+        }
 
         Ok(())
     }
 }
 
+/// Connects to `ws_url` and teleports that Chromium window to exact bounds.
+pub async fn teleport_browser_window(
+    ws_url: &str,
+    left: i32,
+    top: i32,
+    width: u32,
+    height: u32,
+) -> Result<(), String> {
+    if ws_url.trim().is_empty() || ws_url.starts_with("zero-port") {
+        return Ok(());
+    }
+    let conn = CdpConnection::connect(ws_url).await?;
+    conn.set_browser_window_bounds(left, top, width, height)
+        .await
+}
+
+/// Teleports multiple running Chromium sessions into assigned screen cells concurrently.
+pub async fn teleport_browser_windows_batch(
+    targets: Vec<(String, i32, i32, u32, u32)>,
+) -> Vec<(String, Result<(), String>)> {
+    let mut join_set = tokio::task::JoinSet::new();
+    for (ws_url, left, top, width, height) in targets {
+        join_set.spawn(async move {
+            let res = teleport_browser_window(&ws_url, left, top, width, height).await;
+            (ws_url, res)
+        });
+    }
+    let mut results = Vec::new();
+    while let Some(joined) = join_set.join_next().await {
+        if let Ok(item) = joined {
+            results.push(item);
+        }
+    }
+    results
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn test_window_state_reset_detection() {
+        assert!(CdpConnection::should_reset_window_state(Some("maximized")));
+        assert!(CdpConnection::should_reset_window_state(Some("minimized")));
+        assert!(CdpConnection::should_reset_window_state(Some("fullscreen")));
+        assert!(!CdpConnection::should_reset_window_state(Some("normal")));
+        assert!(!CdpConnection::should_reset_window_state(None));
+    }
 
     #[test]
     fn test_allocate_free_port_unique() {

@@ -1,25 +1,35 @@
 ---
 id: SPEC-0502
-title: Local CI Log Viewer
+title: Local CI Run & Log Inspector (@operon/actions)
 status: implemented
-updated: 2026-12-02
+updated: 2026-12-08
 depends_on: [SPEC-0103, SPEC-0203, SPEC-0402, SPEC-0501]
 ---
 
-# SPEC-0502: Local CI Log Viewer
+# SPEC-0502: Local CI Run & Log Inspector (`@operon/actions`)
 
-## Goal
-Read and inspect local CI logs (`~/.operon/logs/ci/ci-*.log` and `.ci-cache.json`) inside `@operon/actions` (`/actions/runs`) and MCP `logs_read` (`opn mcp`).
+## 1. Purpose
 
-## Contracts and Boundaries
-- Allowed paths (`127.0.0.1:8765`): `GET /api/v1/system/ci-logs` reads `^ci-[a-z0-9-]+\.log$`, `.ci-cache.json`, `runs/history.json`, and `runs/run-*.log` under `~/.operon/logs/ci/` (or `$DATA_DIR/logs/ci/`). If none exist, it returns `files: []`. `GET /api/v1/system/ci-logs/{run_id}` fetches a saved run log. `POST /api/v1/system/ci-run` triggers `ALLOWED_CI_SUITES` (`all`, `console`, `core`, `docker`, `glossary`), while [`local-ci.mjs`](../../../scripts/local-ci.mjs) also supports the `vscode` `ci suite`. `DELETE /api/v1/system/ci-logs` and `DELETE /api/v1/system/ci-logs/{run_id}` remove saved run logs.
-- Isolation: `@operon/actions` consumes host capabilities only through `@operon/kernel` (never bundles Node `fs` or imports sibling micro-apps).
-- Single Source of Truth (SSOT) paths:
-  - Log parser and types: `console/apps/actions/src/utils/ci-log-parser.ts`
-  - API wrappers and `@operon/sdk` type re-exports: `console/apps/actions/src/api/ci-logs.ts`
-  - Store and views: `console/apps/actions/src/{stores/ci-logs.ts,views/}`
-  - `daemon` handler: `crates/cli/src/api/handlers/system/ci_logs.rs`
-  - MCP tool: `crates/cli/src/commands/mcp/tools/logs.rs`
+Give developers an in-console dashboard (`/actions/runs`) to trigger allowed local CI suites, inspect saved output logs safely, and prune old log runs without digging into terminal log folders.
 
-## Verification
-- `node scripts/local-ci.mjs all`
+## 2. Scope
+
+- **In-Scope:**
+  - Listing, reading, triggering (`all`, `console`, `core`, `docker`, `glossary`), and deleting saved local CI logs under `~/.operon/logs/ci/`.
+  - Real-time run status updates via local `daemon` SSE.
+- **Out-of-Scope:**
+  - Arbitrary filesystem path browsing outside the whitelisted CI log directory or running unapproved shell commands.
+
+## 3. Business Rules
+
+- **BR-1 (Strict Log Path Sandbox):** The `daemon` only serves and deletes files matching the standard local CI log patterns inside `~/.operon/logs/ci/`.
+- **BR-2 (Allowed Suites Only):** Trigger endpoints accept only whitelisted `ci suite` keys.
+
+## 4. Acceptance Scenarios
+
+- **Inspect & Prune:** Running a suite from `/actions/runs` records a timestamped run log viewable in `/actions/runs/:runId` and removable via Delete.
+
+## 5. Technical Anchors
+
+- **App & Handler:** `console/apps/actions/`, `crates/cli/src/api/handlers/system/ci_logs.rs`.
+- **Verification:** `node scripts/local-ci.mjs all`.

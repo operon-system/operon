@@ -10,7 +10,9 @@ pub mod prompt;
 pub mod response;
 pub mod table;
 
-pub use badges::{badge_error, badge_unreachable, badge_ready, badge_step, badge_warn, status_pill};
+pub use badges::{
+    badge_error, badge_ready, badge_step, badge_unreachable, badge_warn, status_pill,
+};
 pub use banner::{render_hero, render_update_banner};
 pub use card::Card;
 pub use colors::visible_width;

@@ -63,11 +63,7 @@ pub async fn run(args: SetupArgs) -> Result<(), Box<dyn std::error::Error>> {
     // OPTIONAL 1: Operon Gateway (VPS Mesh & SOCKS5 Proxy)
     // ─────────────────────────────────────────────────────────────────────────────
     let want_gateway = if is_interactive {
-        clack_confirm(
-            "Configure Operon Gateway (local SOCKS5 proxy)?",
-            false,
-        )?
-        .unwrap_or(false)
+        clack_confirm("Configure Operon Gateway (local SOCKS5 proxy)?", false)?.unwrap_or(false)
     } else {
         false
     };

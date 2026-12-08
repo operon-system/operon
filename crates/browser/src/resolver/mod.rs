@@ -13,9 +13,11 @@ pub use detector::{
     detect_host_browsers, detect_version_from_dir, get_runtime_status, list_installed_runtimes,
 };
 pub use downloader::{
-    DownloadProgressEvent, download_chromium_runtime, download_stealth_runtime,
-    download_stealth_runtime_with_progress, get_download_url, get_download_urls,
-    resolve_runtime_executable_path,
+    DownloadProgressEvent, cancel_driver_download, classify_driver_error_code,
+    download_chromium_runtime, download_stealth_runtime, download_stealth_runtime_with_progress,
+    ensure_stealth_runtime_single_flight, get_download_url, get_download_urls,
+    resolve_installed_runtime_executable_path, resolve_runtime_executable_path,
+    subscribe_driver_downloads,
 };
 pub use extractor::unpack_archive_file;
 pub use paths::{

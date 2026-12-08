@@ -154,6 +154,7 @@ mod tests {
             }),
             grid: Some(UpdateGridSettingsRequest {
                 enabled: Some(true),
+                mode: Some("fixed".to_string()),
                 matrix: Some(UpdateGridMatrixRequest {
                     columns: Some(4),
                     rows: Some(3),

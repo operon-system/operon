@@ -19,6 +19,16 @@ use utoipa::{IntoParams, ToSchema};
 
 #[derive(Debug, Deserialize, ToSchema, Default, Clone)]
 #[serde(rename_all = "camelCase")]
+/// Optional host display work-area bounds reported by UI (`screen.avail*`).
+pub struct GridWorkArea {
+    pub screen_width: Option<u32>,
+    pub screen_height: Option<u32>,
+    pub offset_x: Option<i32>,
+    pub offset_y: Option<i32>,
+}
+
+#[derive(Debug, Deserialize, ToSchema, Default, Clone)]
+#[serde(rename_all = "camelCase")]
 #[schema(example = json!({
     "headless": false,
     "startUrl": "https://www.google.com",
@@ -33,6 +43,44 @@ pub struct StartBrowserSessionRequest {
     pub proxy: Option<String>,
     pub args: Option<Vec<String>>,
     pub viewport: Option<Vec<u32>>,
+    pub work_area: Option<GridWorkArea>,
+}
+
+#[derive(Debug, Deserialize, ToSchema, Default, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct TileBrowserWindowsRequest {
+    pub work_area: Option<GridWorkArea>,
+}
+
+#[derive(Debug, Serialize, Deserialize, ToSchema, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct TileBrowserWindowsResponse {
+    pub tiled: usize,
+    pub failed: usize,
+    pub columns: u32,
+    pub rows: u32,
+    pub mode: String,
+}
+
+fn apply_work_area_override(
+    grid: &mut crate::core::models::settings::GridSettings,
+    work_area: Option<&GridWorkArea>,
+) {
+    let Some(wa) = work_area else {
+        return;
+    };
+    if let Some(w) = wa.screen_width.filter(|&w| w >= 320) {
+        grid.display.screen_width = w;
+    }
+    if let Some(h) = wa.screen_height.filter(|&h| h >= 240) {
+        grid.display.screen_height = h;
+    }
+    if let Some(ox) = wa.offset_x {
+        grid.display.offset_x = ox;
+    }
+    if let Some(oy) = wa.offset_y {
+        grid.display.offset_y = oy;
+    }
 }
 
 #[derive(Debug, Serialize, Deserialize, ToSchema, Clone)]
@@ -83,30 +131,9 @@ pub async fn start_browser(
     Ok(Json(resp))
 }
 
-fn validate_startup_url(raw: &str) -> Result<Option<String>, ApiError> {
-    let trimmed = raw.trim();
-    if trimmed.is_empty() {
-        return Ok(None);
-    }
-    if trimmed.starts_with('-') {
-        return Err(ApiError::BadRequest(format!(
-            "Invalid startup URL '{}': cannot start with '-'",
-            trimmed
-        )));
-    }
-    let lower = trimmed.to_ascii_lowercase();
-    let has_valid_scheme = lower
-        .strip_prefix("https://")
-        .or_else(|| lower.strip_prefix("http://"))
-        .or_else(|| lower.strip_prefix("about:"))
-        .is_some_and(|rest| !rest.is_empty());
-    if !has_valid_scheme {
-        return Err(ApiError::BadRequest(format!(
-            "Invalid startup URL '{}': expected http://, https://, or about: scheme",
-            trimmed
-        )));
-    }
-    Ok(Some(trimmed.to_string()))
+pub(crate) fn validate_startup_url(raw: &str) -> Result<Option<String>, ApiError> {
+    crate::core::models::settings::normalize_engine_start_url(Some(raw))
+        .map_err(ApiError::BadRequest)
 }
 
 pub(crate) async fn launch_browser_session(
@@ -274,14 +301,48 @@ pub(crate) async fn launch_browser_session(
         .as_deref()
         .is_some_and(|p| !p.trim().is_empty());
 
-    if app_settings.network.proxy_fail_closed && db_proxy_id.is_some() && !has_proxy {
-        return Err(ApiError::Conflict(
-            "Assigned proxy pool has no available proxy and network.proxyFailClosed is enabled."
-                .to_string(),
-        ));
+    if app_settings.network.proxy_fail_closed {
+        if db_proxy_id.is_some() && !has_proxy {
+            return Err(ApiError::Conflict(
+                "PROXY_FAIL_CLOSED: Assigned proxy pool has no available proxy and network.proxyFailClosed is enabled."
+                    .to_string(),
+            ));
+        }
+        if let Some(ref raw_proxy) = effective_proxy
+            && !raw_proxy.trim().is_empty()
+            && let Err(err) = browser::ProxyEndpoint::parse(raw_proxy.trim())
+        {
+            return Err(ApiError::Conflict(format!(
+                "PROXY_FAIL_CLOSED: Invalid proxy URI ({}) while network.proxyFailClosed is enabled.",
+                err
+            )));
+        }
     }
 
-    // Reserve capacity slot & enforce CPU/RAM crash guards before spawning Chromium
+    let effective_runtime_version = db_runtime_version
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+        .or_else(|| app_settings.engine.runtime_version.clone());
+
+    if browser::resolve_installed_runtime_executable_path(effective_runtime_version.as_deref())
+        .is_none()
+    {
+        browser::resolve_runtime_executable_path(effective_runtime_version.as_deref())
+            .await
+            .map_err(|err| {
+                let msg = err.to_string();
+                let code = browser::classify_driver_error_code(&msg);
+                match code {
+                    "DRIVER_DOWNLOAD_CANCELED" => ApiError::Conflict(msg),
+                    "DRIVER_VERSION_NOT_FOUND" => ApiError::BadRequest(msg),
+                    _ => ApiError::ExecutionFailed(msg),
+                }
+            })?;
+    }
+
+    // Reserve capacity slot & enforce CPU/RAM crash guards only after driver download finishes
     let launch_slot =
         crate::core::browser::admission::check_and_reserve_launch_slot(&app_settings).await?;
 
@@ -298,7 +359,9 @@ pub(crate) async fn launch_browser_session(
         custom_args.push(format!("--user-agent={}", ua));
     }
 
-    if let Some(ref tz) = db_timezone
+    // Only inject timezone spoofing when routing through a proxy; direct launches use host IP timezone.
+    if has_proxy
+        && let Some(ref tz) = db_timezone
         && !tz.is_empty()
     {
         custom_args.push(format!("--timezone={}", tz));
@@ -317,13 +380,6 @@ pub(crate) async fn launch_browser_session(
         db_fp.webrtc_mode = Some(app_settings.network.webrtc_mode.clone());
     }
 
-    let effective_runtime_version = db_runtime_version
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(str::to_string)
-        .or_else(|| app_settings.engine.runtime_version.clone());
-
     push_antidetect_args_for_driver(
         &mut custom_args,
         &db_fp,
@@ -332,22 +388,28 @@ pub(crate) async fn launch_browser_session(
         effective_runtime_version.as_deref(),
     );
 
+    let mut effective_grid = app_settings.grid.clone();
+    apply_work_area_override(&mut effective_grid, req.work_area.as_ref());
+
     let mut grid_slot_guard = None;
     let grid_bounds = if use_grid {
-        let (guard, slot_idx) =
-            crate::core::browser::admission::reserve_grid_slot(&browser_id, &app_settings.grid)
-                .await;
+        let (guard, slot_idx, active_after) =
+            crate::core::browser::admission::reserve_grid_slot(&browser_id, &effective_grid).await;
         grid_slot_guard = Some(guard);
-        Some(crate::core::browser::admission::apply_grid_launch_args(
-            &mut custom_args,
-            &app_settings.grid,
-            slot_idx,
-        ))
+        Some(
+            crate::core::browser::admission::apply_grid_launch_args_for_count(
+                &mut custom_args,
+                &effective_grid,
+                slot_idx,
+                active_after,
+            ),
+        )
     } else {
         None
     };
 
-    if let Some(ref vp) = req.viewport
+    if !use_grid
+        && let Some(ref vp) = req.viewport
         && vp.len() >= 2
     {
         custom_args.retain(|a| !a.starts_with("--window-size="));
@@ -364,14 +426,25 @@ pub(crate) async fn launch_browser_session(
         custom_args.extend(extra_args.clone());
     }
 
-    for url in validated_startup_urls.unwrap_or(db_urls) {
+    let profile_urls = validated_startup_urls.unwrap_or(db_urls);
+    for url in &profile_urls {
         let clean = url.trim();
         if !clean.is_empty() && !custom_args.iter().any(|a| a == clean) {
             custom_args.push(clean.to_string());
         }
     }
 
-    if let Some(ref start_url) = validated_start_url
+    let fallback_start_url = if validated_start_url.is_none() && profile_urls.is_empty() {
+        app_settings
+            .engine
+            .start_url
+            .as_deref()
+            .and_then(|raw| validate_startup_url(raw).ok().flatten())
+    } else {
+        None
+    };
+
+    if let Some(ref start_url) = validated_start_url.or(fallback_start_url)
         && !custom_args.iter().any(|a| a == start_url)
     {
         custom_args.push(start_url.clone());
@@ -396,6 +469,7 @@ pub(crate) async fn launch_browser_session(
         graceful_shutdown_timeout_ms: u64::from(
             app_settings.lifecycle.graceful_shutdown_timeout_secs,
         ) * 1000,
+        window_bounds: grid_bounds,
     });
 
     let ws_url = manager
@@ -407,19 +481,8 @@ pub(crate) async fn launch_browser_session(
     }
     drop(launch_slot);
 
-    if let Some((gx, gy, gw, gh)) = grid_bounds
-        && app_settings.grid.behavior.enforce_cdp_bounds
-        && !ws_url.starts_with("zero-port")
-    {
-        if let Ok(conn) = browser::CdpConnection::connect(&ws_url).await {
-            if let Err(err) = conn.set_browser_window_bounds(gx, gy, gw, gh).await {
-                tracing::debug!(
-                    "[Grid] CDP set_browser_window_bounds failed for {}: {}",
-                    browser_id,
-                    err
-                );
-            }
-        }
+    if use_grid && effective_grid.mode.eq_ignore_ascii_case("auto") {
+        let _ = crate::core::browser::admission::teleport_live_grid_windows(&effective_grid).await;
     }
 
     let pid = manager.get_pid();
@@ -522,6 +585,116 @@ pub async fn stop_browser(
         .map(Json)
 }
 
+#[utoipa::path(
+    tag = "Browsers",
+    post,
+    path = "/api/v1/browsers/grid/tile",
+    operation_id = "tile_browser_windows",
+    summary = "Arrange all running browser windows across screen grid cells via CDP",
+    request_body = TileBrowserWindowsRequest,
+    responses(
+        (status = 200, description = "Running windows teleported cleanly into grid", body = TileBrowserWindowsResponse)
+    )
+)]
+pub async fn tile_browser_windows(
+    State(state): State<AppState>,
+    body: Bytes,
+) -> Result<Json<TileBrowserWindowsResponse>, ApiError> {
+    let req: TileBrowserWindowsRequest = if body.is_empty() {
+        TileBrowserWindowsRequest::default()
+    } else {
+        serde_json::from_slice::<TileBrowserWindowsRequest>(&body)
+            .map_err(|e| ApiError::BadRequest(format!("Invalid JSON payload: {e}")))?
+    };
+
+    let mut grid = state
+        .db
+        .read(|db| Ok(db.settings().get_settings().unwrap_or_default().grid))
+        .await?;
+    apply_work_area_override(&mut grid, req.work_area.as_ref());
+
+    let (tiled, failed, (columns, rows)) =
+        crate::core::browser::admission::teleport_live_grid_windows(&grid).await;
+
+    Ok(Json(TileBrowserWindowsResponse {
+        tiled,
+        failed,
+        columns,
+        rows,
+        mode: grid.mode,
+    }))
+}
+
+pub(crate) async fn finalize_stopped_browser_profile(
+    state: &crate::AppState,
+    browser_id: &str,
+    stop_detail: &str,
+    is_force: bool,
+    skip_zip: bool,
+) {
+    let browsers_base_path = get_browsers_base_path(&state.config.data_dir).await;
+    let target_dir = std::path::Path::new(&state.config.data_dir)
+        .join(&browsers_base_path)
+        .join(browser_id);
+
+    let auto_clear_cache = state
+        .db
+        .read(|db| {
+            Ok(db
+                .settings()
+                .get_settings()
+                .unwrap_or_default()
+                .lifecycle
+                .auto_clear_cache_on_stop)
+        })
+        .await
+        .unwrap_or(true);
+
+    crate::core::browser::manager::sanitize_browser_profile(
+        &target_dir,
+        is_force || !auto_clear_cache,
+    )
+    .await;
+
+    {
+        browser_registry().write().await.remove(browser_id);
+        crate::core::browser::manager::browser_sessions()
+            .write()
+            .await
+            .remove(browser_id);
+        connected_browsers().write().await.remove(browser_id);
+        crate::core::browser::admission::release_grid_slot(browser_id).await;
+    }
+
+    let bid_for_stop_log = browser_id.to_string();
+    let detail_owned = stop_detail.to_string();
+    let _ = state
+        .db
+        .write(move |db| {
+            let _ = db.browsers().append_browser_activity(
+                &bid_for_stop_log,
+                "session_stop",
+                Some("Session stopped"),
+                None,
+                Some(detail_owned.as_str()),
+                None,
+            );
+            Ok(())
+        })
+        .await;
+
+    let _ = state
+        .tx
+        .send(json!({ "type": "browser_stopped", "id": browser_id }).to_string());
+
+    if !is_force
+        && !skip_zip
+        && let Err(e) = zip_browser_folder(browser_id, &state.config.data_dir).await
+    {
+        tracing::warn!("Browser folder zip skipped or error: {}", e);
+    }
+}
+
 pub(crate) async fn stop_browser_session(
     state: &crate::AppState,
     browser_id: &str,
@@ -534,70 +707,27 @@ pub(crate) async fn stop_browser_session(
 
     let pid = { browser_registry().read().await.get(&browser_id).copied() };
 
-    let browsers_base_path = get_browsers_base_path(&state.config.data_dir).await;
-    let target_dir = std::path::Path::new(&state.config.data_dir)
-        .join(&browsers_base_path)
-        .join(&browser_id);
-
-    let (auto_clear_cache, graceful_timeout_ms) = state
+    let graceful_timeout_ms = state
         .db
         .read(|db| {
             let lifecycle = db.settings().get_settings().unwrap_or_default().lifecycle;
-            Ok((
-                lifecycle.auto_clear_cache_on_stop,
-                u64::from(lifecycle.graceful_shutdown_timeout_secs.clamp(1, 30)) * 1000,
-            ))
+            Ok(u64::from(lifecycle.graceful_shutdown_timeout_secs.clamp(1, 30)) * 1000)
         })
         .await
-        .unwrap_or((true, 5000));
+        .unwrap_or(5000);
 
     if is_force {
         crate::core::browser::manager::kill_browser_processes(&browser_id, pid).await;
-        crate::core::browser::manager::sanitize_browser_profile(&target_dir, true).await;
     } else {
         browser::graceful_stop_browser_with_timeout(&browser_id, pid, graceful_timeout_ms).await;
-        crate::core::browser::manager::sanitize_browser_profile(&target_dir, !auto_clear_cache)
-            .await;
     }
 
-    {
-        browser_registry().write().await.remove(&browser_id);
-        crate::core::browser::manager::browser_sessions()
-            .write()
-            .await
-            .remove(&browser_id);
-        connected_browsers().write().await.remove(&browser_id);
-        crate::core::browser::admission::release_grid_slot(&browser_id).await;
-    }
-
-    let bid_for_stop_log = browser_id.clone();
     let stop_detail = if is_force {
         "Force stopped"
     } else {
         "Closed cleanly"
     };
-    let _ = state
-        .db
-        .write(move |db| {
-            let _ = db.browsers().append_browser_activity(
-                &bid_for_stop_log,
-                "session_stop",
-                Some("Session stopped"),
-                None,
-                Some(stop_detail),
-                None,
-            );
-            Ok(())
-        })
-        .await;
-
-    let _ = state
-        .tx
-        .send(json!({ "type": "browser_stopped", "id": browser_id }).to_string());
-
-    if !is_force && let Err(e) = zip_browser_folder(&browser_id, &state.config.data_dir).await {
-        tracing::warn!("Browser folder zip skipped or error: {}", e);
-    }
+    finalize_stopped_browser_profile(state, &browser_id, stop_detail, is_force, false).await;
 
     let msg = if is_force {
         "Browser session forcefully terminated"

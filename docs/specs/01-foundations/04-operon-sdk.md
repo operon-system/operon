@@ -1,26 +1,36 @@
 ---
 id: SPEC-0104
-title: Operon TypeScript SDK (@operon/sdk)
+title: Typed Daemon Client SDK (@operon/sdk)
 status: implemented
-updated: 2026-12-02
+updated: 2026-12-08
 depends_on: [SPEC-0103]
 ---
 
-# SPEC-0104: Operon TypeScript SDK (`@operon/sdk`)
+# SPEC-0104: Typed Daemon Client SDK (`@operon/sdk`)
 
-## Goal
+## 1. Purpose
 
-Give every TypeScript client (`host shell`, `micro-apps`, and `extensions/vscode`) one typed client for local `daemon` (`:8765`) instead of raw `fetch` calls.
+Keep every TypeScript client aligned with the local `daemon` API so field mismatches and `schema drift` are caught at typecheck time instead of breaking forms or sessions at runtime.
 
-## Contracts
+## 2. Scope
 
-- Types SSOT: `pnpm --filter @operon/sdk generate:openapi` builds [`src/openapi.d.ts`](../../../console/packages/sdk/src/openapi.d.ts) from [`openapi.json`](../../../crates/cli/openapi.json). [`package.json`](../../../console/packages/sdk/package.json) bundles ESM, CJS, and `.d.*` with `tsdown`.
-- Client and errors ([`src/index.ts`](../../../console/packages/sdk/src/index.ts)): `createOperonClient` exposes typed `daemon` routes against `DEFAULT_DAEMON_URL` (`http://127.0.0.1:8765`) and throws `OperonApiError(status, message, details)` on errors.
-- Auth headers (`resolveClientHeaders`): `resolveClientHeaders` reads an optional `token` (`AuthTokenProvider`), adds `Authorization: Bearer <token>`, and sets `Content-Type: application/json` only when the request includes a body.
-- **`kernel` bridge (`createDaemonEndpointFetch`):** Adapts `kernel.api.localDaemonFetch` to `fetch` so every `micro-app` uses `createOperonClient` while keeping `host shell` token retry and unit test mocks working.
-- **SSE (`subscribeOperonEvents` in [`src/sse.ts`](../../../console/packages/sdk/src/sse.ts)):** Connects to `/api/v1/events` with `Authorization: Bearer <token>`, `Last-Event-ID`, and exponential backoff (`1500ms`–`15000ms`) in both browser and Node.js.
+- **In-Scope:**
+  - One shared typed API + SSE client consumed by `host shell`, every `micro-app`, and the VS Code extension.
+  - Typed API errors exposing HTTP status, message, and daemon error details.
+  - Direct code generation from the daemon's OpenAPI specification.
+- **Out-of-Scope:**
+  - Hand-written duplicate REST interfaces or raw `fetch` workarounds inside micro-apps.
 
-## Verification
+## 3. Business Rules
 
-- `pnpm --dir console --filter @operon/sdk build`
-- `node scripts/local-ci.mjs console` & `node scripts/local-ci.mjs vscode`
+- **BR-1 (OpenAPI Single Source of Truth):** Whenever backend routes or fields change, regenerated SDK types keep Console and extensions in exact sync.
+- **BR-2 (Uniform Auth & Host Bridging):** Micro-apps share automatic bearer auth headers and `401` token refresh without duplicating auth logic.
+
+## 4. Acceptance Scenarios
+
+- **Schema Change Detection:** Removing or renaming a daemon response field surfaces an immediate TypeScript error in Console during `check:type`.
+
+## 5. Technical Anchors
+
+- **Package & Schema:** `console/packages/sdk/`, `crates/cli/openapi.json`.
+- **Verification:** `pnpm --dir console --filter @operon/sdk build && node scripts/local-ci.mjs console`.

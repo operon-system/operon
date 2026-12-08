@@ -12,7 +12,7 @@ pub mod proxy;
 pub mod proxy_forwarder;
 pub mod resolver;
 
-pub use cdp::{CdpConnection, CdpSession};
+pub use cdp::{CdpConnection, CdpSession, teleport_browser_window, teleport_browser_windows_batch};
 pub use cookies::{
     CookieFormat, PortableCookie, export_cookies_via_cdp, format_cookies, format_cookies_json,
     format_netscape_cookies, import_cookies_via_cdp, parse_cookies, parse_cookies_json,
@@ -38,10 +38,12 @@ pub use profile::{BrowserPreset, BrowserPresetSpec, BrowserProfile};
 pub use resolver::{
     BrowserConfigFile, DetectedHostBrowser, DownloadProgressEvent, InstalledRuntimeInfo,
     PINNED_CHROMIUM_REVISION, PINNED_CHROMIUM_VERSION, PINNED_STEALTH_CHROMIUM_VERSION,
-    RuntimeStatus, clean_runtime, detect_host_browsers, detect_version_from_dir,
-    download_chromium_runtime, download_stealth_runtime, download_stealth_runtime_with_progress,
-    get_active_runtime_name, get_active_version, get_browser_config_path, get_download_url,
-    get_platform_exe_rel_path, get_platform_key, get_runtime_dir, get_runtime_exe_path,
-    get_runtime_status, list_installed_runtimes, resolve_data_dir, resolve_runtime_executable_path,
-    set_active_runtime, set_active_version,
+    RuntimeStatus, cancel_driver_download, classify_driver_error_code, clean_runtime,
+    detect_host_browsers, detect_version_from_dir, download_chromium_runtime,
+    download_stealth_runtime, download_stealth_runtime_with_progress,
+    ensure_stealth_runtime_single_flight, get_active_runtime_name, get_active_version,
+    get_browser_config_path, get_download_url, get_platform_exe_rel_path, get_platform_key,
+    get_runtime_dir, get_runtime_exe_path, get_runtime_status, list_installed_runtimes,
+    resolve_data_dir, resolve_installed_runtime_executable_path, resolve_runtime_executable_path,
+    set_active_runtime, set_active_version, subscribe_driver_downloads,
 };

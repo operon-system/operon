@@ -9,6 +9,7 @@ use utoipa::ToSchema;
         "type": "chromium",
         "runtimeVersion": null,
         "headless": false,
+        "startUrl": "https://www.google.com",
         "userAgent": null,
         "extraFlags": []
     },
@@ -67,6 +68,8 @@ pub struct EngineSettings {
     /// Optional installed antidetect runtime version under ~/.operon/browser/runtimes/
     pub runtime_version: Option<String>,
     pub headless: bool,
+    /// Optional default URL opened when starting profiles that do not define startup URLs
+    pub start_url: Option<String>,
     pub user_agent: Option<String>,
     pub extra_flags: Vec<String>,
 }
@@ -77,6 +80,7 @@ impl Default for EngineSettings {
             engine_type: "chromium".to_string(),
             runtime_version: None,
             headless: false,
+            start_url: None,
             user_agent: None,
             extra_flags: Vec::new(),
         }
@@ -146,6 +150,8 @@ impl ResourceSettings {
 #[serde(rename_all = "camelCase", default)]
 pub struct GridSettings {
     pub enabled: bool,
+    /// Layout mode: "auto" (fit live window count) or "fixed" (use matrix columns x rows)
+    pub mode: String,
     pub matrix: GridMatrix,
     pub display: DisplaySettings,
     pub behavior: GridBehavior,
@@ -155,6 +161,7 @@ impl Default for GridSettings {
     fn default() -> Self {
         Self {
             enabled: true,
+            mode: "auto".to_string(),
             matrix: GridMatrix::default(),
             display: DisplaySettings::default(),
             behavior: GridBehavior::default(),
@@ -163,19 +170,51 @@ impl Default for GridSettings {
 }
 
 impl GridSettings {
-    /// Computes (left, top, width, height) for a given slot index, clamped to display bounds.
+    /// Computes effective `(columns, rows)` for `active_count` sessions based on `grid.mode`.
+    pub fn calculate_grid_dimensions(&self, active_count: usize) -> (u32, u32) {
+        if self.mode.eq_ignore_ascii_case("fixed") {
+            return (self.matrix.columns.max(1), self.matrix.rows.max(1));
+        }
+        let n = active_count.max(1);
+        match n {
+            1 => (1, 1),
+            2 => (2, 1),
+            3 | 4 => (2, 2),
+            5 | 6 => (3, 2),
+            7..=9 => (3, 3),
+            _ => {
+                let cols = (n as f64).sqrt().ceil() as u32;
+                let rows = ((n as f64) / f64::from(cols.max(1))).ceil() as u32;
+                (cols.max(1), rows.max(1))
+            }
+        }
+    }
+
+    /// Computes `(left, top, width, height)` for `slot_index` across fixed matrix dimensions
+    /// without stacking overflow slots squarely at `(0, 0)` (applies controlled cascade offsets).
     pub fn calculate_slot_bounds(&self, slot_index: u32) -> (i32, i32, u32, u32) {
         let cols = self.matrix.columns.max(1);
         let rows = self.matrix.rows.max(1);
-        let total_slots = cols * rows;
-        let effective_index = if self.behavior.auto_recycle_slots {
-            slot_index % total_slots
-        } else {
-            slot_index.min(total_slots - 1)
-        };
+        self.bounds_in_grid(slot_index, cols, rows)
+    }
 
-        let col = effective_index % cols;
-        let row = effective_index / cols;
+    /// Computes `(left, top, width, height)` for `slot_index` considering `active_count` sessions.
+    pub fn calculate_slot_bounds_for_count(
+        &self,
+        slot_index: u32,
+        active_count: usize,
+    ) -> (i32, i32, u32, u32) {
+        let (cols, rows) = self.calculate_grid_dimensions(active_count);
+        self.bounds_in_grid(slot_index, cols, rows)
+    }
+
+    fn bounds_in_grid(&self, slot_index: u32, cols: u32, rows: u32) -> (i32, i32, u32, u32) {
+        let total_slots = (cols * rows).max(1);
+        let layer = slot_index / total_slots;
+        let in_page_index = slot_index % total_slots;
+
+        let col = in_page_index % cols;
+        let row = in_page_index / cols;
 
         let margin = self.display.margin;
         let total_margin_x = margin * (cols + 1);
@@ -187,8 +226,16 @@ impl GridSettings {
         let slot_w = (available_w / cols).max(200);
         let slot_h = (available_h / rows).max(150);
 
-        let pos_x = self.display.offset_x + (margin + col * (slot_w + margin)) as i32;
-        let pos_y = self.display.offset_y + (margin + row * (slot_h + margin)) as i32;
+        // Cascade overflowing windows (+32px) so titlebars remain visible instead of hiding slot 0.
+        let cascade_offset = (layer as i32).saturating_mul(32);
+        let max_cascade_x = available_w.saturating_sub(slot_w) as i32;
+        let max_cascade_y = available_h.saturating_sub(slot_h) as i32;
+
+        let base_x = self.display.offset_x + (margin + col * (slot_w + margin)) as i32;
+        let base_y = self.display.offset_y + (margin + row * (slot_h + margin)) as i32;
+
+        let pos_x = base_x + cascade_offset.min(max_cascade_x.max(0));
+        let pos_y = base_y + cascade_offset.min(max_cascade_y.max(0));
 
         (pos_x, pos_y, slot_w, slot_h)
     }
@@ -330,6 +377,44 @@ impl Default for LifecycleSettings {
     }
 }
 
+/// Normalizes and validates a global or per-launch browser start URL.
+/// Bare domains like `google.com` default to `https://google.com`, while flags and unsafe schemes fail.
+pub fn normalize_engine_start_url(raw: Option<&str>) -> Result<Option<String>, String> {
+    let Some(trimmed) = raw.map(str::trim).filter(|s| !s.is_empty()) else {
+        return Ok(None);
+    };
+    if trimmed.starts_with('-') {
+        return Err(format!(
+            "Invalid startup URL '{}': cannot start with '-'",
+            trimmed
+        ));
+    }
+    if trimmed.chars().any(char::is_whitespace) {
+        return Err(format!(
+            "Invalid startup URL '{}': cannot contain whitespace",
+            trimmed
+        ));
+    }
+    let lower = trimmed.to_ascii_lowercase();
+    if let Some(rest) = lower
+        .strip_prefix("https://")
+        .or_else(|| lower.strip_prefix("http://"))
+        .or_else(|| lower.strip_prefix("about:"))
+    {
+        if rest.is_empty() {
+            return Err(format!("Invalid startup URL '{}': empty target", trimmed));
+        }
+        return Ok(Some(trimmed.to_string()));
+    }
+    if lower.contains("://") || lower.contains(':') && !lower.starts_with("localhost:") {
+        return Err(format!(
+            "Invalid startup URL '{}': expected http://, https://, or about: scheme",
+            trimmed
+        ));
+    }
+    Ok(Some(format!("https://{trimmed}")))
+}
+
 impl BrowsersSettings {
     /// Resolves default browser profile ID for `workspace_id`.
     pub fn get_default_profile_for(&self, workspace_id: &str) -> Option<&str> {
@@ -375,11 +460,22 @@ impl BrowsersSettings {
             .map(str::trim)
             .filter(|s| !s.is_empty())
             .map(str::to_string);
+        self.engine.start_url = normalize_engine_start_url(self.engine.start_url.as_deref())?;
 
         if self.resources.max_cpu_percent > 100 {
             return Err("resources.maxCpuPercent must be between 0 and 100".to_string());
         }
         self.resources.launch_stagger_ms = self.resources.launch_stagger_ms.min(10_000);
+
+        let grid_mode = self.grid.mode.trim().to_ascii_lowercase();
+        if !grid_mode.is_empty() && grid_mode != "auto" && grid_mode != "fixed" {
+            return Err("grid.mode must be \"auto\" or \"fixed\"".to_string());
+        }
+        self.grid.mode = if grid_mode == "fixed" {
+            "fixed".to_string()
+        } else {
+            "auto".to_string()
+        };
 
         self.network.proxy_probe_timeout_secs = self.network.proxy_probe_timeout_secs.clamp(2, 60);
         match self.network.webrtc_mode.trim() {
@@ -429,6 +525,7 @@ pub struct UpdateEngineSettingsRequest {
     pub engine_type: Option<String>,
     pub runtime_version: Option<Option<String>>,
     pub headless: Option<bool>,
+    pub start_url: Option<Option<String>>,
     pub user_agent: Option<Option<String>>,
     pub extra_flags: Option<Vec<String>>,
 }
@@ -448,6 +545,7 @@ pub struct UpdateResourceSettingsRequest {
 #[serde(rename_all = "camelCase")]
 pub struct UpdateGridSettingsRequest {
     pub enabled: Option<bool>,
+    pub mode: Option<String>,
     pub matrix: Option<UpdateGridMatrixRequest>,
     pub display: Option<UpdateDisplaySettingsRequest>,
     pub behavior: Option<UpdateGridBehaviorRequest>,
@@ -519,6 +617,9 @@ impl BrowsersSettings {
             if let Some(hl) = e.headless {
                 self.engine.headless = hl;
             }
+            if let Some(su) = e.start_url {
+                self.engine.start_url = su;
+            }
             if let Some(ua) = e.user_agent {
                 self.engine.user_agent = ua;
             }
@@ -551,6 +652,9 @@ impl BrowsersSettings {
         if let Some(grid_patch) = patch.grid {
             if let Some(val) = grid_patch.enabled {
                 self.grid.enabled = val;
+            }
+            if let Some(m) = grid_patch.mode {
+                self.grid.mode = m;
             }
             if let Some(m) = grid_patch.matrix {
                 if let Some(cols) = m.columns {
@@ -655,6 +759,7 @@ mod tests {
     fn test_calculate_slot_bounds() {
         let grid = GridSettings {
             enabled: true,
+            mode: "fixed".to_string(),
             matrix: GridMatrix {
                 columns: 3,
                 rows: 2,
@@ -692,15 +797,27 @@ mod tests {
         assert_eq!(w3, 629);
         assert_eq!(h3, 528);
 
+        // Overflow slots cascade +32px instead of stacking identically onto slot 0
         let (x6, y6, _, _) = grid.calculate_slot_bounds(6);
-        assert_eq!(x6, x0);
-        assert_eq!(y6, y0);
+        assert_eq!(x6, x0 + 32);
+        assert_eq!(y6, y0 + 32);
+    }
+
+    #[test]
+    fn test_auto_fit_grid_dimensions_scale_with_window_count() {
+        let grid = GridSettings::default();
+        assert_eq!(grid.calculate_grid_dimensions(1), (1, 1));
+        assert_eq!(grid.calculate_grid_dimensions(2), (2, 1));
+        assert_eq!(grid.calculate_grid_dimensions(4), (2, 2));
+        assert_eq!(grid.calculate_grid_dimensions(6), (3, 2));
+        assert_eq!(grid.calculate_grid_dimensions(8), (3, 3));
     }
 
     #[test]
     fn test_calculate_slot_bounds_zero_dimensions_no_panic() {
         let grid = GridSettings {
             enabled: true,
+            mode: "fixed".to_string(),
             matrix: GridMatrix {
                 columns: 0,
                 rows: 0,
@@ -728,9 +845,10 @@ mod tests {
     }
 
     #[test]
-    fn test_calculate_slot_bounds_no_recycle_caps_at_max() {
+    fn test_calculate_slot_bounds_overflow_cascades_deterministically() {
         let grid = GridSettings {
             enabled: true,
+            mode: "fixed".to_string(),
             matrix: GridMatrix {
                 columns: 2,
                 rows: 2,
@@ -743,10 +861,12 @@ mod tests {
             },
         };
 
-        let (x_last, y_last, _, _) = grid.calculate_slot_bounds(3);
-        let (x_huge, y_huge, _, _) = grid.calculate_slot_bounds(9999);
-        assert_eq!(x_last, x_huge);
-        assert_eq!(y_last, y_huge);
+        let (x0, y0, w0, h0) = grid.calculate_slot_bounds(0);
+        let (x4, y4, w4, h4) = grid.calculate_slot_bounds(4);
+        assert_eq!(w0, w4);
+        assert_eq!(h0, h4);
+        assert!(x4 > x0);
+        assert!(y4 > y0);
     }
 
     #[test]
@@ -786,7 +906,12 @@ mod tests {
 
         s.network.webrtc_mode = "disabled".to_string();
         s.lifecycle.launch_timeout_secs = 2;
+        s.engine.start_url = Some("google.com".to_string());
         assert!(s.normalize_and_validate().is_ok());
         assert_eq!(s.lifecycle.launch_timeout_secs, 10);
+        assert_eq!(s.engine.start_url.as_deref(), Some("https://google.com"));
+
+        s.engine.start_url = Some("javascript:alert(1)".to_string());
+        assert!(s.normalize_and_validate().is_err());
     }
 }

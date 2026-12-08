@@ -57,10 +57,10 @@ All UI lists, API mutations, SSE event payloads, and local persistence helpers m
 ## C. Browser Drivers, Profiles & Sessions
 
 ### Q10. What is a `browser driver` and how do I manage versions?
-A `browser driver` is a downloadable patched Chromium binary stored under `~/.operon/browser/runtimes/`.
+A `browser driver` is a downloadable patched Chromium binary stored under `~/.operon/browser/runtimes/`. Drivers install at the machine level, while each `browser profile` picks its own driver version (`runtimeVersion`) or follows the active LTS release.
 - **CLI**: `opn browser install`, `opn browser search`, `opn browser list`, `opn browser use`, `opn browser clean`, `opn browser status`, `opn browser path`.
 - **API**: `GET /api/v1/browsers/drivers`, `POST /api/v1/browsers/drivers/{version}/install`, `POST /api/v1/browsers/drivers/{version}/use`, `DELETE /api/v1/browsers/drivers/{version}`.
-- **Console UI**: `/browsers` drivers tab.
+- **Console UI**: `/browsers/drivers`.
 
 ### Q11. How do I create, clone, inspect, move, restore, or delete a `browser profile`?
 - **Create / Edit / Delete**: `GET/POST /api/v1/browsers`, `GET/PUT/PATCH/DELETE /api/v1/browsers/{id}`, `POST /api/v1/browsers/batch/delete`, `POST /api/v1/browsers/auto-detect`, `POST /api/v1/browsers/import-csv`.
@@ -91,13 +91,11 @@ Yes. Local profile lifecycle events are stored per profile in SQLite and exposed
 ## D. Browser Settings & Grid Layout
 
 ### Q17. What settings live under `/api/v1/browsers/settings`?
-Six configuration sections (`SPEC-0303`):
-- `engine`: Default `browser driver` and engine launch options.
-- `resources`: Media/image/font resource loading preferences.
-- `optimization`: Memory and tab throttling behavior.
-- `network`: WebRTC IP handling and DNS/network defaults.
-- `grid`: Window tiling geometry and auto-arrangement layout.
-- `lifecycle`: Startup tabs, lock behavior, and shutdown cleanup rules.
+Global operational defaults grouped in two tabs in Browser Settings (`SPEC-0303`):
+- **Before launch (`engine` / `resources` / `grid` / `network` / `optimization`):** Default headless flag, host concurrency/RAM/CPU launch caps, Window Grid Matrix + auto-recycle + CDP bounds, WebRTC policy + proxy fail-closed rule, renderer CPU threads, V8 JS heap cap, fallback User-Agent, sanitized CLI flags, bypass list, disk cache cap, mute audio, Linux `/tmp` shared memory, image blocking, and headful GPU disable.
+- **After launch (`lifecycle` / `network`):** CDP launch timeout, proxy probe timeout, idle auto-stop, graceful shutdown cookie-flush wait, and volatile cache cleanup on stop (keeping cookies intact).
+
+Driver version selection belongs to each `browser profile`, not Browser Settings.
 
 ### Q18. How do I read or update browser settings?
 Use `GET/PUT/PATCH /api/v1/browsers/settings` or `opn browser config`. Settings persist locally in SQLite and apply immediately to subsequent launches.
@@ -128,10 +126,10 @@ Update the profile's proxy assignment or call `POST /api/v1/browsers/{id}/unbind
 
 ### Q24. How do `task`, `workflow`, `schedule`, and `job` differ?
 Per [`GLOSSARY.json`](../GLOSSARY.json):
-- `task`: Saved work item in SQLite linked to a `workspace` and optionally one `browser profile`.
-- `workflow`: Saved automation flow graph run against a `browser session` (separate from CI checks).
-- `schedule`: Timed plan defining when tasks run.
-- `job`: Single queued or active run created from a `task` or `workflow`.
+- `task`: Active saved work item in SQLite linked to a `workspace` and optionally one `browser profile`.
+- `workflow`: Future automation flow graph run against a `browser session` (currently deferred, separate from CI checks).
+- `schedule`: Future timed plan defining when tasks run (currently deferred).
+- `job`: Schema-ready run record created from a `task` or `workflow` (`workflow` runner playback deferred per `SPEC-0302`).
 
 ### Q25. How do I manage tasks through API and Console UI?
 - **Console UI**: `/tasks` page.
@@ -167,10 +165,9 @@ This release ships strictly as an local-only single-node application. Authentica
 
 ### Q32. Which routes exist in the Web Console (`opn web`) and `desktop` (`opn desk`)?
 Active micro-app and system routes:
-- `/worker-nodes`, `/dashboard/overview`, `/dashboard/analytics`, `/openapi`
-- `/browsers` (profiles and drivers)
-- `/actions` (runs and run details)
-- `/tasks`, `/workspaces`, `/system`, `/chat`
+- `/browsers` (`index`, `drivers`)
+- `/tasks`, `/workspaces`, `/secrets`, `/access-tokens`
+- `/actions` (`runs`, `runs/:runId`), `/chat`, `/system/overview`
 
 ### Q33. What top-level commands does the `opn` CLI provide?
 - User-facing: `daemon` (`start`, `stop`, `restart`, `status`, `logs`, `probe`, `export-openapi`, `config`), `browser`, `workspace`, `secret`, `web`, `update`, `version`.

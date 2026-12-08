@@ -3,7 +3,7 @@ pub mod element;
 pub mod interaction;
 pub mod stealth;
 
-pub use connection::CdpConnection;
+pub use connection::{CdpConnection, teleport_browser_window, teleport_browser_windows_batch};
 pub use element::{ElementBoundingBox, ElementEngine};
 pub use interaction::HumanInteractionEngine;
 pub use stealth::StealthEngine;
