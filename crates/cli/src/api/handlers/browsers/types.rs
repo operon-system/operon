@@ -123,6 +123,7 @@ pub(crate) fn build_browser_response(
         fingerprint_config: fp,
         startup_flags: p.startup_flags,
         startup_urls: p.startup_urls,
+        runtime_version: p.runtime_version,
         deleted_at: p.deleted_at,
         is_default,
         created_at: p.created_at,
@@ -290,6 +291,8 @@ pub struct BrowserResponse {
     pub startup_flags: Vec<String>,
     /// Initial URLs opened on profile launch
     pub startup_urls: Vec<String>,
+    /// Optional per-profile Chromium driver version override (defaults to active driver)
+    pub runtime_version: Option<String>,
     /// Soft-delete timestamp (NULL if active)
     pub deleted_at: Option<String>,
     /// Whether this profile is currently configured as the workspace default
@@ -378,6 +381,9 @@ pub struct CreateBrowserRequest {
     /// Optional startup URLs opened at launch
     #[serde(default)]
     pub startup_urls: Option<Vec<String>>,
+    /// Optional Chromium driver version override (omit or null to follow active driver)
+    #[serde(default)]
+    pub runtime_version: Option<String>,
 }
 
 #[derive(Deserialize, ToSchema, Default)]
@@ -422,6 +428,9 @@ pub struct UpdateBrowserRequest {
     /// Optional startup URLs
     #[serde(default)]
     pub startup_urls: Option<Vec<String>>,
+    /// Optional Chromium driver version override
+    #[serde(default)]
+    pub runtime_version: Option<String>,
 }
 
 #[derive(Deserialize, ToSchema, Default)]
@@ -445,6 +454,8 @@ pub struct PatchBrowserRequest {
     pub fingerprint_config: Option<FingerprintConfig>,
     pub startup_flags: Option<Vec<String>>,
     pub startup_urls: Option<Vec<String>>,
+    #[serde(default, deserialize_with = "deserialize_some")]
+    pub runtime_version: Option<Option<String>>,
 }
 
 #[derive(Debug, Serialize, Deserialize, ToSchema)]

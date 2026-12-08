@@ -5,8 +5,8 @@ use crate::core::browser::archive::{
 };
 use crate::core::browser::manager::{BrowserManager, BrowserManagerOptions, browser_registry};
 use crate::core::browser::profile_config::{
-    deterministic_seed_for_profile, is_valid_id, push_antidetect_args, sanitize_startup_flags,
-    validate_proxy_uri,
+    deterministic_seed_for_profile, is_valid_id, push_antidetect_args_for_driver,
+    sanitize_startup_flags, validate_proxy_uri,
 };
 use crate::core::error::ApiError;
 use crate::infrastructure::db::FingerprintConfig;
@@ -234,6 +234,7 @@ pub(crate) async fn launch_browser_session(
         mut db_fp,
         db_flags,
         db_urls,
+        db_runtime_version,
     ) = match profile_opt {
         Some(p) => (
             p.workspace_id,
@@ -245,6 +246,7 @@ pub(crate) async fn launch_browser_session(
             p.fingerprint_config,
             p.startup_flags,
             p.startup_urls,
+            p.runtime_version,
         ),
         None => (
             String::new(),
@@ -256,6 +258,7 @@ pub(crate) async fn launch_browser_session(
             FingerprintConfig::default(),
             Vec::new(),
             Vec::new(),
+            None,
         ),
     };
 
@@ -322,7 +325,20 @@ pub(crate) async fn launch_browser_session(
         db_fp.webrtc_mode = Some(app_settings.network.webrtc_mode.clone());
     }
 
-    push_antidetect_args(&mut custom_args, &db_fp, has_proxy, use_grid);
+    let effective_runtime_version = db_runtime_version
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+        .or_else(|| app_settings.engine.runtime_version.clone());
+
+    push_antidetect_args_for_driver(
+        &mut custom_args,
+        &db_fp,
+        has_proxy,
+        use_grid,
+        effective_runtime_version.as_deref(),
+    );
 
     if let Some(ref vp) = req.viewport
         && vp.len() >= 2
@@ -363,7 +379,7 @@ pub(crate) async fn launch_browser_session(
 
     let mut manager = BrowserManager::new(BrowserManagerOptions {
         default_browser: "chromium".to_string(),
-        runtime_version: app_settings.engine.runtime_version.clone(),
+        runtime_version: effective_runtime_version,
         browser_id: browser_id.clone(),
         headless,
         extension_paths: ext_path_strings,

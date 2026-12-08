@@ -1,3 +1,7 @@
+use super::driver_schema::{
+    parse_driver_major, push_schema_custom_param_args, resolve_driver_schema,
+    sanitize_and_merge_custom_params,
+};
 use super::randomizer::{normalize_brand, normalize_disable_spoofing, normalize_os_platform};
 use crate::core::error::ApiError;
 use crate::core::models::id::BrowserId;
@@ -190,6 +194,7 @@ pub fn generate_fingerprint_defaults(
         brand: provided.brand.or(generated.browser_brand),
         brand_version: provided.brand_version,
         disable_spoofing: provided.disable_spoofing,
+        custom_params: provided.custom_params,
     }
 }
 
@@ -247,6 +252,9 @@ pub fn merge_fingerprint_config(
         None => existing.disable_spoofing.clone(),
     };
 
+    let custom_params =
+        sanitize_and_merge_custom_params(existing.custom_params.as_ref(), patch.custom_params)?;
+
     Ok(FingerprintConfig {
         seed: patch.seed.filter(|&s| s > 0).or(existing.seed),
         os_platform,
@@ -278,6 +286,7 @@ pub fn merge_fingerprint_config(
         brand,
         brand_version: merge_non_empty_str(patch.brand_version, &existing.brand_version),
         disable_spoofing,
+        custom_params,
     })
 }
 
@@ -287,6 +296,19 @@ pub fn push_antidetect_args(
     has_proxy: bool,
     has_grid: bool,
 ) {
+    push_antidetect_args_for_driver(args, fp, has_proxy, has_grid, None);
+}
+
+pub fn push_antidetect_args_for_driver(
+    args: &mut Vec<String>,
+    fp: &FingerprintConfig,
+    has_proxy: bool,
+    has_grid: bool,
+    driver_version: Option<&str>,
+) {
+    let major = parse_driver_major(driver_version);
+    let schema = resolve_driver_schema(driver_version);
+
     if let Some(seed) = fp.seed {
         args.push(format!("--fingerprint={}", seed));
     }
@@ -295,37 +317,42 @@ pub fn push_antidetect_args(
     {
         args.push(format!("--fingerprint-platform={}", platform.trim()));
     }
-    if let Some(ref ver) = fp.os_version
-        && !ver.trim().is_empty()
-    {
-        args.push(format!("--fingerprint-platform-version={}", ver.trim()));
-    }
-    if let Some(ref brand) = fp.brand
-        && !brand.trim().is_empty()
-    {
-        args.push(format!("--fingerprint-brand={}", brand.trim()));
-    }
-    if let Some(ref brand_ver) = fp.brand_version
-        && !brand_ver.trim().is_empty()
-    {
-        args.push(format!("--fingerprint-brand-version={}", brand_ver.trim()));
+    if major >= 144 {
+        if let Some(ref ver) = fp.os_version
+            && !ver.trim().is_empty()
+        {
+            args.push(format!("--fingerprint-platform-version={}", ver.trim()));
+        }
+        if let Some(ref brand) = fp.brand
+            && !brand.trim().is_empty()
+        {
+            args.push(format!("--fingerprint-brand={}", brand.trim()));
+        }
+        if let Some(ref brand_ver) = fp.brand_version
+            && !brand_ver.trim().is_empty()
+        {
+            args.push(format!("--fingerprint-brand-version={}", brand_ver.trim()));
+        }
     }
     if let Some(cores) = fp.hardware_concurrency {
         args.push(format!("--fingerprint-hardware-concurrency={}", cores));
     }
-    if let Some(ref targets) = fp.disable_spoofing {
-        if !targets.is_empty() {
-            args.push(format!("--disable-spoofing={}", targets.join(",")));
+    if major >= 144 {
+        if let Some(ref targets) = fp.disable_spoofing {
+            if !targets.is_empty() {
+                args.push(format!("--disable-spoofing={}", targets.join(",")));
+            }
+        } else if fp.noise_level.as_deref() == Some("off") {
+            args.push("--disable-spoofing=font,audio,canvas,clientrects,gpu".to_string());
         }
-    } else if fp.noise_level.as_deref() == Some("off") {
-        args.push("--disable-spoofing=font,audio,canvas,clientrects,gpu".to_string());
     }
     if let Some(ref lang) = fp.lang
         && !lang.trim().is_empty()
     {
         args.push(format!("--lang={}", lang.trim()));
     }
-    if let Some(ref accept_lang) = fp.accept_lang
+    if major >= 144
+        && let Some(ref accept_lang) = fp.accept_lang
         && !accept_lang.trim().is_empty()
     {
         args.push(format!("--accept-lang={}", accept_lang.trim()));
@@ -333,7 +360,9 @@ pub fn push_antidetect_args(
     if !has_grid && let (Some(w), Some(h)) = (fp.screen_width, fp.screen_height) {
         args.push(format!("--window-size={},{}", w, h));
     }
-    if let Some(dpr) = fp.device_pixel_ratio {
+    if major >= 144
+        && let Some(dpr) = fp.device_pixel_ratio
+    {
         args.push(format!("--force-device-scale-factor={:.2}", dpr));
     }
     match fp.webrtc_mode.as_deref() {
@@ -347,6 +376,7 @@ pub fn push_antidetect_args(
         }
         _ => {}
     }
+    push_schema_custom_param_args(args, fp.custom_params.as_ref(), &schema);
 }
 
 #[cfg(test)]
@@ -414,6 +444,7 @@ mod tests {
             brand: Some("Edge".to_string()),
             brand_version: Some("148.0.7778.215".to_string()),
             disable_spoofing: Some(vec!["gpu".to_string()]),
+            custom_params: None,
         };
 
         let merged = merge_fingerprint_config(

@@ -566,6 +566,41 @@
         }
       }
     },
+    "/api/v1/browsers/drivers/schema": {
+      "get": {
+        "tags": [
+          "Browsers"
+        ],
+        "summary": "Get dynamic fingerprint schema registry for a driver version",
+        "operationId": "get_browser_driver_schema",
+        "parameters": [
+          {
+            "name": "version",
+            "in": "query",
+            "description": "Target driver version (defaults to workspace active driver)",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Driver schema registry and resolved capability descriptor",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DriverSchemaRegistryResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/browsers/drivers/{version}": {
       "delete": {
         "tags": [
@@ -4104,6 +4139,13 @@
             ],
             "description": "Optional linked Proxy Pool ID"
           },
+          "runtimeVersion": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional per-profile Chromium driver version override (defaults to active driver)"
+          },
           "startupFlags": {
             "type": "array",
             "items": {
@@ -4801,6 +4843,13 @@
             ],
             "description": "Randomize omitted hardware, display, locale, and User-Agent fields via backend matrix (defaults to true)"
           },
+          "runtimeVersion": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional Chromium driver version override (omit or null to follow active driver)"
+          },
           "startupFlags": {
             "type": [
               "array",
@@ -5211,6 +5260,56 @@
           }
         }
       },
+      "DriverCapabilitySchema": {
+        "type": "object",
+        "required": [
+          "versionFamily",
+          "engine",
+          "fields"
+        ],
+        "properties": {
+          "engine": {
+            "type": "string"
+          },
+          "fields": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DriverSchemaField"
+            }
+          },
+          "notes": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "versionFamily": {
+            "type": "string"
+          }
+        }
+      },
+      "DriverFieldOption": {
+        "type": "object",
+        "required": [
+          "label",
+          "value"
+        ],
+        "properties": {
+          "label": {
+            "type": "string"
+          },
+          "value": {
+            "type": "string"
+          }
+        }
+      },
+      "DriverFieldStorage": {
+        "type": "string",
+        "enum": [
+          "typed",
+          "custom_param"
+        ]
+      },
       "DriverReleaseItem": {
         "type": "object",
         "required": [
@@ -5252,6 +5351,115 @@
             "type": "string"
           }
         }
+      },
+      "DriverSchemaField": {
+        "type": "object",
+        "required": [
+          "key",
+          "label",
+          "storage",
+          "widget",
+          "group",
+          "readOnly"
+        ],
+        "properties": {
+          "cliFlag": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "defaultValue": {},
+          "deprecated": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "group": {
+            "type": "string"
+          },
+          "key": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "max": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "min": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "options": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/DriverFieldOption"
+            }
+          },
+          "readOnly": {
+            "type": "boolean"
+          },
+          "storage": {
+            "$ref": "#/components/schemas/DriverFieldStorage"
+          },
+          "widget": {
+            "$ref": "#/components/schemas/DriverSchemaWidget"
+          }
+        }
+      },
+      "DriverSchemaRegistryResponse": {
+        "type": "object",
+        "required": [
+          "activeVersion",
+          "schema",
+          "schemas"
+        ],
+        "properties": {
+          "activeVersion": {
+            "type": "string"
+          },
+          "schema": {
+            "$ref": "#/components/schemas/DriverCapabilitySchema"
+          },
+          "schemas": {
+            "type": "object",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/DriverCapabilitySchema"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "DriverSchemaWidget": {
+        "type": "string",
+        "enum": [
+          "text",
+          "number",
+          "select",
+          "multi_toggle",
+          "switch",
+          "readonly"
+        ]
       },
       "EngineSettings": {
         "type": "object",
@@ -5340,6 +5548,16 @@
               "string",
               "null"
             ]
+          },
+          "customParams": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "additionalProperties": {},
+            "propertyNames": {
+              "type": "string"
+            }
           },
           "deviceMemoryGb": {
             "type": [
@@ -5695,6 +5913,15 @@
             "items": {
               "$ref": "#/components/schemas/DriverReleaseItem"
             }
+          },
+          "schemas": {
+            "type": "object",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/DriverCapabilitySchema"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
           }
         }
       },
@@ -5916,6 +6143,12 @@
             ]
           },
           "proxyId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "runtimeVersion": {
             "type": [
               "string",
               "null"
@@ -7032,6 +7265,13 @@
               "null"
             ],
             "description": "Optional Proxy Pool ID"
+          },
+          "runtimeVersion": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional Chromium driver version override"
           },
           "startupFlags": {
             "type": [

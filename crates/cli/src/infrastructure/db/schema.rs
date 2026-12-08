@@ -67,6 +67,7 @@ pub fn init_db(conn: &Connection) -> Result<()> {
             fingerprint_config TEXT DEFAULT '{}',
             startup_flags TEXT DEFAULT '[]',
             startup_urls TEXT DEFAULT '[]',
+            runtime_version TEXT,
             deleted_at DATETIME,
             created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
             updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
@@ -191,6 +192,10 @@ pub fn init_db(conn: &Connection) -> Result<()> {
         (
             "startup_urls",
             "ALTER TABLE browsers ADD COLUMN startup_urls TEXT DEFAULT '[]'",
+        ),
+        (
+            "runtime_version",
+            "ALTER TABLE browsers ADD COLUMN runtime_version TEXT",
         ),
         (
             "deleted_at",

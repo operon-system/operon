@@ -265,6 +265,7 @@ pub async fn create_browser(
     let extensions = normalize_extensions(req.extensions.as_deref().unwrap_or(&[]));
     let startup_flags = sanitize_startup_flags(req.startup_flags.as_deref().unwrap_or(&[]))?;
     let startup_urls = normalize_startup_urls(req.startup_urls).unwrap_or_default();
+    let runtime_version = trim_opt_str(req.runtime_version.as_deref());
     let proxy_id = trim_opt_str(req.proxy_id.as_deref());
     if let Some(ref pid) = proxy_id
         && !is_valid_id(pid)
@@ -313,6 +314,7 @@ pub async fn create_browser(
                     fingerprint_config: Some(&fp),
                     startup_flags: Some(&startup_flags),
                     startup_urls: Some(&startup_urls),
+                    runtime_version: runtime_version.as_deref(),
                 })
                 .map_err(|e| ApiError::DatabaseError(e.to_string()))?;
 
@@ -497,6 +499,7 @@ pub async fn batch_create_browsers(
                         fingerprint_config: Some(fp),
                         startup_flags: Some(&empty_vec),
                         startup_urls: Some(&empty_vec),
+                        runtime_version: None,
                     })
                     .map_err(|e| ApiError::DatabaseError(e.to_string()))?;
 
@@ -576,6 +579,7 @@ pub async fn update_browser(
         None => None,
     };
     let urls_opt = normalize_startup_urls(req.startup_urls);
+    let runtime_version = trim_opt_str(req.runtime_version.as_deref());
     let proxy_id = trim_opt_str(req.proxy_id.as_deref());
     let (ua, fp_opt) = apply_preset_config(req.preset.as_deref(), ua, req.fingerprint_config)?;
 
@@ -610,6 +614,7 @@ pub async fn update_browser(
                         fingerprint_config: fp_opt.as_ref(),
                         startup_flags: flags_opt.as_deref(),
                         startup_urls: urls_opt.as_deref(),
+                        runtime_version: Some(runtime_version.as_deref()),
                     },
                 )
                 .map_err(|e| ApiError::DatabaseError(e.to_string()))?;
@@ -689,6 +694,7 @@ pub async fn patch_browser(
     let tz_owned = trim_patch_opt_str(req.timezone);
     let grp_owned = trim_patch_opt_str(req.group_name);
     let proxy_id_owned = trim_patch_opt_str(req.proxy_id);
+    let runtime_ver_owned = trim_patch_opt_str(req.runtime_version);
     let urls_opt = normalize_startup_urls(req.startup_urls);
     let (preset_ua, preset_fp) = apply_preset_config(
         req.preset.as_deref(),
@@ -734,6 +740,7 @@ pub async fn patch_browser(
                         fingerprint_config: merged_fp.as_ref(),
                         startup_flags: flags_opt.as_deref(),
                         startup_urls: urls_opt.as_deref(),
+                        runtime_version: runtime_ver_owned.as_ref().map(|o| o.as_deref()),
                     },
                 )
                 .map_err(|e| ApiError::DatabaseError(e.to_string()))?;
@@ -1123,6 +1130,7 @@ pub async fn clone_browser(
                     fingerprint_config: Some(&fp),
                     startup_flags: Some(&source.startup_flags),
                     startup_urls: Some(&source.startup_urls),
+                    runtime_version: source.runtime_version.as_deref(),
                 })
                 .map_err(|e| ApiError::DatabaseError(e.to_string()))?;
 

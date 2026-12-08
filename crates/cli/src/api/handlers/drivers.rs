@@ -1,10 +1,14 @@
 use crate::AppState;
+use crate::core::browser::driver_schema::{
+    DriverCapabilitySchema, DriverSchemaRegistryResponse, resolve_driver_schema,
+};
 use crate::core::browser::manager::browser_registry;
 use crate::core::error::ApiError;
-use axum::extract::{Json, Path, State};
+use axum::extract::{Json, Path, Query, State};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
-use utoipa::ToSchema;
+use std::collections::BTreeMap;
+use utoipa::{IntoParams, ToSchema};
 
 #[derive(Debug, Serialize, Deserialize, ToSchema, Clone)]
 #[serde(rename_all = "camelCase")]
@@ -24,6 +28,14 @@ pub struct DriverReleaseItem {
 pub struct ListDriversResponse {
     pub active_version: String,
     pub releases: Vec<DriverReleaseItem>,
+    #[serde(default)]
+    pub schemas: BTreeMap<String, DriverCapabilitySchema>,
+}
+
+#[derive(Debug, Deserialize, IntoParams, Default)]
+pub struct DriverSchemaQuery {
+    /// Target driver version (defaults to workspace active driver)
+    pub version: Option<String>,
 }
 
 #[derive(Debug, Serialize, Deserialize, ToSchema)]
@@ -89,9 +101,71 @@ pub async fn list_drivers() -> Json<ListDriversResponse> {
         }
     }
 
+    let mut schemas = BTreeMap::new();
+    schemas.insert(
+        "__active__".to_string(),
+        resolve_driver_schema(Some(&active_version)),
+    );
+    for rel in &releases {
+        schemas.insert(
+            rel.version.clone(),
+            resolve_driver_schema(Some(&rel.version)),
+        );
+    }
+
     Json(ListDriversResponse {
         active_version,
         releases,
+        schemas,
+    })
+}
+
+#[utoipa::path(
+    tag = "Browsers",
+    get,
+    path = "/api/v1/browsers/drivers/schema",
+    operation_id = "get_browser_driver_schema",
+    summary = "Get dynamic fingerprint schema registry for a driver version",
+    params(DriverSchemaQuery),
+    responses(
+        (status = 200, description = "Driver schema registry and resolved capability descriptor", body = DriverSchemaRegistryResponse)
+    )
+)]
+pub async fn get_driver_schema(
+    Query(q): Query<DriverSchemaQuery>,
+) -> Json<DriverSchemaRegistryResponse> {
+    let manifest = browser::fetch_manifest(false)
+        .await
+        .unwrap_or_else(|_| browser::BrowserManifest::get_embedded());
+    let active_version = browser::get_active_version();
+    let requested = q
+        .version
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+    let schema = resolve_driver_schema(requested.or(Some(&active_version)));
+
+    let mut schemas = BTreeMap::new();
+    schemas.insert(
+        "__active__".to_string(),
+        resolve_driver_schema(Some(&active_version)),
+    );
+    for rel in &manifest.releases {
+        schemas.insert(
+            rel.version.clone(),
+            resolve_driver_schema(Some(&rel.version)),
+        );
+    }
+    for inst in browser::list_installed_runtimes() {
+        schemas
+            .entry(inst.version.clone())
+            .or_insert_with(|| resolve_driver_schema(Some(&inst.version)));
+    }
+
+    Json(DriverSchemaRegistryResponse {
+        active_version,
+        schema,
+        schemas,
     })
 }
 

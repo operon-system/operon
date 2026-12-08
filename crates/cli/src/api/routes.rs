@@ -12,7 +12,9 @@ use crate::api::handlers::browsers::{
     sideload_extension, start_browser, stop_browser, unbind_browser, update_browser,
     update_browser_extensions,
 };
-use crate::api::handlers::drivers::{delete_driver, install_driver, list_drivers, use_driver};
+use crate::api::handlers::drivers::{
+    delete_driver, get_driver_schema, install_driver, list_drivers, use_driver,
+};
 use crate::api::handlers::health::health;
 use crate::api::handlers::proxies::{
     batch_import_proxies, create_proxy, delete_proxy, list_proxies, patch_proxy, probe_pool_proxy,
@@ -105,6 +107,7 @@ use utoipa_swagger_ui::SwaggerUi;
         crate::api::handlers::browsers::auto_detect_browsers,
         crate::api::handlers::browsers::set_default_browser,
         crate::api::handlers::drivers::list_drivers,
+        crate::api::handlers::drivers::get_driver_schema,
         crate::api::handlers::drivers::install_driver,
         crate::api::handlers::drivers::use_driver,
         crate::api::handlers::drivers::delete_driver,
@@ -183,6 +186,12 @@ use utoipa_swagger_ui::SwaggerUi;
             crate::api::handlers::drivers::DriverReleaseItem,
             crate::api::handlers::drivers::ListDriversResponse,
             crate::api::handlers::drivers::DriverActionResponse,
+            crate::core::browser::driver_schema::DriverSchemaWidget,
+            crate::core::browser::driver_schema::DriverFieldStorage,
+            crate::core::browser::driver_schema::DriverFieldOption,
+            crate::core::browser::driver_schema::DriverSchemaField,
+            crate::core::browser::driver_schema::DriverCapabilitySchema,
+            crate::core::browser::driver_schema::DriverSchemaRegistryResponse,
             crate::api::handlers::browsers::ImportCsvPayload,
             crate::api::handlers::browsers::ImportCsvResponse,
             crate::api::handlers::browsers::SideloadExtensionPayload,
@@ -336,6 +345,7 @@ pub fn create_router(state: crate::AppState) -> Router {
         .route("/proxies/{id}", patch(patch_proxy).delete(delete_proxy))
         .route("/proxies/{id}/probe", post(probe_pool_proxy))
         .route("/browsers/drivers", get(list_drivers))
+        .route("/browsers/drivers/schema", get(get_driver_schema))
         .route("/browsers/drivers/{version}/install", post(install_driver))
         .route("/browsers/drivers/{version}/use", post(use_driver))
         .route("/browsers/drivers/{version}", delete(delete_driver))

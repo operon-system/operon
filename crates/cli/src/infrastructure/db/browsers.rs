@@ -37,6 +37,9 @@ pub struct FingerprintConfig {
     pub brand_version: Option<String>,
     #[serde(default)]
     pub disable_spoofing: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schema(value_type = Option<std::collections::BTreeMap<String, serde_json::Value>>)]
+    pub custom_params: Option<std::collections::BTreeMap<String, serde_json::Value>>,
 }
 
 #[derive(Debug, Serialize, Deserialize, ToSchema, Clone)]
@@ -54,6 +57,7 @@ pub struct Browser {
     pub fingerprint_config: FingerprintConfig,
     pub startup_flags: Vec<String>,
     pub startup_urls: Vec<String>,
+    pub runtime_version: Option<String>,
     pub deleted_at: Option<String>,
     pub created_at: String,
     pub updated_at: String,
@@ -86,6 +90,7 @@ pub struct CreateBrowserRecord<'a> {
     pub fingerprint_config: Option<&'a FingerprintConfig>,
     pub startup_flags: Option<&'a [String]>,
     pub startup_urls: Option<&'a [String]>,
+    pub runtime_version: Option<&'a str>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -101,6 +106,7 @@ pub struct PatchBrowserRecord<'a> {
     pub fingerprint_config: Option<&'a FingerprintConfig>,
     pub startup_flags: Option<&'a [String]>,
     pub startup_urls: Option<&'a [String]>,
+    pub runtime_version: Option<Option<&'a str>>,
 }
 
 fn parse_extensions(raw: Option<String>) -> Vec<String> {
@@ -145,13 +151,14 @@ fn map_browser_row(row: &rusqlite::Row<'_>) -> Result<Browser> {
         fingerprint_config: parse_fingerprint(fp_raw),
         startup_flags: parse_string_vec(flags_raw),
         startup_urls: parse_string_vec(urls_raw),
-        deleted_at: row.get(13)?,
-        created_at: row.get(14)?,
-        updated_at: row.get(15)?,
+        runtime_version: row.get(13)?,
+        deleted_at: row.get(14)?,
+        created_at: row.get(15)?,
+        updated_at: row.get(16)?,
     })
 }
 
-const BROWSER_SELECT_COLS: &str = "id, workspace_id, name, group_name, tags, user_agent, timezone, proxy, proxy_id, extensions, fingerprint_config, startup_flags, startup_urls, deleted_at, created_at, updated_at";
+const BROWSER_SELECT_COLS: &str = "id, workspace_id, name, group_name, tags, user_agent, timezone, proxy, proxy_id, extensions, fingerprint_config, startup_flags, startup_urls, runtime_version, deleted_at, created_at, updated_at";
 
 pub struct SqliteBrowserRepository<'a> {
     pub conn: &'a Connection,
@@ -191,7 +198,7 @@ impl<'a> SqliteBrowserRepository<'a> {
             .unwrap_or_else(|| "[]".to_string());
 
         self.conn.execute(
-            "INSERT INTO browsers (id, workspace_id, name, group_name, tags, user_agent, timezone, proxy, proxy_id, extensions, fingerprint_config, startup_flags, startup_urls) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
+            "INSERT INTO browsers (id, workspace_id, name, group_name, tags, user_agent, timezone, proxy, proxy_id, extensions, fingerprint_config, startup_flags, startup_urls, runtime_version) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
             params![
                 input.id,
                 workspace_id,
@@ -205,7 +212,8 @@ impl<'a> SqliteBrowserRepository<'a> {
                 exts_json,
                 fp_json,
                 flags_json,
-                urls_json
+                urls_json,
+                input.runtime_version
             ],
         )?;
         Ok(())
@@ -430,9 +438,13 @@ impl<'a> SqliteBrowserRepository<'a> {
                 serde_json::to_string(&existing.startup_urls).unwrap_or_else(|_| "[]".to_string())
             }
         };
+        let next_runtime_ver = match patch.runtime_version {
+            Some(v) => v,
+            None => existing.runtime_version.as_deref(),
+        };
 
         let affected = self.conn.execute(
-            "UPDATE browsers SET name = ?1, group_name = ?2, tags = ?3, user_agent = ?4, timezone = ?5, proxy = ?6, proxy_id = ?7, extensions = ?8, fingerprint_config = ?9, startup_flags = ?10, startup_urls = ?11, updated_at = CURRENT_TIMESTAMP WHERE id = ?12",
+            "UPDATE browsers SET name = ?1, group_name = ?2, tags = ?3, user_agent = ?4, timezone = ?5, proxy = ?6, proxy_id = ?7, extensions = ?8, fingerprint_config = ?9, startup_flags = ?10, startup_urls = ?11, runtime_version = ?12, updated_at = CURRENT_TIMESTAMP WHERE id = ?13",
             params![
                 next_name,
                 next_group,
@@ -445,6 +457,7 @@ impl<'a> SqliteBrowserRepository<'a> {
                 next_fp_json,
                 next_flags_json,
                 next_urls_json,
+                next_runtime_ver,
                 id
             ],
         )?;

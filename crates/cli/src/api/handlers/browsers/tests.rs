@@ -682,3 +682,57 @@ async fn test_patch_browser_losslessly_merges_partial_fingerprint_config() {
         Some("disabled")
     );
 }
+
+#[tokio::test]
+async fn test_per_profile_runtime_version_and_custom_params_roundtrip() {
+    let state = create_test_state();
+    seed_test_workspaces(&state, &["ws_drv"]).await;
+
+    let mut custom = std::collections::BTreeMap::new();
+    custom.insert("gpuVendor".to_string(), json!("NVIDIA"));
+    custom.insert("gpuRenderer".to_string(), json!("RTX 4070"));
+
+    let created = create_browser(
+        State(state.clone()),
+        Json(CreateBrowserRequest {
+            workspace_id: Some("ws_drv".to_string()),
+            name: "Legacy Driver Profile".to_string(),
+            runtime_version: Some("142.0.7444.175".to_string()),
+            fingerprint_config: Some(crate::infrastructure::db::FingerprintConfig {
+                os_platform: Some("windows".to_string()),
+                custom_params: Some(custom),
+                ..Default::default()
+            }),
+            ..Default::default()
+        }),
+    )
+    .await
+    .unwrap();
+
+    let browser = created.0.browser.expect("created browser");
+    assert_eq!(browser.runtime_version.as_deref(), Some("142.0.7444.175"));
+    let map = browser.fingerprint_config.custom_params.as_ref().unwrap();
+    assert_eq!(map.get("gpuVendor"), Some(&json!("NVIDIA")));
+
+    // Patching runtimeVersion to null resets back to active driver while keeping customParams
+    let reset = patch_browser(
+        State(state),
+        Path(browser.id),
+        Json(PatchBrowserRequest {
+            runtime_version: Some(None),
+            ..Default::default()
+        }),
+    )
+    .await
+    .unwrap();
+    assert_eq!(reset.0.runtime_version, None);
+    assert_eq!(
+        reset
+            .0
+            .fingerprint_config
+            .custom_params
+            .as_ref()
+            .and_then(|m| m.get("gpuVendor")),
+        Some(&json!("NVIDIA"))
+    );
+}

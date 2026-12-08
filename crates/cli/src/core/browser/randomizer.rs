@@ -298,6 +298,8 @@ pub fn randomize_profile(input: RandomizeInput) -> Result<RandomizedProfile, Api
     let noise_level = overrides
         .noise_level
         .unwrap_or_else(|| "balanced".to_string());
+    let custom_params =
+        super::driver_schema::sanitize_and_merge_custom_params(None, overrides.custom_params)?;
 
     Ok(RandomizedProfile {
         fingerprint: FingerprintConfig {
@@ -316,6 +318,7 @@ pub fn randomize_profile(input: RandomizeInput) -> Result<RandomizedProfile, Api
             brand: Some(brand),
             brand_version: Some(brand_version),
             disable_spoofing,
+            custom_params,
         },
         user_agent,
         timezone,
