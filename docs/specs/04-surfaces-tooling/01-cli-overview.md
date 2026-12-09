@@ -2,7 +2,7 @@
 id: SPEC-0401
 title: Operon CLI, Installer & Desktop Launcher
 status: implemented
-updated: 2026-12-08
+updated: 2026-12-09
 depends_on: [SPEC-0102, SPEC-0103, SPEC-0201, SPEC-0202]
 ---
 
@@ -15,22 +15,22 @@ Give power users and automation scripts one fast terminal tool (`operon` / `opn`
 ## 2. Scope
 
 - **In-Scope:**
-  - Unified binary (`operon` + `opn` alias) managing `daemon`, `browser`, `workspace`, `secret`, `web`, `desk`, `update`, and `mcp`.
-  - Checksum-verified installation (`SHA256SUMS.txt`) and self-update checks from GitHub Releases.
-  - Launching Tauri `desktop` on Windows (`opn desk`) with fallback to Web Console on other hosts.
+  - Unified CLI (`operon` + `opn` alias) covering `daemon`, `browser`, `workspace`, `secret`, `web`, `update`, `version`, and internal tooling commands (`desk`, `env`, `schema`, `mcp`).
+  - Checksum-verified self-updates from GitHub Releases and installer SHA-256 verification when checksum manifests and hash utilities exist.
+  - Launching Desktop on Windows (`opn desk`) with fallback to Web Console on other hosts.
 - **Out-of-Scope:**
-  - Installing unverified binaries when checksum validation fails.
+  - Installing corrupted binaries when checksum verification fails.
 
 ## 3. Business Rules
 
-- **BR-1 (Verified Install & Updates):** Install scripts and `opn update` check SHA-256 digests whenever checksums exist and stop running `daemon` processes safely before swapping binaries.
-- **BR-2 (Single Command Contract):** CLI flags and subcommands match `cli.manifest.json` so documentation and scripts stay synchronized.
+- **BR-1 (Verified Install & Updates):** Self-update (`opn update`) strictly verifies SHA-256 digests against the release checksum manifest, and install scripts check SHA-256 digests whenever checksums and OS hash tools are available while stopping running `daemon` processes safely before swapping binaries.
+- **BR-2 (Documented Command Contract):** Core `daemon` and `browser` command trees align with the exported CLI schema manifest so docs and automation scripts stay aligned.
 
 ## 4. Acceptance Scenarios
 
-- **Desktop Fallback:** Running `opn desk` checks `:8765/api/v1/health`, launches `Operon.exe` if present on Windows, or opens Web Console where `desktop` is absent.
+- **Desktop Fallback:** Running `opn desk` checks `:8765/api/v1/health`, opens Operon Desktop if installed on Windows (or offers to install it), and falls back to opening the local Web Console when Desktop is absent or `--web` is passed.
 
 ## 5. Technical Anchors
 
-- **CLI & Scripts:** `crates/cli/src/cli.rs`, `crates/cli/install.ps1`, `crates/cli/install.sh`.
+- **CLI & Scripts:** `crates/cli/src/`, `crates/cli/schema/`, `crates/cli/install.ps1`, `crates/cli/install.sh`.
 - **Verification:** `node scripts/local-ci.mjs core`.

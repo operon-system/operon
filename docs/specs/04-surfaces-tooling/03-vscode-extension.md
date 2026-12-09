@@ -2,7 +2,7 @@
 id: SPEC-0403
 title: VS Code Extension (operon-vscode)
 status: implemented
-updated: 2026-12-08
+updated: 2026-12-09
 depends_on: [SPEC-0103, SPEC-0104, SPEC-0402]
 ---
 
@@ -15,10 +15,10 @@ Let developers launch or stop `browser profiles`, copy `cdp` URLs for Playwright
 ## 2. Scope
 
 - **In-Scope:**
-  - VS Code Activity Bar views for Profiles, Tasks, and Processes.
-  - Commands to launch/stop profiles, copy `wsUrl`, kill active sessions, stop processes, toggle tasks, open Web Console, check connection, and patch `.vscode/mcp.json`.
+  - VS Code Activity Bar views for Profiles, Tasks, and Processes, plus a live Status Bar connection indicator.
+  - Commands to refresh views, launch/stop profiles, copy `wsUrl`, kill active sessions, stop processes, toggle tasks, open Web Console, check daemon health, and patch `.vscode/mcp.json`, configured via extension URL settings.
 - **Out-of-Scope:**
-  - Custom direct API wrappers bypassing `@operon/sdk` or overwriting existing unrelated servers inside `.vscode/mcp.json`.
+  - Custom direct API wrappers bypassing `@operon/sdk` or overwriting unrelated servers inside `.vscode/mcp.json`.
 
 ## 3. Business Rules
 
@@ -27,7 +27,7 @@ Let developers launch or stop `browser profiles`, copy `cdp` URLs for Playwright
 
 ## 4. Acceptance Scenarios
 
-- **One-Click CDP Copy:** Launching a running profile inside VS Code copies its `wsUrl` directly to the clipboard via `operon.copyCdpUrl`.
+- **One-Click CDP Copy:** Launching a running profile inside VS Code copies its `wsUrl` directly to the clipboard.
 
 ## 5. Technical Anchors
 
