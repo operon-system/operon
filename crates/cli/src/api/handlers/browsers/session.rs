@@ -9,7 +9,6 @@ use crate::core::browser::profile_config::{
     sanitize_startup_flags, validate_proxy_uri,
 };
 use crate::core::error::ApiError;
-use crate::infrastructure::db::FingerprintConfig;
 use axum::body::Bytes;
 use axum::extract::{Json, Path, Query, State};
 use browser::connected_browsers;
@@ -50,6 +49,14 @@ pub struct StartBrowserSessionRequest {
 #[serde(rename_all = "camelCase")]
 pub struct TileBrowserWindowsRequest {
     pub work_area: Option<GridWorkArea>,
+    pub enabled: Option<bool>,
+    pub mode: Option<String>,
+    pub columns: Option<u32>,
+    pub rows: Option<u32>,
+    pub margin: Option<u32>,
+    pub scale_factor: Option<f64>,
+    pub monitor_index: Option<u32>,
+    pub persist: Option<bool>,
 }
 
 #[derive(Debug, Serialize, Deserialize, ToSchema, Clone)]
@@ -57,9 +64,62 @@ pub struct TileBrowserWindowsRequest {
 pub struct TileBrowserWindowsResponse {
     pub tiled: usize,
     pub failed: usize,
+    pub skipped_no_cdp: usize,
     pub columns: u32,
     pub rows: u32,
     pub mode: String,
+}
+
+fn apply_tile_overrides(
+    grid: &mut crate::core::models::settings::GridSettings,
+    req: &TileBrowserWindowsRequest,
+) -> Result<(), ApiError> {
+    apply_work_area_override(grid, req.work_area.as_ref());
+    if let Some(enabled) = req.enabled {
+        grid.enabled = enabled;
+    }
+    if let Some(ref raw_mode) = req.mode {
+        let normalized = raw_mode.trim().to_ascii_lowercase();
+        match normalized.as_str() {
+            "auto" | "fixed" => grid.mode = normalized,
+            _ => {
+                return Err(ApiError::BadRequest(
+                    "grid mode must be 'auto' or 'fixed'".to_string(),
+                ));
+            }
+        }
+    }
+    if let Some(cols) = req.columns {
+        if !(1..=12).contains(&cols) {
+            return Err(ApiError::BadRequest(
+                "grid columns must be between 1 and 12".to_string(),
+            ));
+        }
+        grid.matrix.columns = cols;
+    }
+    if let Some(rows) = req.rows {
+        if !(1..=12).contains(&rows) {
+            return Err(ApiError::BadRequest(
+                "grid rows must be between 1 and 12".to_string(),
+            ));
+        }
+        grid.matrix.rows = rows;
+    }
+    if let Some(margin) = req.margin {
+        grid.display.margin = margin.min(64);
+    }
+    if let Some(scale) = req.scale_factor {
+        if !scale.is_finite() || !(0.25..=3.0).contains(&scale) {
+            return Err(ApiError::BadRequest(
+                "grid scaleFactor must be between 0.25 and 3.0".to_string(),
+            ));
+        }
+        grid.behavior.scale_factor = scale;
+    }
+    if let Some(mon_idx) = req.monitor_index {
+        grid.display.monitor_index = mon_idx;
+    }
+    Ok(())
 }
 
 fn apply_work_area_override(
@@ -111,6 +171,7 @@ pub struct StartBrowserSessionResponse {
     responses(
         (status = 200, description = "Browser session started", body = StartBrowserSessionResponse),
         (status = 400, description = "Invalid browser ID or configuration error", body = crate::core::error::ApiErrorResponse),
+        (status = 404, description = "Browser profile not found", body = crate::core::error::ApiErrorResponse),
         (status = 409, description = "Profile session is already locked locally", body = crate::core::error::ApiErrorResponse),
         (status = 429, description = "Host concurrency limit or hardware safety guard reached", body = crate::core::error::ApiErrorResponse),
         (status = 500, description = "Process spawn failure", body = crate::core::error::ApiErrorResponse)
@@ -214,20 +275,6 @@ pub(crate) async fn launch_browser_session(
             .remove(&browser_id);
     }
 
-    let browsers_base_path = get_browsers_base_path(&state.config.data_dir).await;
-    let target_dir = std::path::Path::new(&state.config.data_dir)
-        .join(&browsers_base_path)
-        .join(&browser_id);
-    crate::core::browser::manager::sanitize_browser_profile(&target_dir, false).await;
-
-    if let Err(e) = unzip_browser_folder(&browser_id, &state.config.data_dir).await {
-        tracing::error!("Failed to unzip browser folder: {}", e);
-        return Err(ApiError::Internal(format!(
-            "Failed to unzip browser: {}",
-            e
-        )));
-    }
-
     let id_for_read = browser_id.clone();
     let secret_store = crate::core::secrets::SecretStore::for_data_dir(&state.config.data_dir);
     let (profile_opt, pool_proxy_uri, app_settings) = state
@@ -251,6 +298,9 @@ pub(crate) async fn launch_browser_session(
         })
         .await?;
 
+    let profile = profile_opt
+        .ok_or_else(|| ApiError::NotFound(format!("Browser profile '{}' not found", browser_id)))?;
+
     let (
         workspace_id,
         db_user_agent,
@@ -262,32 +312,18 @@ pub(crate) async fn launch_browser_session(
         db_flags,
         db_urls,
         db_runtime_version,
-    ) = match profile_opt {
-        Some(p) => (
-            p.workspace_id,
-            p.user_agent,
-            p.timezone,
-            p.proxy,
-            p.proxy_id,
-            p.extensions,
-            p.fingerprint_config,
-            p.startup_flags,
-            p.startup_urls,
-            p.runtime_version,
-        ),
-        None => (
-            String::new(),
-            None,
-            None,
-            None,
-            None,
-            None,
-            FingerprintConfig::default(),
-            Vec::new(),
-            Vec::new(),
-            None,
-        ),
-    };
+    ) = (
+        profile.workspace_id,
+        profile.user_agent,
+        profile.timezone,
+        profile.proxy,
+        profile.proxy_id,
+        profile.extensions,
+        profile.fingerprint_config,
+        profile.startup_flags,
+        profile.startup_urls,
+        profile.runtime_version,
+    );
 
     let headless = req.headless.unwrap_or(app_settings.engine.headless);
     let use_grid = app_settings.grid.enabled && !headless;
@@ -317,6 +353,20 @@ pub(crate) async fn launch_browser_session(
                 err
             )));
         }
+    }
+
+    let browsers_base_path = get_browsers_base_path(&state.config.data_dir).await;
+    let target_dir = std::path::Path::new(&state.config.data_dir)
+        .join(&browsers_base_path)
+        .join(&browser_id);
+    crate::core::browser::manager::sanitize_browser_profile(&target_dir, false).await;
+
+    if let Err(e) = unzip_browser_folder(&browser_id, &state.config.data_dir).await {
+        tracing::error!("Failed to unzip browser folder: {}", e);
+        return Err(ApiError::Internal(format!(
+            "Failed to unzip browser: {}",
+            e
+        )));
     }
 
     let effective_runtime_version = db_runtime_version
@@ -607,21 +657,38 @@ pub async fn tile_browser_windows(
             .map_err(|e| ApiError::BadRequest(format!("Invalid JSON payload: {e}")))?
     };
 
-    let mut grid = state
+    let mut settings = state
         .db
-        .read(|db| Ok(db.settings().get_settings().unwrap_or_default().grid))
+        .read(|db| Ok(db.settings().get_settings().unwrap_or_default()))
         .await?;
-    apply_work_area_override(&mut grid, req.work_area.as_ref());
+    apply_tile_overrides(&mut settings.grid, &req)?;
 
-    let (tiled, failed, (columns, rows)) =
-        crate::core::browser::admission::teleport_live_grid_windows(&grid).await;
+    if req.persist == Some(true) {
+        settings
+            .normalize_and_validate()
+            .map_err(ApiError::BadRequest)?;
+        let saved = settings.clone();
+        state
+            .db
+            .write(move |db| {
+                db.settings().save_settings(&saved)?;
+                Ok(())
+            })
+            .await?;
+        let _ = state
+            .tx
+            .send(serde_json::json!({ "type": "settings_updated" }).to_string());
+    }
+
+    let outcome = crate::core::browser::admission::teleport_live_grid_windows(&settings.grid).await;
 
     Ok(Json(TileBrowserWindowsResponse {
-        tiled,
-        failed,
-        columns,
-        rows,
-        mode: grid.mode,
+        tiled: outcome.tiled,
+        failed: outcome.failed,
+        skipped_no_cdp: outcome.skipped_no_cdp,
+        columns: outcome.dimensions.0,
+        rows: outcome.dimensions.1,
+        mode: settings.grid.mode,
     }))
 }
 
@@ -906,7 +973,25 @@ mod tests {
                 .unwrap_err();
         assert!(matches!(err, ApiError::Conflict(_)));
         assert_eq!(err.into_response().status(), StatusCode::CONFLICT);
+        assert!(
+            std::fs::read_dir(&tmp_dir).unwrap().count() == 0,
+            "fail-closed block must leave no extracted profile directory on disk"
+        );
 
         let _ = std::fs::remove_dir_all(&tmp_dir);
+    }
+
+    #[tokio::test]
+    async fn launch_browser_session_rejects_unknown_profile_with_not_found() {
+        let state = create_test_state();
+        let err = launch_browser_session(
+            &state,
+            "prf_missing_id",
+            StartBrowserSessionRequest::default(),
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(err, ApiError::NotFound(_)));
+        assert_eq!(err.into_response().status(), StatusCode::NOT_FOUND);
     }
 }

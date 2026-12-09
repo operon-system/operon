@@ -160,39 +160,43 @@ async fn send_cdp_command(
     method: &str,
     params: serde_json::Value,
 ) -> Result<serde_json::Value> {
-    let (mut ws, _) = connect_async(ws_url)
-        .await
-        .map_err(|e| anyhow!("Failed to connect CDP WebSocket '{}': {}", ws_url, e))?;
+    tokio::time::timeout(std::time::Duration::from_secs(15), async {
+        let (mut ws, _) = connect_async(ws_url)
+            .await
+            .map_err(|e| anyhow!("Failed to connect CDP WebSocket '{}': {}", ws_url, e))?;
 
-    let req_id: u64 = 1;
-    let payload = json!({
-        "id": req_id,
-        "method": method,
-        "params": params,
-    });
-    ws.send(Message::Text(payload.to_string().into())).await?;
+        let req_id: u64 = 1;
+        let payload = json!({
+            "id": req_id,
+            "method": method,
+            "params": params,
+        });
+        ws.send(Message::Text(payload.to_string().into())).await?;
 
-    while let Some(msg) = ws.next().await {
-        let msg = msg?;
-        if let Message::Text(text) = msg
-            && let Ok(val) = serde_json::from_str::<serde_json::Value>(&text)
-            && val.get("id").and_then(|v| v.as_u64()) == Some(req_id)
-        {
-            let _ = ws.close(None).await;
-            if let Some(err) = val.get("error") {
-                return Err(anyhow!("CDP error ({}): {}", method, err));
+        while let Some(msg) = ws.next().await {
+            let msg = msg?;
+            if let Message::Text(text) = msg
+                && let Ok(val) = serde_json::from_str::<serde_json::Value>(&text)
+                && val.get("id").and_then(|v| v.as_u64()) == Some(req_id)
+            {
+                let _ = ws.close(None).await;
+                if let Some(err) = val.get("error") {
+                    return Err(anyhow!("CDP error ({}): {}", method, err));
+                }
+                return Ok(val
+                    .get("result")
+                    .cloned()
+                    .unwrap_or(serde_json::Value::Null));
             }
-            return Ok(val
-                .get("result")
-                .cloned()
-                .unwrap_or(serde_json::Value::Null));
         }
-    }
 
-    Err(anyhow!(
-        "CDP WebSocket closed before response for {}",
-        method
-    ))
+        Err(anyhow!(
+            "CDP WebSocket closed before response for {}",
+            method
+        ))
+    })
+    .await
+    .map_err(|_| anyhow!("CDP command '{}' timed out after 15s", method))?
 }
 
 /// Fetches all cookies from an active browser session over Chromium CDP (`Network.getAllCookies`).

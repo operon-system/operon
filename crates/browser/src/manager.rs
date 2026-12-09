@@ -21,7 +21,17 @@ pub struct BrowserSession {
     pub ws_url: String,
     pub user_data_dir: String,
     pub proxy_forward_port: Option<u16>,
+    pub window_scale_factor: Option<f64>,
     pub last_activity_secs: u64,
+}
+
+/// Extracts the effective `--force-device-scale-factor` value from launch CLI args.
+pub fn extract_forced_device_scale_factor(args: &[String]) -> Option<f64> {
+    args.iter().rev().find_map(|arg| {
+        let raw = arg.strip_prefix("--force-device-scale-factor=")?;
+        let parsed = raw.trim().parse::<f64>().ok()?;
+        (parsed.is_finite() && parsed > 0.1).then_some(parsed)
+    })
 }
 
 pub async fn touch_session_activity(browser_id: &str) {
@@ -161,16 +171,8 @@ impl BrowserManager {
         custom_args.push("--enable-logging".to_string());
         custom_args.push("--v=1".to_string());
 
-        if self.options.headless {
-            if self.options.default_browser == "firefox" {
-                if !custom_args.contains(&"--headless".to_string()) {
-                    custom_args.push("--headless".to_string());
-                }
-            } else {
-                if !custom_args.contains(&"--headless=new".to_string()) {
-                    custom_args.push("--headless=new".to_string());
-                }
-            }
+        if self.options.headless && !custom_args.contains(&"--headless=new".to_string()) {
+            custom_args.push("--headless=new".to_string());
         }
 
         // --- USER EXTENSION RESOLUTION ---
@@ -208,6 +210,8 @@ impl BrowserManager {
             }
         }
 
+        let window_scale_factor = extract_forced_device_scale_factor(&self.options.custom_args);
+
         let mut launcher = BrowserLauncher::new(BrowserLauncherOptions {
             executable_path,
             user_data_dir: user_data_dir.clone(),
@@ -243,6 +247,7 @@ impl BrowserManager {
                     ws_url: ws_url.clone(),
                     user_data_dir,
                     proxy_forward_port,
+                    window_scale_factor,
                     last_activity_secs: epoch_now_secs(),
                 },
             );

@@ -227,8 +227,7 @@ pub fn apply_preset_config(
     if fp.brand_version.is_none() {
         fp.brand_version = Some(browser::resolver::get_active_version());
     }
-    let next_ua = user_agent.or_else(|| Some(spec.user_agent.to_string()));
-    Ok((next_ua, Some(fp)))
+    Ok((user_agent, Some(fp)))
 }
 
 fn merge_non_empty_str(patch: Option<String>, existing: &Option<String>) -> Option<String> {
@@ -360,7 +359,8 @@ pub fn push_antidetect_args_for_driver(
     if !has_grid && let (Some(w), Some(h)) = (fp.screen_width, fp.screen_height) {
         args.push(format!("--window-size={},{}", w, h));
     }
-    if major >= 144
+    if !has_grid
+        && major >= 144
         && let Some(dpr) = fp.device_pixel_ratio
     {
         args.push(format!("--force-device-scale-factor={:.2}", dpr));
@@ -402,6 +402,7 @@ mod tests {
             brand_version: Some("148.0.7778.215".to_string()),
             screen_width: Some(1280),
             screen_height: Some(720),
+            device_pixel_ratio: Some(2.0),
             webrtc_mode: Some("proxy_shielded".to_string()),
             noise_level: Some("off".to_string()),
             ..Default::default()
@@ -418,11 +419,17 @@ mod tests {
                 .any(|a| a.starts_with("--fingerprint-device-memory="))
         );
         assert!(args.contains(&"--window-size=1280,720".to_string()));
+        assert!(args.contains(&"--force-device-scale-factor=2.00".to_string()));
         assert!(args.contains(&"--disable-non-proxied-udp".to_string()));
 
         let mut grid_args = Vec::new();
         push_antidetect_args(&mut grid_args, &fp, false, true);
         assert!(!grid_args.iter().any(|a| a.starts_with("--window-size=")));
+        assert!(
+            !grid_args
+                .iter()
+                .any(|a| a.starts_with("--force-device-scale-factor="))
+        );
         assert!(!grid_args.contains(&"--disable-non-proxied-udp".to_string()));
     }
 
@@ -487,5 +494,20 @@ mod tests {
             )
             .is_err()
         );
+    }
+
+    #[test]
+    fn apply_preset_config_keeps_ua_automatic_unless_provided() {
+        let (ua_auto, fp_auto) = apply_preset_config(Some("win11_chrome_148"), None, None).unwrap();
+        assert_eq!(ua_auto, None);
+        assert!(fp_auto.is_some());
+
+        let (ua_explicit, _) = apply_preset_config(
+            Some("win11_chrome_148"),
+            Some("Custom-UA/1.0".to_string()),
+            None,
+        )
+        .unwrap();
+        assert_eq!(ua_explicit.as_deref(), Some("Custom-UA/1.0"));
     }
 }

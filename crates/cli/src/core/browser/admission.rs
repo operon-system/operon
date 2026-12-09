@@ -223,17 +223,57 @@ pub async fn release_grid_slot(browser_id: &str) {
     allocator.release(browser_id);
 }
 
+#[cfg(test)]
+pub async fn allocated_grid_slot(browser_id: &str) -> Option<u32> {
+    let allocator = global_grid_slots().lock().await;
+    allocator.slots.get(browser_id).copied()
+}
+
+pub fn adjust_slot_bounds_for_cdp(
+    bounds: (i32, i32, u32, u32),
+    monitor_origin: (i32, i32),
+    monitor_os_scale: f64,
+    forced_dpr: Option<f64>,
+) -> (i32, i32, u32, u32) {
+    let Some(dpr) = forced_dpr.filter(|v| v.is_finite() && *v > 0.1) else {
+        return bounds;
+    };
+    let os_scale = if monitor_os_scale.is_finite() && monitor_os_scale > 0.1 {
+        monitor_os_scale
+    } else {
+        1.0
+    };
+    let ratio = os_scale / dpr;
+    if (ratio - 1.0).abs() < 0.001 {
+        return bounds;
+    }
+    let (mx, my) = monitor_origin;
+    (
+        mx + (f64::from(bounds.0 - mx) * ratio).round() as i32,
+        my + (f64::from(bounds.1 - my) * ratio).round() as i32,
+        ((f64::from(bounds.2) * ratio).round() as u32).max(1),
+        ((f64::from(bounds.3) * ratio).round() as u32).max(1),
+    )
+}
+
+fn resolve_display_os_metrics(grid: &GridSettings) -> ((i32, i32), f64) {
+    let monitors = crate::core::system::monitors::collect_connected_monitors();
+    if let Some(m) = monitors
+        .iter()
+        .find(|m| m.index == grid.display.monitor_index)
+        .or_else(|| monitors.first())
+    {
+        return ((m.bounds.x, m.bounds.y), m.scale_factor);
+    }
+    ((grid.display.offset_x, grid.display.offset_y), 1.0)
+}
+
 pub fn apply_grid_launch_args_for_count(
     args: &mut Vec<String>,
     grid: &GridSettings,
     slot_index: u32,
     active_count: usize,
 ) -> (i32, i32, u32, u32) {
-    let (pos_x, pos_y, slot_w, slot_h) =
-        grid.calculate_slot_bounds_for_count(slot_index, active_count);
-    args.retain(|a| !a.starts_with("--window-position=") && !a.starts_with("--window-size="));
-    args.push(format!("--window-position={pos_x},{pos_y}"));
-    args.push(format!("--window-size={slot_w},{slot_h}"));
     if (grid.behavior.scale_factor - 1.0).abs() > f64::EPSILON
         && !args
             .iter()
@@ -244,6 +284,17 @@ pub fn apply_grid_launch_args_for_count(
             grid.behavior.scale_factor
         ));
     }
+    let forced_dpr = browser::extract_forced_device_scale_factor(args);
+    let raw_bounds = grid.calculate_slot_bounds_for_count(slot_index, active_count);
+    let (pos_x, pos_y, slot_w, slot_h) = if forced_dpr.is_some() {
+        let (origin, os_scale) = resolve_display_os_metrics(grid);
+        adjust_slot_bounds_for_cdp(raw_bounds, origin, os_scale, forced_dpr)
+    } else {
+        raw_bounds
+    };
+    args.retain(|a| !a.starts_with("--window-position=") && !a.starts_with("--window-size="));
+    args.push(format!("--window-position={pos_x},{pos_y}"));
+    args.push(format!("--window-size={slot_w},{slot_h}"));
     (pos_x, pos_y, slot_w, slot_h)
 }
 
@@ -260,18 +311,48 @@ pub fn apply_grid_launch_args(
     )
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TeleportGridOutcome {
+    pub tiled: usize,
+    pub failed: usize,
+    pub skipped_no_cdp: usize,
+    pub dimensions: (u32, u32),
+}
+
+pub fn partition_cdp_sessions<'a>(
+    all_sessions: impl IntoIterator<Item = (&'a String, &'a String)>,
+) -> (Vec<(String, String)>, usize) {
+    let mut cdp_sessions = Vec::new();
+    let mut skipped_no_cdp = 0usize;
+    for (id, ws_url) in all_sessions {
+        let trimmed = ws_url.trim();
+        if trimmed.is_empty() || trimmed.starts_with("zero-port") {
+            skipped_no_cdp += 1;
+        } else {
+            cdp_sessions.push((id.clone(), trimmed.to_string()));
+        }
+    }
+    (cdp_sessions, skipped_no_cdp)
+}
+
 /// Computes non-overlapping CDP bounds for all running sessions and teleports them concurrently.
-pub async fn teleport_live_grid_windows(grid: &GridSettings) -> (usize, usize, (u32, u32)) {
-    let sessions: Vec<(String, String)> = {
+pub async fn teleport_live_grid_windows(grid: &GridSettings) -> TeleportGridOutcome {
+    let (sessions, skipped_no_cdp, scale_map) = {
         let guard = browser::browser_sessions().read().await;
-        guard
+        let (cdp, skipped) = partition_cdp_sessions(guard.iter().map(|(id, s)| (id, &s.ws_url)));
+        let scales: HashMap<String, Option<f64>> = guard
             .iter()
-            .filter(|(_, s)| !s.ws_url.trim().is_empty() && !s.ws_url.starts_with("zero-port"))
-            .map(|(id, s)| (id.clone(), s.ws_url.clone()))
-            .collect()
+            .map(|(id, s)| (id.clone(), s.window_scale_factor))
+            .collect();
+        (cdp, skipped, scales)
     };
     if sessions.is_empty() {
-        return (0, 0, grid.calculate_grid_dimensions(0));
+        return TeleportGridOutcome {
+            tiled: 0,
+            failed: 0,
+            skipped_no_cdp,
+            dimensions: grid.calculate_grid_dimensions(0),
+        };
     }
 
     let dims = grid.calculate_grid_dimensions(sessions.len());
@@ -279,14 +360,36 @@ pub async fn teleport_live_grid_windows(grid: &GridSettings) -> (usize, usize, (
         let mut allocator = global_grid_slots().lock().await;
         allocator.build_live_teleport_plan(grid, &sessions)
     };
+    let needs_os_scale = plan
+        .iter()
+        .any(|(id, ..)| scale_map.get(id).copied().flatten().is_some());
+    let (monitor_origin, monitor_os_scale) = if needs_os_scale {
+        resolve_display_os_metrics(grid)
+    } else {
+        ((0, 0), 1.0)
+    };
     let targets: Vec<(String, i32, i32, u32, u32)> = plan
         .into_iter()
-        .map(|(_, ws_url, x, y, w, h)| (ws_url, x, y, w, h))
+        .map(|(id, ws_url, x, y, w, h)| {
+            let forced_dpr = scale_map.get(&id).copied().flatten();
+            let (ax, ay, aw, ah) = adjust_slot_bounds_for_cdp(
+                (x, y, w, h),
+                monitor_origin,
+                monitor_os_scale,
+                forced_dpr,
+            );
+            (ws_url, ax, ay, aw, ah)
+        })
         .collect();
     let results = browser::teleport_browser_windows_batch(targets).await;
     let tiled = results.iter().filter(|(_, r)| r.is_ok()).count();
     let failed = results.len().saturating_sub(tiled);
-    (tiled, failed, dims)
+    TeleportGridOutcome {
+        tiled,
+        failed,
+        skipped_no_cdp,
+        dimensions: dims,
+    }
 }
 
 /// Evaluates session count, free RAM, and CPU utilization limits before spawning Chromium.
@@ -458,14 +561,22 @@ pub fn build_engine_args_for_host(
     args
 }
 
+fn cached_host_threads() -> usize {
+    static HOST_THREADS: OnceLock<usize> = OnceLock::new();
+    *HOST_THREADS.get_or_init(|| {
+        std::thread::available_parallelism()
+            .map(std::num::NonZeroUsize::get)
+            .unwrap_or(1)
+            .max(1)
+    })
+}
+
 pub fn build_global_engine_args(
     settings: &BrowsersSettings,
     headless: bool,
     has_proxy: bool,
 ) -> Vec<String> {
-    let mut sys = sysinfo::System::new();
-    sys.refresh_cpu_all();
-    let host_threads = sys.cpus().len().max(1);
+    let host_threads = cached_host_threads();
     let is_linux = cfg!(target_os = "linux");
     build_engine_args_for_host(settings, host_threads, is_linux, headless, has_proxy)
 }
@@ -604,5 +715,40 @@ mod tests {
         );
         drop(g2);
         drop(g1);
+    }
+
+    #[test]
+    fn partition_cdp_sessions_tracks_non_cdp_sessions() {
+        let mut sessions = HashMap::new();
+        sessions.insert(
+            "prf_cdp".to_string(),
+            "ws://127.0.0.1:9222/devtools/browser/abc".to_string(),
+        );
+        sessions.insert("prf_ext".to_string(), "zero-port".to_string());
+        sessions.insert("prf_blank".to_string(), "   ".to_string());
+
+        let (cdp, skipped) = partition_cdp_sessions(&sessions);
+        assert_eq!(cdp.len(), 1);
+        assert_eq!(cdp[0].0, "prf_cdp");
+        assert_eq!(skipped, 2);
+    }
+
+    #[test]
+    fn adjust_slot_bounds_for_cdp_preserves_monitor_origin_and_compensates_scale() {
+        // Monitor 2 origin at (1920, 0) stays anchored inside Monitor 2 instead of crossing into Monitor 1
+        assert_eq!(
+            adjust_slot_bounds_for_cdp((1928, 23, 948, 504), (1920, 0), 1.0, Some(2.0)),
+            (1924, 12, 474, 252)
+        );
+        // Primary monitor origin at (0, 0) with 125% Windows display + 1.0 DPR profile
+        assert_eq!(
+            adjust_slot_bounds_for_cdp((1024, 0, 1016, 1104), (0, 0), 1.25, Some(1.0)),
+            (1280, 0, 1270, 1380)
+        );
+        // Unforced DPR leaves logical bounds untouched
+        assert_eq!(
+            adjust_slot_bounds_for_cdp((1928, 23, 948, 504), (1920, 0), 1.25, None),
+            (1928, 23, 948, 504)
+        );
     }
 }

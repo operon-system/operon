@@ -106,6 +106,25 @@ if (avoidRegex) {
   }
 }
 
+// 4. Check domain-specific Vietnamese locale consistency rules declared in GLOSSARY.json
+const viBrowserRules = glossary.viWritingRules?.browsers?.avoidRegexes ?? [];
+const viBrowserFile = resolve(consoleDir, 'apps/browsers/src/locales/langs/vi-VN/browsers.json');
+if (viBrowserRules.length > 0 && existsSync(viBrowserFile)) {
+  const viData = JSON.parse(readFileSync(viBrowserFile, 'utf8'));
+  const viChecks = viBrowserRules.map((rule) => ({
+    hint: rule.hint,
+    regex: new RegExp(rule.pattern, 'i'),
+  }));
+  for (const [key, val] of Object.entries(viData)) {
+    if (typeof val !== 'string') continue;
+    for (const rule of viChecks) {
+      if (rule.regex.test(val)) {
+        errors.push(`[writing:vi-VN] Avoid drifted term matching ${rule.regex} (use "${rule.hint}") -> console/apps/browsers/src/locales/langs/vi-VN/browsers.json (${key})`);
+      }
+    }
+  }
+}
+
 if (errors.length > 0) {
   console.error('Glossary & Simple English check failed:\n');
   for (const err of errors) {

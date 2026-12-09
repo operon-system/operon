@@ -378,6 +378,78 @@
       "id": "shim",
       "term": "shim",
       "definition": "Compatibility wrapper or fallback chain that hides schema drift or missing configuration."
+    },
+    {
+      "id": "antidetect_engine",
+      "term": "antidetect engine",
+      "codeIdentifier": {
+        "ts": "engine",
+        "rust": "EngineSettings"
+      },
+      "definition": "Managed patched Chromium runtime run per browser profile through its selected browser driver."
+    },
+    {
+      "id": "webrtc_policy",
+      "term": "webrtc policy",
+      "codeIdentifier": {
+        "ts": "webrtcMode",
+        "rust": "webrtc_mode"
+      },
+      "definition": "IP leak protection rule (proxy shielded, disabled, or default) applied to a browser profile."
+    },
+    {
+      "id": "window_grid",
+      "term": "window grid",
+      "codeIdentifier": {
+        "ts": "grid",
+        "rust": "GridSettings"
+      },
+      "definition": "Display region and cell matrix (auto-fit or fixed rows and columns) used to tile running browser windows over CDP."
+    },
+    {
+      "id": "proxy_fail_closed",
+      "term": "proxy fail-closed",
+      "codeIdentifier": {
+        "ts": "proxyFailClosed",
+        "rust": "proxy_fail_closed"
+      },
+      "definition": "Network safety rule that blocks launching a browser session instead of falling back to the host IP when a proxy fails."
+    },
+    {
+      "id": "launch_stagger",
+      "term": "launch stagger",
+      "codeIdentifier": {
+        "ts": "launchStaggerMs",
+        "rust": "launch_stagger_ms"
+      },
+      "definition": "Wait interval in milliseconds between queued browser launches to avoid CPU spikes."
+    },
+    {
+      "id": "trash",
+      "term": "trash",
+      "codeIdentifier": {
+        "ts": "trashedItems",
+        "sql": "deleted_at"
+      },
+      "definition": "Soft-delete holding bin that keeps deleted browser profile folders on disk until restored or deleted forever."
     }
-  ]
+  ],
+  "viWritingRules": {
+    "browsers": {
+      "avoidRegexes": [
+        {
+          "pattern": "\\bprofile\\b",
+          "hint": "hồ sơ"
+        },
+        {
+          "pattern": "Phiên bản Runtime",
+          "hint": "browser driver"
+        },
+        {
+          "pattern": "(Độ trễ mở|Chờ mở CDP|Mở phiên|ngưng mở thêm phiên|lần mở tiếp theo|Mở trình duyệt ngay sau khi tạo)",
+          "hint": "khởi chạy"
+        }
+      ]
+    }
+  }
 }

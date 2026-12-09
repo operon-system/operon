@@ -223,8 +223,18 @@ impl GridSettings {
         let available_w = self.display.screen_width.saturating_sub(total_margin_x);
         let available_h = self.display.screen_height.saturating_sub(total_margin_y);
 
-        let slot_w = (available_w / cols).max(200);
-        let slot_h = (available_h / rows).max(150);
+        let raw_w = available_w / cols;
+        let raw_h = available_h / rows;
+        let slot_w = if available_w > 0 && available_w < cols * 200 {
+            raw_w.max(1)
+        } else {
+            raw_w.max(200)
+        };
+        let slot_h = if available_h > 0 && available_h < rows * 150 {
+            raw_h.max(1)
+        } else {
+            raw_h.max(150)
+        };
 
         // Cascade overflowing windows (+32px) so titlebars remain visible instead of hiding slot 0.
         let cascade_offset = (layer as i32).saturating_mul(32);
@@ -913,5 +923,38 @@ mod tests {
 
         s.engine.start_url = Some("javascript:alert(1)".to_string());
         assert!(s.normalize_and_validate().is_err());
+    }
+
+    #[test]
+    fn test_bounds_in_grid_never_overflows_compact_region() {
+        let mut grid = GridSettings {
+            mode: "fixed".to_string(),
+            matrix: GridMatrix {
+                columns: 4,
+                rows: 3,
+            },
+            ..Default::default()
+        };
+        grid.display.offset_x = 100;
+        grid.display.offset_y = 50;
+        grid.display.screen_width = 600;
+        grid.display.screen_height = 360;
+        grid.display.margin = 10;
+
+        for slot in 0..12 {
+            let (x, y, w, h) = grid.calculate_slot_bounds(slot);
+            assert!(x >= 100, "slot {slot} x={x} out of left bound");
+            assert!(y >= 50, "slot {slot} y={y} out of top bound");
+            assert!(
+                x + w as i32 <= 700,
+                "slot {slot} right={} exceeded 700",
+                x + w as i32
+            );
+            assert!(
+                y + h as i32 <= 410,
+                "slot {slot} bottom={} exceeded 410",
+                y + h as i32
+            );
+        }
     }
 }

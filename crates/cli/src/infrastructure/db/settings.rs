@@ -1,5 +1,35 @@
 use crate::core::models::settings::BrowsersSettings;
-use rusqlite::{Connection, Result, params};
+use rusqlite::{Connection, OptionalExtension, Result, params};
+use serde::{Deserialize, Serialize};
+use utoipa::ToSchema;
+
+const BROWSERS_SETTINGS_KEY: &str = "browsers_settings";
+const OPERATOR_PROFILE_KEY: &str = "operator_profile";
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct OperatorProfileRecord {
+    #[serde(default)]
+    pub avatar_url: String,
+    #[serde(default = "default_operator_name")]
+    pub full_name: String,
+    #[serde(default)]
+    pub introduction: String,
+}
+
+fn default_operator_name() -> String {
+    "Local Operator".to_string()
+}
+
+impl Default for OperatorProfileRecord {
+    fn default() -> Self {
+        Self {
+            avatar_url: String::new(),
+            full_name: default_operator_name(),
+            introduction: String::new(),
+        }
+    }
+}
 
 pub struct SqliteSettingsRepository<'a> {
     conn: &'a Connection,
@@ -9,26 +39,28 @@ impl<'a> SqliteSettingsRepository<'a> {
     pub fn new(conn: &'a Connection) -> Self {
         Self { conn }
     }
-}
 
-impl<'a> SqliteSettingsRepository<'a> {
+    /// Reads browser engine and runtime settings without silently overwriting invalid JSON rows.
     pub fn get_settings(&self) -> Result<BrowsersSettings> {
-        let mut stmt = self
+        let raw: Option<String> = self
             .conn
-            .prepare("SELECT value FROM system_settings WHERE key = 'browsers_settings'")?;
-        let mut rows = stmt.query([])?;
+            .query_row(
+                "SELECT value FROM system_settings WHERE key = ?1",
+                params![BROWSERS_SETTINGS_KEY],
+                |row| row.get(0),
+            )
+            .optional()?;
 
-        if let Some(row) = rows.next()? {
-            let json_str: String = row.get(0)?;
-            if let Ok(settings) = serde_json::from_str::<BrowsersSettings>(&json_str) {
-                return Ok(settings);
-            }
+        match raw {
+            Some(json_str) => serde_json::from_str::<BrowsersSettings>(&json_str).map_err(|e| {
+                rusqlite::Error::FromSqlConversionFailure(
+                    0,
+                    rusqlite::types::Type::Text,
+                    Box::new(e),
+                )
+            }),
+            None => Ok(BrowsersSettings::default()),
         }
-
-        // Return default if not yet stored
-        let default_settings = BrowsersSettings::default();
-        let _ = self.save_settings(&default_settings);
-        Ok(default_settings)
     }
 
     pub fn save_settings(&self, settings: &BrowsersSettings) -> Result<()> {
@@ -38,14 +70,45 @@ impl<'a> SqliteSettingsRepository<'a> {
         self.conn.execute(
             r#"
             INSERT INTO system_settings (key, value, updated_at)
-            VALUES ('browsers_settings', ?1, CURRENT_TIMESTAMP)
+            VALUES (?1, ?2, CURRENT_TIMESTAMP)
             ON CONFLICT(key) DO UPDATE SET
                 value = excluded.value,
                 updated_at = CURRENT_TIMESTAMP
             "#,
-            params![json_str],
+            params![BROWSERS_SETTINGS_KEY, json_str],
         )?;
 
+        Ok(())
+    }
+
+    pub fn get_operator_profile(&self) -> Result<OperatorProfileRecord> {
+        let raw: Option<String> = self
+            .conn
+            .query_row(
+                "SELECT value FROM system_settings WHERE key = ?1",
+                params![OPERATOR_PROFILE_KEY],
+                |row| row.get(0),
+            )
+            .optional()?;
+        match raw {
+            Some(json_str) => Ok(serde_json::from_str(&json_str).unwrap_or_default()),
+            None => Ok(OperatorProfileRecord::default()),
+        }
+    }
+
+    pub fn save_operator_profile(&self, profile: &OperatorProfileRecord) -> Result<()> {
+        let json_str = serde_json::to_string(profile)
+            .map_err(|e| rusqlite::Error::ToSqlConversionFailure(Box::new(e)))?;
+        self.conn.execute(
+            r#"
+            INSERT INTO system_settings (key, value, updated_at)
+            VALUES (?1, ?2, CURRENT_TIMESTAMP)
+            ON CONFLICT(key) DO UPDATE SET
+                value = excluded.value,
+                updated_at = CURRENT_TIMESTAMP
+            "#,
+            params![OPERATOR_PROFILE_KEY, json_str],
+        )?;
         Ok(())
     }
 }

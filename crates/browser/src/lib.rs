@@ -30,8 +30,9 @@ pub use extension::{
 pub use launcher::{BrowserLauncher, BrowserLauncherOptions};
 pub use manager::{
     BrowserManager, BrowserManagerOptions, BrowserSession, browser_launchers, browser_registry,
-    browser_sessions, epoch_now_secs, graceful_stop_browser, graceful_stop_browser_with_timeout,
-    kill_browser_processes, sanitize_browser_profile, touch_session_activity,
+    browser_sessions, epoch_now_secs, extract_forced_device_scale_factor, graceful_stop_browser,
+    graceful_stop_browser_with_timeout, kill_browser_processes, sanitize_browser_profile,
+    touch_session_activity,
 };
 pub use manifest::{BrowserManifest, PlatformAsset, ReleaseEntry, fetch_manifest};
 pub use profile::{BrowserPreset, BrowserPresetSpec, BrowserProfile};

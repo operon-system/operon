@@ -245,9 +245,46 @@ impl CdpConnection {
         matches!(state, Some("maximized" | "minimized" | "fullscreen"))
     }
 
+    pub(crate) fn pick_target_id_from_list(targets_res: &Value) -> Option<String> {
+        let infos = targets_res.get("targetInfos").and_then(|v| v.as_array())?;
+        for preferred_type in ["page", "app", "popup", "other"] {
+            if let Some(tid) = infos
+                .iter()
+                .find(|t| t.get("type").and_then(|v| v.as_str()) == Some(preferred_type))
+                .and_then(|t| t.get("targetId").and_then(|v| v.as_str()))
+            {
+                return Some(tid.to_string());
+            }
+        }
+        None
+    }
+
+    pub(crate) fn bounds_match_within_tolerance(
+        actual_bounds: &Value,
+        left: i32,
+        top: i32,
+        width: u32,
+        height: u32,
+        tolerance: i64,
+    ) -> bool {
+        let Some(bounds) = actual_bounds.get("bounds") else {
+            return false;
+        };
+        let check = |key: &str, expected: i64| -> bool {
+            bounds
+                .get(key)
+                .and_then(|v| v.as_i64())
+                .is_some_and(|actual| (actual - expected).abs() <= tolerance)
+        };
+        check("left", i64::from(left))
+            && check("top", i64::from(top))
+            && check("width", i64::from(width))
+            && check("height", i64::from(height))
+    }
+
     /// Moves and resizes the primary Chromium browser window to exact screen bounds via CDP.
     /// Mirrors WebDriver window-rect semantics: clears maximized/fullscreen states first and
-    /// verifies the resulting bounds once so freshly launched frames settle reliably.
+    /// verifies all four geometry components so freshly launched frames settle reliably.
     pub async fn set_browser_window_bounds(
         &self,
         left: i32,
@@ -256,23 +293,37 @@ impl CdpConnection {
         height: u32,
     ) -> Result<(), String> {
         let mut target_id = None;
-        if let Ok(targets_res) = self.send_command("Target.getTargets", Value::Null).await
-            && let Some(infos) = targets_res.get("targetInfos").and_then(|v| v.as_array())
-        {
-            target_id = infos
-                .iter()
-                .find(|t| t.get("type").and_then(|v| v.as_str()) == Some("page"))
-                .and_then(|t| t.get("targetId").and_then(|v| v.as_str()))
-                .map(str::to_string);
+        for attempt in 0..3 {
+            if let Ok(targets_res) = self.send_command("Target.getTargets", Value::Null).await {
+                target_id = Self::pick_target_id_from_list(&targets_res);
+                if target_id.is_some() {
+                    break;
+                }
+            }
+            if attempt < 2 {
+                tokio::time::sleep(Duration::from_millis(80)).await;
+            }
         }
 
-        let win_params = match target_id {
-            Some(tid) => serde_json::json!({ "targetId": tid }),
-            None => serde_json::json!({}),
+        let win_res = if let Some(ref tid) = target_id {
+            match self
+                .send_command(
+                    "Browser.getWindowForTarget",
+                    serde_json::json!({ "targetId": tid }),
+                )
+                .await
+            {
+                Ok(res) => res,
+                Err(_) => {
+                    self.send_command("Browser.getWindowForTarget", serde_json::json!({}))
+                        .await?
+                }
+            }
+        } else {
+            self.send_command("Browser.getWindowForTarget", serde_json::json!({}))
+                .await?
         };
-        let win_res = self
-            .send_command("Browser.getWindowForTarget", win_params)
-            .await?;
+
         let window_id = win_res
             .get("windowId")
             .and_then(|v| v.as_i64())
@@ -299,7 +350,7 @@ impl CdpConnection {
                         }),
                     )
                     .await;
-                tokio::time::sleep(Duration::from_millis(50)).await;
+                tokio::time::sleep(Duration::from_millis(120)).await;
             }
         }
 
@@ -322,21 +373,12 @@ impl CdpConnection {
                 serde_json::json!({ "windowId": window_id }),
             )
             .await
+            && !Self::bounds_match_within_tolerance(&verified, left, top, width, height, 8)
         {
-            let actual_left = verified
-                .get("bounds")
-                .and_then(|b| b.get("left"))
-                .and_then(|v| v.as_i64());
-            let actual_top = verified
-                .get("bounds")
-                .and_then(|b| b.get("top"))
-                .and_then(|v| v.as_i64());
-            if actual_left != Some(i64::from(left)) || actual_top != Some(i64::from(top)) {
-                tokio::time::sleep(Duration::from_millis(80)).await;
-                let _ = self
-                    .send_command("Browser.setWindowBounds", bounds_payload)
-                    .await;
-            }
+            tokio::time::sleep(Duration::from_millis(120)).await;
+            let _ = self
+                .send_command("Browser.setWindowBounds", bounds_payload)
+                .await;
         }
 
         Ok(())
@@ -390,6 +432,42 @@ mod tests {
         assert!(CdpConnection::should_reset_window_state(Some("fullscreen")));
         assert!(!CdpConnection::should_reset_window_state(Some("normal")));
         assert!(!CdpConnection::should_reset_window_state(None));
+    }
+
+    #[test]
+    fn test_pick_target_id_and_bounds_tolerance() {
+        let list = serde_json::json!({
+            "targetInfos": [
+                { "targetId": "bg_1", "type": "background_page" },
+                { "targetId": "app_1", "type": "app" },
+                { "targetId": "page_1", "type": "page" }
+            ]
+        });
+        assert_eq!(
+            CdpConnection::pick_target_id_from_list(&list).as_deref(),
+            Some("page_1")
+        );
+
+        let fallback_list = serde_json::json!({
+            "targetInfos": [
+                { "targetId": "bg_1", "type": "background_page" },
+                { "targetId": "app_1", "type": "app" }
+            ]
+        });
+        assert_eq!(
+            CdpConnection::pick_target_id_from_list(&fallback_list).as_deref(),
+            Some("app_1")
+        );
+
+        let verified = serde_json::json!({
+            "bounds": { "left": 102, "top": 200, "width": 636, "height": 500 }
+        });
+        assert!(CdpConnection::bounds_match_within_tolerance(
+            &verified, 100, 200, 640, 500, 8
+        ));
+        assert!(!CdpConnection::bounds_match_within_tolerance(
+            &verified, 100, 200, 900, 500, 8
+        ));
     }
 
     #[test]

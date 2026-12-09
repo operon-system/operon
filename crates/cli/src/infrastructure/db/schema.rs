@@ -144,6 +144,36 @@ pub fn init_db(conn: &Connection) -> Result<()> {
         CREATE UNIQUE INDEX IF NOT EXISTS idx_access_tokens_hash
             ON access_tokens(token_hash);
 
+        CREATE TABLE IF NOT EXISTS notifications (
+            id TEXT PRIMARY KEY,
+            title TEXT NOT NULL,
+            message TEXT NOT NULL DEFAULT '',
+            severity TEXT NOT NULL DEFAULT 'info',
+            is_read INTEGER NOT NULL DEFAULT 0,
+            date_label TEXT NOT NULL DEFAULT '',
+            avatar TEXT NOT NULL DEFAULT '',
+            link TEXT,
+            query_json TEXT,
+            state_json TEXT,
+            created_at_ms INTEGER NOT NULL DEFAULT 0
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_notifications_created
+            ON notifications(created_at_ms DESC);
+
+        CREATE TABLE IF NOT EXISTS chat_threads (
+            id TEXT PRIMARY KEY,
+            title TEXT NOT NULL DEFAULT 'New Session',
+            message_count INTEGER NOT NULL DEFAULT 0,
+            state_json TEXT NOT NULL DEFAULT '{"messages":[]}',
+            checkpoints_json TEXT NOT NULL DEFAULT '[]',
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_chat_threads_updated
+            ON chat_threads(updated_at DESC);
+
         "#,
     )?;
 
@@ -250,9 +280,14 @@ pub fn init_db(conn: &Connection) -> Result<()> {
         [],
     )?;
 
-    // Backfill fixed fingerprint seeds for legacy/auto-detected profiles that lack one.
-    let mut seed_stmt =
-        conn.prepare("SELECT id, proxy, timezone, fingerprint_config FROM browsers")?;
+    // Backfill fixed fingerprint seeds only for rows lacking one, inside a single transaction.
+    let mut seed_stmt = conn.prepare(
+        "SELECT id, proxy, timezone, fingerprint_config
+         FROM browsers
+         WHERE fingerprint_config IS NULL
+            OR TRIM(fingerprint_config) IN ('', '{}')
+            OR fingerprint_config NOT LIKE '%\"seed\":%'",
+    )?;
     let pending_seed_rows = seed_stmt
         .query_map([], |row| {
             Ok((
@@ -266,28 +301,32 @@ pub fn init_db(conn: &Connection) -> Result<()> {
         .collect::<Vec<_>>();
     drop(seed_stmt);
 
-    for (id, proxy, timezone, fp_raw) in pending_seed_rows {
-        let existing_fp: crate::infrastructure::db::FingerprintConfig = fp_raw
-            .as_deref()
-            .filter(|s| !s.trim().is_empty())
-            .and_then(|s| serde_json::from_str(s).ok())
-            .unwrap_or_default();
-        if existing_fp.seed.unwrap_or(0) == 0 {
-            let mut next_fp = existing_fp;
-            next_fp.seed =
-                Some(crate::core::browser::profile_config::deterministic_seed_for_profile(&id));
-            let filled = crate::core::browser::profile_config::generate_fingerprint_defaults(
-                &id,
-                Some(next_fp),
-                proxy.as_deref(),
-                timezone.as_deref(),
-            );
-            let fp_json = serde_json::to_string(&filled).unwrap_or_else(|_| "{}".to_string());
-            conn.execute(
-                "UPDATE browsers SET fingerprint_config = ?1 WHERE id = ?2",
-                rusqlite::params![fp_json, id],
-            )?;
+    if !pending_seed_rows.is_empty() {
+        let tx = conn.unchecked_transaction()?;
+        for (id, proxy, timezone, fp_raw) in pending_seed_rows {
+            let existing_fp: crate::infrastructure::db::FingerprintConfig = fp_raw
+                .as_deref()
+                .filter(|s| !s.trim().is_empty())
+                .and_then(|s| serde_json::from_str(s).ok())
+                .unwrap_or_default();
+            if existing_fp.seed.unwrap_or(0) == 0 {
+                let mut next_fp = existing_fp;
+                next_fp.seed =
+                    Some(crate::core::browser::profile_config::deterministic_seed_for_profile(&id));
+                let filled = crate::core::browser::profile_config::generate_fingerprint_defaults(
+                    &id,
+                    Some(next_fp),
+                    proxy.as_deref(),
+                    timezone.as_deref(),
+                );
+                let fp_json = serde_json::to_string(&filled).unwrap_or_else(|_| "{}".to_string());
+                tx.execute(
+                    "UPDATE browsers SET fingerprint_config = ?1 WHERE id = ?2",
+                    rusqlite::params![fp_json, id],
+                )?;
+            }
         }
+        tx.commit()?;
     }
 
     crate::infrastructure::db::workspaces::seed_and_backfill_workspaces(conn)?;

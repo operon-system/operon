@@ -13,6 +13,10 @@ use crate::api::handlers::browsers::{
     probe_browser_proxy, set_default_browser, sideload_extension, start_browser, stop_browser,
     tile_browser_windows, unbind_browser, update_browser, update_browser_extensions,
 };
+use crate::api::handlers::chat::{
+    add_chat_checkpoint, create_chat_thread, delete_chat_thread, get_chat_thread_state,
+    get_chat_workspace, save_chat_thread_state, update_chat_workspace,
+};
 use crate::api::handlers::drivers::{
     cancel_driver_download, delete_driver, get_driver_schema, install_driver, list_drivers,
     use_driver,
@@ -25,16 +29,19 @@ use crate::api::handlers::secrets::{delete_secret, get_secrets, list_credentials
 use crate::api::handlers::settings::{get_settings, patch_settings, update_settings};
 use crate::api::handlers::sse::sse;
 use crate::api::handlers::system::{
-    clear_processes, create_workspace, delete_all_ci_logs, delete_ci_log_by_id, delete_workspace,
-    get_ci_log_by_id, get_ci_logs, get_metrics, get_process_output, get_system_info, kill_browsers,
-    list_processes, list_workspaces, migrate_workspaces, post_ci_run, reset_db, stop_process,
-    switch_workspace, update_workspace,
+    batch_delete_notifications, clear_notifications, clear_processes, create_workspace,
+    delete_all_ci_logs, delete_ci_log_by_id, delete_workspace, get_ci_log_by_id, get_ci_logs,
+    get_metrics, get_operator_profile, get_process_output, get_system_info, get_system_monitors,
+    kill_browsers, list_notifications, list_processes, list_workspaces, mark_notifications_read,
+    migrate_workspaces, post_ci_run, reset_db, set_notifications_dnd, stop_process,
+    switch_workspace, update_operator_profile, update_workspace, upsert_notification,
 };
 use crate::api::handlers::tasks::{
     batch_delete_tasks, bulk_update_tasks, create_task, delete_task, list_tasks, patch_task,
 };
 use axum::{
     Router, response::IntoResponse, routing::delete, routing::get, routing::patch, routing::post,
+    routing::put,
 };
 use tower_http::cors::{Any, CorsLayer};
 use utoipa::OpenApi;
@@ -57,6 +64,22 @@ use utoipa_swagger_ui::SwaggerUi;
         crate::api::handlers::system::get_process_output,
         crate::api::handlers::system::stop_process,
         crate::api::handlers::system::get_system_info,
+        crate::api::handlers::system::get_system_monitors,
+        crate::api::handlers::system::get_operator_profile,
+        crate::api::handlers::system::update_operator_profile,
+        crate::api::handlers::system::list_notifications,
+        crate::api::handlers::system::upsert_notification,
+        crate::api::handlers::system::clear_notifications,
+        crate::api::handlers::system::mark_notifications_read,
+        crate::api::handlers::system::batch_delete_notifications,
+        crate::api::handlers::system::set_notifications_dnd,
+        crate::api::handlers::chat::get_chat_workspace,
+        crate::api::handlers::chat::update_chat_workspace,
+        crate::api::handlers::chat::create_chat_thread,
+        crate::api::handlers::chat::get_chat_thread_state,
+        crate::api::handlers::chat::save_chat_thread_state,
+        crate::api::handlers::chat::delete_chat_thread,
+        crate::api::handlers::chat::add_chat_checkpoint,
         crate::api::handlers::system::reset_db,
         crate::api::handlers::system::list_workspaces,
         crate::api::handlers::system::create_workspace,
@@ -150,6 +173,9 @@ use utoipa_swagger_ui::SwaggerUi;
             crate::api::handlers::system::CiLogsDeleteResponse,
             crate::api::handlers::system::CiLogsResponse,
             crate::api::handlers::system::RunnerIdentityResponse,
+            crate::api::handlers::system::DisplayRect,
+            crate::api::handlers::system::DisplayMonitorInfo,
+            crate::api::handlers::system::SystemMonitorsResponse,
             crate::api::handlers::system::SystemResponse,
             crate::infrastructure::db::WorkspaceRecord,
             crate::api::handlers::system::WorkspaceListResponse,
@@ -234,6 +260,21 @@ use utoipa_swagger_ui::SwaggerUi;
             crate::api::handlers::tasks::BulkUpdateTasksRequest,
             crate::api::handlers::tasks::BatchDeleteTasksRequest,
             crate::api::handlers::tasks::TaskMutationCountResponse,
+            crate::infrastructure::db::OperatorProfileRecord,
+            crate::api::handlers::system::UpdateOperatorProfileRequest,
+            crate::infrastructure::db::StoredNotification,
+            crate::api::handlers::system::NotificationsStateResponse,
+            crate::api::handlers::system::MarkNotificationsReadRequest,
+            crate::api::handlers::system::BatchDeleteNotificationsRequest,
+            crate::api::handlers::system::SetNotificationsDndRequest,
+            crate::infrastructure::db::StoredChatThreadSummary,
+            crate::infrastructure::db::ChatEngineSettingsRecord,
+            crate::api::handlers::chat::ChatWorkspaceStateResponse,
+            crate::api::handlers::chat::UpdateChatWorkspaceRequest,
+            crate::api::handlers::chat::SaveChatThreadStateRequest,
+            crate::api::handlers::chat::ChatThreadStateResponse,
+            crate::api::handlers::chat::AddChatCheckpointRequest,
+            crate::api::handlers::chat::ChatCheckpointsResponse,
             crate::core::models::settings::BrowsersSettings,
             crate::core::models::settings::UpdateBrowsersSettingsRequest
         )
@@ -282,6 +323,23 @@ pub fn create_router(state: crate::AppState) -> Router {
         .route("/system/processes/{run_id}", delete(stop_process))
         .route("/system/processes/{run_id}/output", get(get_process_output))
         .route("/system/info", get(get_system_info))
+        .route("/system/monitors", get(get_system_monitors))
+        .route(
+            "/system/profile",
+            get(get_operator_profile).put(update_operator_profile),
+        )
+        .route(
+            "/system/notifications",
+            get(list_notifications)
+                .post(upsert_notification)
+                .delete(clear_notifications),
+        )
+        .route("/system/notifications/read", post(mark_notifications_read))
+        .route(
+            "/system/notifications/batch-delete",
+            post(batch_delete_notifications),
+        )
+        .route("/system/notifications/dnd", put(set_notifications_dnd))
         .route("/system/db/reset", post(reset_db))
         .route(
             "/system/workspaces",
@@ -377,6 +435,18 @@ pub fn create_router(state: crate::AppState) -> Router {
         .route("/tasks/bulk", post(bulk_update_tasks))
         .route("/tasks/batch/delete", post(batch_delete_tasks))
         .route("/tasks/{id}", patch(patch_task).delete(delete_task))
+        .route(
+            "/chat/workspace",
+            get(get_chat_workspace).put(update_chat_workspace),
+        )
+        .route("/chat/threads", post(create_chat_thread))
+        .route(
+            "/chat/threads/{id}",
+            get(get_chat_thread_state)
+                .put(save_chat_thread_state)
+                .delete(delete_chat_thread),
+        )
+        .route("/chat/threads/{id}/checkpoints", post(add_chat_checkpoint))
         .route_layer(axum::middleware::from_fn_with_state(
             state.clone(),
             crate::api::middleware::require_daemon_auth,
@@ -637,6 +707,7 @@ mod tests {
             .expect("OpenAPI spec serialization failed");
         assert!(json_str.contains("CLI & Core Gateway API"));
         assert!(json_str.contains("/api/v1/system/ci-logs"));
+        assert!(json_str.contains("/api/v1/system/monitors"));
         assert!(json_str.contains("/api/v1/system/processes"));
         assert!(json_str.contains("/api/v1/browsers"));
         assert!(json_str.contains("/api/v1/tasks"));
@@ -860,5 +931,225 @@ mod tests {
         assert!(!is_allowed_cors_origin("http://operon.tuquet.com"));
         assert!(!is_allowed_cors_origin("http://operon.github.io"));
         assert!(!is_allowed_cors_origin("https://evil-tuquet.com"));
+    }
+
+    #[tokio::test]
+    async fn test_get_system_monitors_returns_valid_json() {
+        let state = create_test_state();
+        let app = create_router(state);
+
+        use axum::http::{Request, StatusCode};
+        use tower::ServiceExt;
+
+        let req = Request::builder()
+            .method("GET")
+            .uri("/api/v1/system/monitors")
+            .body(axum::body::Body::empty())
+            .unwrap();
+        let res = app.oneshot(req).await.unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+        let body = axum::body::to_bytes(res.into_body(), 1024 * 1024)
+            .await
+            .unwrap();
+        let payload: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert!(payload["monitors"].is_array());
+    }
+
+    #[tokio::test]
+    async fn test_sqlite_profile_notifications_and_chat_roundtrip() {
+        let state = create_test_state();
+        let app = create_router(state.clone());
+
+        use axum::http::{Request, StatusCode};
+        use tower::ServiceExt;
+
+        // 1. Operator Profile persists in SQLite system_settings
+        let res = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("PUT")
+                    .uri("/api/v1/system/profile")
+                    .header("content-type", "application/json")
+                    .body(axum::body::Body::from(
+                        r#"{"fullName":"Alice Ops","introduction":"Lead"}"#,
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+
+        let profile_res = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("GET")
+                    .uri("/api/v1/system/profile")
+                    .body(axum::body::Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        let p_bytes = axum::body::to_bytes(profile_res.into_body(), 1024 * 64)
+            .await
+            .unwrap();
+        let p_json: serde_json::Value = serde_json::from_slice(&p_bytes).unwrap();
+        assert_eq!(p_json["fullName"], "Alice Ops");
+        assert_eq!(p_json["introduction"], "Lead");
+
+        // 2. Notifications + DND persist in SQLite
+        let n_res = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/system/notifications")
+                    .header("content-type", "application/json")
+                    .body(axum::body::Body::from(
+                        r#"{"id":"n1","title":"Run Done","message":"ok","severity":"success","isRead":false,"date":"10:00"}"#,
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(n_res.status(), StatusCode::OK);
+
+        let dnd_res = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("PUT")
+                    .uri("/api/v1/system/notifications/dnd")
+                    .header("content-type", "application/json")
+                    .body(axum::body::Body::from(r#"{"doNotDisturb":true}"#))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(dnd_res.status(), StatusCode::OK);
+
+        let list_n = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("GET")
+                    .uri("/api/v1/system/notifications")
+                    .body(axum::body::Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        let n_bytes = axum::body::to_bytes(list_n.into_body(), 1024 * 64)
+            .await
+            .unwrap();
+        let n_json: serde_json::Value = serde_json::from_slice(&n_bytes).unwrap();
+        assert_eq!(n_json["doNotDisturb"], true);
+        assert_eq!(n_json["items"][0]["id"], "n1");
+
+        // 3. Chat threads + messages + checkpoints persist and cascade delete in SQLite
+        let c_res = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("PUT")
+                    .uri("/api/v1/chat/threads/thread_abc")
+                    .header("content-type", "application/json")
+                    .body(axum::body::Body::from(
+                        r#"{"title":"Inspect Ops","state":{"messages":[{"id":"m1","role":"user","parts":[{"type":"text","content":"hello"}]}]}}"#,
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(c_res.status(), StatusCode::OK);
+
+        let ckpt_res = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/chat/threads/thread_abc/checkpoints")
+                    .header("content-type", "application/json")
+                    .body(axum::body::Body::from(
+                        r#"{"entry":{"id":"ckpt_1","label":"Snap 1","messageCount":1,"messages":[],"timestamp":"2026-12-09T00:00:00Z"}}"#,
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(ckpt_res.status(), StatusCode::OK);
+
+        let ws_res = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("GET")
+                    .uri("/api/v1/chat/workspace")
+                    .body(axum::body::Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        let ws_bytes = axum::body::to_bytes(ws_res.into_body(), 1024 * 64)
+            .await
+            .unwrap();
+        let ws_json: serde_json::Value = serde_json::from_slice(&ws_bytes).unwrap();
+        assert_eq!(ws_json["threads"][0]["id"], "thread_abc");
+        assert_eq!(ws_json["threads"][0]["messageCount"], 1);
+        assert_eq!(
+            ws_json["checkpointsByThread"]["thread_abc"][0]["id"],
+            "ckpt_1"
+        );
+
+        let del_res = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("DELETE")
+                    .uri("/api/v1/chat/threads/thread_abc")
+                    .body(axum::body::Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(del_res.status(), StatusCode::OK);
+
+        let get_deleted = app
+            .oneshot(
+                Request::builder()
+                    .method("GET")
+                    .uri("/api/v1/chat/threads/thread_abc")
+                    .body(axum::body::Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        let d_bytes = axum::body::to_bytes(get_deleted.into_body(), 1024 * 64)
+            .await
+            .unwrap();
+        let d_json: serde_json::Value = serde_json::from_slice(&d_bytes).unwrap();
+        assert!(d_json["state"].is_null());
+
+        // 4. Corrupted browsers_settings JSON must fail instead of overwriting saved SQLite row
+        state
+            .db
+            .write(|db| {
+                db.raw_conn().execute(
+                    "INSERT INTO system_settings (key, value) VALUES ('browsers_settings', '{corrupted')
+                     ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                    [],
+                )?;
+                assert!(db.settings().get_settings().is_err());
+                let raw: String = db.raw_conn().query_row(
+                    "SELECT value FROM system_settings WHERE key = 'browsers_settings'",
+                    [],
+                    |r| r.get(0),
+                )?;
+                assert_eq!(raw, "{corrupted");
+                Ok(())
+            })
+            .await
+            .unwrap();
     }
 }

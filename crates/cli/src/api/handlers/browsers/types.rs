@@ -534,6 +534,15 @@ pub struct BatchCreateBrowsersRequest {
     /// Optional WebRTC policy (`proxy_shielded`, `disabled`, `default`)
     #[serde(default)]
     pub webrtc_mode: Option<String>,
+    /// Optional unpacked extension paths or IDs applied to generated profiles
+    #[serde(default)]
+    pub extensions: Option<Vec<String>>,
+    /// Optional navigator language override (e.g. `en-US`, `vi-VN`)
+    #[serde(default)]
+    pub lang: Option<String>,
+    /// Optional IANA timezone applied when a proxy is assigned
+    #[serde(default)]
+    pub timezone: Option<String>,
 }
 
 #[derive(Debug, Serialize, ToSchema)]

@@ -22,7 +22,33 @@ async fn resolve_profile_sandbox_dir(state: &AppState, browser_id: &str) -> Path
         .join(browser_id)
 }
 
-async fn with_cdp_cookie_ws<F, Fut, T>(state: &AppState, id: &str, op: F) -> Result<T, ApiError>
+fn resolve_cookie_runtime_version(
+    profile_runtime_version: Option<String>,
+    settings_runtime_version: Option<String>,
+) -> Option<String> {
+    profile_runtime_version.or(settings_runtime_version)
+}
+
+async fn prepare_cookie_profile_archive(id: &str, data_dir: &str) -> Result<bool, ApiError> {
+    let base_rel = get_browsers_base_path(data_dir).await;
+    let archive_dir = PathBuf::from(data_dir).join(&base_rel);
+    let archive_profile_dir = archive_dir.join(id);
+    let zip_path = archive_dir.join(format!("{}.zip", id));
+    if zip_path.exists() && !archive_profile_dir.exists() {
+        crate::core::browser::archive::unzip_browser_folder(id, data_dir)
+            .await
+            .map_err(|e| ApiError::Internal(format!("Failed to unzip browser profile: {}", e)))?;
+        return Ok(true);
+    }
+    Ok(false)
+}
+
+async fn with_cdp_cookie_ws<F, Fut, T>(
+    state: &AppState,
+    id: &str,
+    profile_runtime_version: Option<String>,
+    op: F,
+) -> Result<T, ApiError>
 where
     F: FnOnce(String) -> Fut,
     Fut: std::future::Future<Output = Result<T, ApiError>>,
@@ -43,11 +69,13 @@ where
 
     let _lock = crate::core::browser::worker_coordinator::get_browser_launcher_lock(id).await;
     let _guard = _lock.lock().await;
+    let rezip_after = prepare_cookie_profile_archive(id, &state.config.data_dir).await?;
+
     let sandbox_dir = resolve_profile_sandbox_dir(state, id).await;
     let _ = tokio::fs::create_dir_all(&sandbox_dir).await;
     crate::core::browser::manager::sanitize_browser_profile(&sandbox_dir, false).await;
 
-    let runtime_version = state
+    let settings_runtime_version = state
         .db
         .read(|db| {
             Ok(db
@@ -59,6 +87,8 @@ where
         .await
         .ok()
         .flatten();
+    let runtime_version =
+        resolve_cookie_runtime_version(profile_runtime_version, settings_runtime_version);
     let exe = browser::resolve_runtime_executable_path(runtime_version.as_deref())
         .await
         .map_err(|e| {
@@ -96,6 +126,16 @@ where
     let result = op(ws_url).await;
     let _ = launcher.close().await;
     crate::core::browser::manager::sanitize_browser_profile(&sandbox_dir, false).await;
+    if rezip_after
+        && let Err(err) =
+            crate::core::browser::archive::zip_browser_folder(id, &state.config.data_dir).await
+    {
+        tracing::warn!(
+            browser_id = %id,
+            error = %err,
+            "Failed to re-zip browser profile after CDP cookie operation"
+        );
+    }
     result
 }
 
@@ -292,25 +332,19 @@ pub async fn export_browser_cookies(
     let fmt = browser::CookieFormat::parse_str(query.format.as_deref().unwrap_or("json"))
         .map_err(|e| ApiError::BadRequest(e.to_string()))?;
     let id_clone = id.clone();
-    state
+    let profile_runtime_version = state
         .db
         .read(move |db| {
-            if db
+            let profile = db
                 .browsers()
                 .get_browser(&id_clone)
                 .map_err(|e| ApiError::DatabaseError(e.to_string()))?
-                .is_none()
-            {
-                return Err(ApiError::NotFound(format!(
-                    "Browser '{}' not found",
-                    id_clone
-                )));
-            }
-            Ok(())
+                .ok_or_else(|| ApiError::NotFound(format!("Browser '{}' not found", id_clone)))?;
+            Ok(profile.runtime_version)
         })
         .await?;
 
-    let cookies = with_cdp_cookie_ws(&state, &id, |ws_url| async move {
+    let cookies = with_cdp_cookie_ws(&state, &id, profile_runtime_version, |ws_url| async move {
         browser::export_cookies_via_cdp(&ws_url)
             .await
             .map_err(|e| ApiError::Internal(format!("CDP cookie export failed: {}", e)))
@@ -379,29 +413,28 @@ pub async fn import_browser_cookies(
     };
 
     let id_clone = id.clone();
-    state
+    let profile_runtime_version = state
         .db
         .read(move |db| {
-            if db
+            let profile = db
                 .browsers()
                 .get_browser(&id_clone)
                 .map_err(|e| ApiError::DatabaseError(e.to_string()))?
-                .is_none()
-            {
-                return Err(ApiError::NotFound(format!(
-                    "Browser '{}' not found",
-                    id_clone
-                )));
-            }
-            Ok(())
+                .ok_or_else(|| ApiError::NotFound(format!("Browser '{}' not found", id_clone)))?;
+            Ok(profile.runtime_version)
         })
         .await?;
 
-    let imported = with_cdp_cookie_ws(&state, &id, move |ws_url| async move {
-        browser::import_cookies_via_cdp(&ws_url, &parsed)
-            .await
-            .map_err(|e| ApiError::Internal(format!("CDP cookie import failed: {}", e)))
-    })
+    let imported = with_cdp_cookie_ws(
+        &state,
+        &id,
+        profile_runtime_version,
+        move |ws_url| async move {
+            browser::import_cookies_via_cdp(&ws_url, &parsed)
+                .await
+                .map_err(|e| ApiError::Internal(format!("CDP cookie import failed: {}", e)))
+        },
+    )
     .await?;
 
     Ok(Json(ImportCookiesResponse {
@@ -473,4 +506,60 @@ pub async fn inspect_browser_stealth(
         })
         .await;
     Ok(Json(sess))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn resolve_cookie_runtime_version_prefers_profile() {
+        assert_eq!(
+            resolve_cookie_runtime_version(
+                Some("142.0.7444.175".to_string()),
+                Some("148.0.7778.215".to_string())
+            )
+            .as_deref(),
+            Some("142.0.7444.175")
+        );
+        assert_eq!(
+            resolve_cookie_runtime_version(None, Some("148.0.7778.215".to_string())).as_deref(),
+            Some("148.0.7778.215")
+        );
+    }
+
+    #[tokio::test]
+    async fn prepare_cookie_profile_archive_roundtrips_zipped_profile() {
+        let dir = std::env::temp_dir().join(format!(
+            "operon_cookie_zip_test_{}",
+            uuid::Uuid::new_v4().simple()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let data_dir = dir.to_string_lossy().to_string();
+        let profile_id = "prf_zip_cookie_test";
+        let profile_dir = dir.join("browsers").join(profile_id);
+        let cookies_dir = profile_dir.join("Default");
+        std::fs::create_dir_all(&cookies_dir).unwrap();
+        std::fs::write(cookies_dir.join("Cookies"), b"sqlite-cookie-data").unwrap();
+
+        crate::core::browser::archive::zip_browser_folder(profile_id, &data_dir)
+            .await
+            .unwrap();
+        assert!(!profile_dir.exists());
+        assert!(
+            dir.join("browsers")
+                .join(format!("{}.zip", profile_id))
+                .exists()
+        );
+
+        let rezip_after = prepare_cookie_profile_archive(profile_id, &data_dir)
+            .await
+            .unwrap();
+        assert!(rezip_after);
+        assert_eq!(
+            std::fs::read(cookies_dir.join("Cookies")).unwrap(),
+            b"sqlite-cookie-data"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

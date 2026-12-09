@@ -1,6 +1,7 @@
 pub mod access_tokens;
 pub mod browser_ops;
 pub mod browsers;
+pub mod chat;
 pub mod drivers;
 pub mod health;
 pub mod proxies;

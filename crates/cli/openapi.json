@@ -2140,6 +2140,16 @@
               }
             }
           },
+          "404": {
+            "description": "Browser profile not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
           "409": {
             "description": "Profile session is already locked locally",
             "content": {
@@ -2331,6 +2341,301 @@
           },
           "409": {
             "description": "Cannot unbind an actively running browser session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/chat/threads": {
+      "post": {
+        "tags": [
+          "Chat"
+        ],
+        "summary": "Create or update a chat thread summary in SQLite",
+        "operationId": "create_chat_thread",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StoredChatThreadSummary"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Created chat thread",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StoredChatThreadSummary"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Database write error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/chat/threads/{id}": {
+      "get": {
+        "tags": [
+          "Chat"
+        ],
+        "summary": "Load persisted TanStack AI message state for a thread from SQLite",
+        "operationId": "get_chat_thread_state",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Chat thread ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Thread persisted state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatThreadStateResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Database query error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "Chat"
+        ],
+        "summary": "Save persisted TanStack AI message state for a thread in SQLite",
+        "operationId": "save_chat_thread_state",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Chat thread ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveChatThreadStateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Thread state saved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SystemResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Database write error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Chat"
+        ],
+        "summary": "Delete a chat thread and its checkpoints from SQLite",
+        "operationId": "delete_chat_thread",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Chat thread ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Thread deleted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SystemResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Database write error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/chat/threads/{id}/checkpoints": {
+      "post": {
+        "tags": [
+          "Chat"
+        ],
+        "summary": "Append a checkpoint snapshot for a chat thread in SQLite",
+        "operationId": "add_chat_checkpoint",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Chat thread ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddChatCheckpointRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Updated thread checkpoints",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatCheckpointsResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Database write error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/chat/workspace": {
+      "get": {
+        "tags": [
+          "Chat"
+        ],
+        "summary": "Load persisted chat threads, checkpoints, active thread, and AI settings from SQLite",
+        "operationId": "get_chat_workspace",
+        "responses": {
+          "200": {
+            "description": "Chat workspace state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatWorkspaceStateResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Database query error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "Chat"
+        ],
+        "summary": "Update active chat thread or AI engine settings in SQLite",
+        "operationId": "update_chat_workspace",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateChatWorkspaceRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Updated chat metadata",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SystemResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Database write error",
             "content": {
               "application/json": {
                 "schema": {
@@ -3072,6 +3377,250 @@
         }
       }
     },
+    "/api/v1/system/monitors": {
+      "get": {
+        "tags": [
+          "System"
+        ],
+        "summary": "List connected host monitors for window grid layout",
+        "description": "Detects monitors connected to the PC, returning logical DIP work areas, bounds, primary flag, and DPI scale factors.",
+        "operationId": "get_system_monitors",
+        "responses": {
+          "200": {
+            "description": "Connected host monitors",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SystemMonitorsResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/system/notifications": {
+      "get": {
+        "tags": [
+          "System"
+        ],
+        "summary": "List stored notifications and do-not-disturb flag from SQLite",
+        "operationId": "list_notifications",
+        "responses": {
+          "200": {
+            "description": "Notifications state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotificationsStateResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Database query error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "System"
+        ],
+        "summary": "Persist a notification item in SQLite",
+        "operationId": "upsert_notification",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StoredNotification"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Stored notification",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StoredNotification"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Database write error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "System"
+        ],
+        "summary": "Clear all stored notifications from SQLite",
+        "operationId": "clear_notifications",
+        "responses": {
+          "200": {
+            "description": "All notifications cleared",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SystemResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Database write error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/system/notifications/batch-delete": {
+      "post": {
+        "tags": [
+          "System"
+        ],
+        "summary": "Delete selected notifications from SQLite",
+        "operationId": "batch_delete_notifications",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BatchDeleteNotificationsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Notifications removed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SystemResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Database write error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/system/notifications/dnd": {
+      "put": {
+        "tags": [
+          "System"
+        ],
+        "summary": "Set notification do-not-disturb flag in SQLite",
+        "operationId": "set_notifications_dnd",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetNotificationsDndRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "DND flag saved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SetNotificationsDndRequest"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Database write error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/system/notifications/read": {
+      "post": {
+        "tags": [
+          "System"
+        ],
+        "summary": "Mark one, multiple, or all notifications as read in SQLite",
+        "operationId": "mark_notifications_read",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MarkNotificationsReadRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Notifications marked read",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SystemResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Database write error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/system/processes": {
       "get": {
         "tags": [
@@ -3211,6 +3760,76 @@
           },
           "404": {
             "description": "Process run not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/system/profile": {
+      "get": {
+        "tags": [
+          "System"
+        ],
+        "summary": "Get local operator profile from SQLite",
+        "operationId": "get_operator_profile",
+        "responses": {
+          "200": {
+            "description": "Operator profile",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorProfileRecord"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Database query error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "System"
+        ],
+        "summary": "Update local operator profile in SQLite",
+        "operationId": "update_operator_profile",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateOperatorProfileRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Updated operator profile",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorProfileRecord"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Database write error",
             "content": {
               "application/json": {
                 "schema": {
@@ -3851,6 +4470,15 @@
           }
         }
       },
+      "AddChatCheckpointRequest": {
+        "type": "object",
+        "required": [
+          "entry"
+        ],
+        "properties": {
+          "entry": {}
+        }
+      },
       "ApiErrorResponse": {
         "type": "object",
         "required": [
@@ -3892,12 +4520,29 @@
             "description": "Number of profiles to generate (1..=50)",
             "minimum": 0
           },
+          "extensions": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "Optional unpacked extension paths or IDs applied to generated profiles"
+          },
           "groupName": {
             "type": [
               "string",
               "null"
             ],
             "description": "Optional group folder name (defaults to \"default\")"
+          },
+          "lang": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional navigator language override (e.g. `en-US`, `vi-VN`)"
           },
           "namePrefix": {
             "type": [
@@ -3963,6 +4608,13 @@
               "type": "string"
             },
             "description": "Optional tags applied to every generated profile"
+          },
+          "timezone": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional IANA timezone applied when a proxy is assigned"
           },
           "webrtcMode": {
             "type": [
@@ -4085,6 +4737,17 @@
           },
           "reason": {
             "type": "string"
+          }
+        }
+      },
+      "BatchDeleteNotificationsRequest": {
+        "type": "object",
+        "properties": {
+          "ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           }
         }
       },
@@ -4728,6 +5391,79 @@
               "string",
               "null"
             ]
+          }
+        }
+      },
+      "ChatCheckpointsResponse": {
+        "type": "object",
+        "required": [
+          "checkpoints"
+        ],
+        "properties": {
+          "checkpoints": {
+            "type": "array",
+            "items": {}
+          }
+        }
+      },
+      "ChatEngineSettingsRecord": {
+        "type": "object",
+        "properties": {
+          "apiKey": {
+            "type": "string"
+          },
+          "baseUrl": {
+            "type": "string"
+          },
+          "customModel": {
+            "type": "string"
+          },
+          "selectedModelId": {
+            "type": "string"
+          },
+          "sseUrl": {
+            "type": "string"
+          }
+        }
+      },
+      "ChatThreadStateResponse": {
+        "type": "object",
+        "properties": {
+          "state": {}
+        }
+      },
+      "ChatWorkspaceStateResponse": {
+        "type": "object",
+        "required": [
+          "checkpointsByThread",
+          "settings",
+          "threads"
+        ],
+        "properties": {
+          "activeThreadId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "checkpointsByThread": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "array",
+              "items": {}
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "settings": {
+            "$ref": "#/components/schemas/ChatEngineSettingsRecord"
+          },
+          "threads": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StoredChatThreadSummary"
+            }
           }
         }
       },
@@ -5493,6 +6229,83 @@
           },
           "success": {
             "type": "boolean"
+          }
+        }
+      },
+      "DisplayMonitorInfo": {
+        "type": "object",
+        "description": "Connected host monitor geometry and DPI scaling descriptor.",
+        "required": [
+          "index",
+          "id",
+          "name",
+          "isPrimary",
+          "scaleFactor",
+          "bounds",
+          "workArea",
+          "physicalBounds",
+          "physicalWorkArea"
+        ],
+        "properties": {
+          "bounds": {
+            "$ref": "#/components/schemas/DisplayRect"
+          },
+          "id": {
+            "type": "string"
+          },
+          "index": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "isPrimary": {
+            "type": "boolean"
+          },
+          "name": {
+            "type": "string"
+          },
+          "physicalBounds": {
+            "$ref": "#/components/schemas/DisplayRect"
+          },
+          "physicalWorkArea": {
+            "$ref": "#/components/schemas/DisplayRect"
+          },
+          "scaleFactor": {
+            "type": "number",
+            "format": "double"
+          },
+          "workArea": {
+            "$ref": "#/components/schemas/DisplayRect"
+          }
+        }
+      },
+      "DisplayRect": {
+        "type": "object",
+        "description": "Logical or physical rectangular bounds of a display or work area.",
+        "required": [
+          "x",
+          "y",
+          "width",
+          "height"
+        ],
+        "properties": {
+          "height": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "width": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "x": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "y": {
+            "type": "integer",
+            "format": "int32"
           }
         }
       },
@@ -6315,6 +7128,20 @@
           }
         }
       },
+      "MarkNotificationsReadRequest": {
+        "type": "object",
+        "properties": {
+          "all": {
+            "type": "boolean"
+          },
+          "ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
       "MigrateWorkspacesRequest": {
         "type": "object",
         "properties": {
@@ -6370,6 +7197,38 @@
             "type": "string",
             "description": "Default WebRTC policy: \"proxy_shielded\" | \"disabled\" | \"default\"",
             "default": "proxy_shielded"
+          }
+        }
+      },
+      "NotificationsStateResponse": {
+        "type": "object",
+        "required": [
+          "doNotDisturb",
+          "items"
+        ],
+        "properties": {
+          "doNotDisturb": {
+            "type": "boolean"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StoredNotification"
+            }
+          }
+        }
+      },
+      "OperatorProfileRecord": {
+        "type": "object",
+        "properties": {
+          "avatarUrl": {
+            "type": "string"
+          },
+          "fullName": {
+            "type": "string"
+          },
+          "introduction": {
+            "type": "string"
           }
         }
       },
@@ -7079,6 +7938,21 @@
           }
         }
       },
+      "SaveChatThreadStateRequest": {
+        "type": "object",
+        "required": [
+          "state"
+        ],
+        "properties": {
+          "state": {},
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
       "SecretOpResult": {
         "type": "object",
         "required": [
@@ -7178,6 +8052,17 @@
           },
           "workspaceId": {
             "type": "string"
+          }
+        }
+      },
+      "SetNotificationsDndRequest": {
+        "type": "object",
+        "required": [
+          "doNotDisturb"
+        ],
+        "properties": {
+          "doNotDisturb": {
+            "type": "boolean"
           }
         }
       },
@@ -7372,6 +8257,72 @@
           }
         }
       },
+      "StoredChatThreadSummary": {
+        "type": "object",
+        "required": [
+          "id",
+          "title",
+          "messageCount",
+          "createdAt",
+          "updatedAt"
+        ],
+        "properties": {
+          "createdAt": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "messageCount": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "title": {
+            "type": "string"
+          },
+          "updatedAt": {
+            "type": "string"
+          }
+        }
+      },
+      "StoredNotification": {
+        "type": "object",
+        "required": [
+          "id",
+          "title"
+        ],
+        "properties": {
+          "avatar": {
+            "type": "string"
+          },
+          "date": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "isRead": {
+            "type": "boolean"
+          },
+          "link": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "message": {
+            "type": "string"
+          },
+          "query": {},
+          "severity": {
+            "type": "string"
+          },
+          "state": {},
+          "title": {
+            "type": "string"
+          }
+        }
+      },
       "SwitchWorkspaceRequest": {
         "type": "object",
         "required": [
@@ -7440,6 +8391,22 @@
           "cpuUsage": 12.5,
           "memoryFree": 8388608,
           "memoryTotal": 16777216
+        }
+      },
+      "SystemMonitorsResponse": {
+        "type": "object",
+        "description": "Connected PC monitors returned for visual grid placement",
+        "required": [
+          "monitors"
+        ],
+        "properties": {
+          "monitors": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DisplayMonitorInfo"
+            },
+            "description": "Connected physical and logical monitor rectangles (primary first)"
+          }
         }
       },
       "SystemResponse": {
@@ -7543,6 +8510,63 @@
       "TileBrowserWindowsRequest": {
         "type": "object",
         "properties": {
+          "columns": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 0
+          },
+          "enabled": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "margin": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 0
+          },
+          "mode": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "monitorIndex": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 0
+          },
+          "persist": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "rows": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 0
+          },
+          "scaleFactor": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
           "workArea": {
             "oneOf": [
               {
@@ -7560,6 +8584,7 @@
         "required": [
           "tiled",
           "failed",
+          "skippedNoCdp",
           "columns",
           "rows",
           "mode"
@@ -7580,6 +8605,10 @@
           "rows": {
             "type": "integer",
             "format": "int32",
+            "minimum": 0
+          },
+          "skippedNoCdp": {
+            "type": "integer",
             "minimum": 0
           },
           "tiled": {
@@ -7830,6 +8859,27 @@
             "propertyNames": {
               "type": "string"
             }
+          }
+        }
+      },
+      "UpdateChatWorkspaceRequest": {
+        "type": "object",
+        "properties": {
+          "activeThreadId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "settings": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ChatEngineSettingsRecord"
+              }
+            ]
           }
         }
       },
@@ -8093,6 +9143,29 @@
             "minimum": 0
           },
           "webrtcMode": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "UpdateOperatorProfileRequest": {
+        "type": "object",
+        "properties": {
+          "avatarUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "fullName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "introduction": {
             "type": [
               "string",
               "null"

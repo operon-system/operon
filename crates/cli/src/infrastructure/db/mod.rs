@@ -6,7 +6,9 @@ use std::sync::{Arc, Mutex};
 
 pub mod access_tokens;
 pub mod browsers;
+pub mod chat;
 pub mod jobs;
+pub mod notifications;
 pub mod proxies;
 pub mod schema;
 pub mod seed;
@@ -23,12 +25,14 @@ pub use browsers::{
     Browser, BrowserActivityLog, BrowserListQuery, CreateBrowserRecord, FingerprintConfig,
     MAX_BROWSER_ACTIVITY_LOGS_PER_PROFILE, PatchBrowserRecord, SqliteBrowserRepository,
 };
+pub use chat::{ChatEngineSettingsRecord, SqliteChatRepository, StoredChatThreadSummary};
 pub use jobs::{JobDetails, JobHistoryItem, JobInfo, LogItem, SqliteJobRepository};
+pub use notifications::{SqliteNotificationRepository, StoredNotification};
 pub use proxies::{
     CreateProxyRecord, PatchProxyRecord, ProxyRecord, SqliteProxyRepository, parse_bulk_proxy_lines,
 };
 pub use seed::{SeedSummary, reset_and_seed};
-pub use settings::SqliteSettingsRepository;
+pub use settings::{OperatorProfileRecord, SqliteSettingsRepository};
 pub use tasks::{
     BulkUpdateTasksRecord, CreateTaskRecord, SqliteTaskRepository, TaskRecord, UpdateTaskRecord,
 };
@@ -158,6 +162,14 @@ impl OperonDb {
 
     pub fn access_tokens(&self) -> SqliteAccessTokenRepository<'_> {
         SqliteAccessTokenRepository::new(&self.conn)
+    }
+
+    pub fn notifications(&self) -> SqliteNotificationRepository<'_> {
+        SqliteNotificationRepository::new(&self.conn)
+    }
+
+    pub fn chat(&self) -> SqliteChatRepository<'_> {
+        SqliteChatRepository::new(&self.conn)
     }
 }
 

@@ -50,7 +50,7 @@ pub async fn launch_browser(
                 "proxy": proxy_override,
             });
             let resp = client
-                .post(format!("{base_url}/api/v1/browsers/{target_id}/start"))
+                .post(format!("{base_url}/api/v1/browsers/{target_id}/session"))
                 .json(&body)
                 .send()
                 .await?;
@@ -220,10 +220,18 @@ pub async fn launch_browser(
         .collect::<Vec<_>>();
 
     // Foreground or authenticated proxy bridge setup
+    let has_auth_proxy = profile
+        .proxy
+        .as_deref()
+        .and_then(|pxy| browser::ProxyEndpoint::parse(pxy).ok())
+        .is_some_and(|ep| ep.has_credentials());
+    if effective_detach && has_auth_proxy {
+        return Err("Detached local launch is not supported for authenticated proxies because the local proxy bridge exits with the CLI process. Run with the daemon ('opn daemon start') or pass '--foreground'.".into());
+    }
+
     let _cli_forwarder = if !effective_detach
         && let Some(ref pxy) = profile.proxy
-        && let Ok(ep) = browser::ProxyEndpoint::parse(pxy)
-        && ep.has_credentials()
+        && has_auth_proxy
     {
         let fwd = browser::ProxyForwarder::start(pxy).await?;
         let local = fwd.local_proxy_url();

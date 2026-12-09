@@ -20,7 +20,7 @@ Give operators isolated antidetect `browser profile` environments on one local m
   - Driver-versioned dynamic form generation (`Auto`, `Preset`, `Custom`) plus open extension parameters (`custom_params`).
   - Lossless partial profile edits (`PATCH`) preserving untouched fingerprint values and driver-specific overrides.
   - Workspace-scoped `proxy pool`, health checks, and local credential-injecting `proxy forwarder` tunnels.
-  - Session lifecycle (`start`, `stop`, quick stealth check, `cookie` JSON/Netscape import-export, unpacked `extension` management, activity logs, soft-delete Trash, and cross-workspace move).
+  - Session lifecycle (`launch`, `stop`, quick stealth check, `cookie` JSON/Netscape import-export, unpacked `extension` management, activity logs, soft-delete `trash`, and cross-workspace move).
 - **Out-of-Scope:**
   - Cloud profile sync, remote team sharing, or remote browser hosting.
   - Built-in page DOM scripting engines (external tools connect via `cdp` `wsUrl`).
@@ -43,7 +43,7 @@ Give operators isolated antidetect `browser profile` environments on one local m
 ## 4. Acceptance Scenarios
 
 - **Driver Switching:** Given two installed driver versions (`v142` and `v148`), when a user switches the driver on a `browser profile`, then custom fingerprint fields update to match the selected driver version, and launching uses that driver binary without changing global settings.
-- **Authenticated Proxy Launch:** Given a profile linked to an authenticated SOCKS5 or HTTP `proxy`, when the user starts a `browser session`, then pages load through the proxy IP with zero Chromium credential dialog.
+- **Authenticated Proxy Launch:** Given a profile linked to an authenticated SOCKS5 or HTTP `proxy`, when the user launches a `browser session`, then pages load through the proxy IP with zero Chromium credential dialog.
 - **Safe Move & Trash Recovery:** Given a stopped profile linked to a task, when the user soft-deletes it and clicks Restore, all fingerprint settings, cookies, and disk folder remain intact.
 
 ## 5. Technical Anchors

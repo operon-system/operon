@@ -1,0 +1,252 @@
+use crate::AppState;
+use crate::core::error::ApiError;
+use crate::infrastructure::db::{ChatEngineSettingsRecord, StoredChatThreadSummary};
+use axum::{
+    Json,
+    extract::{Path, State},
+};
+use serde::{Deserialize, Serialize};
+use utoipa::ToSchema;
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ChatWorkspaceStateResponse {
+    pub active_thread_id: Option<String>,
+    pub checkpoints_by_thread: std::collections::BTreeMap<String, Vec<serde_json::Value>>,
+    pub settings: ChatEngineSettingsRecord,
+    pub threads: Vec<StoredChatThreadSummary>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateChatWorkspaceRequest {
+    pub active_thread_id: Option<String>,
+    pub settings: Option<ChatEngineSettingsRecord>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct SaveChatThreadStateRequest {
+    pub state: serde_json::Value,
+    pub title: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ChatThreadStateResponse {
+    pub state: Option<serde_json::Value>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AddChatCheckpointRequest {
+    pub entry: serde_json::Value,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ChatCheckpointsResponse {
+    pub checkpoints: Vec<serde_json::Value>,
+}
+
+#[utoipa::path(
+    tag = "Chat",
+    get,
+    path = "/api/v1/chat/workspace",
+    operation_id = "get_chat_workspace",
+    summary = "Load persisted chat threads, checkpoints, active thread, and AI settings from SQLite",
+    responses(
+        (status = 200, description = "Chat workspace state", body = ChatWorkspaceStateResponse),
+        (status = 500, description = "Database query error", body = crate::core::error::ApiErrorResponse)
+    )
+)]
+pub async fn get_chat_workspace(
+    State(state): State<AppState>,
+) -> Result<Json<ChatWorkspaceStateResponse>, ApiError> {
+    let data = state
+        .db
+        .read(|db| {
+            let repo = db.chat();
+            Ok(ChatWorkspaceStateResponse {
+                active_thread_id: repo.get_active_thread_id()?,
+                checkpoints_by_thread: repo.list_checkpoints()?,
+                settings: repo.get_engine_settings()?,
+                threads: repo.list_threads()?,
+            })
+        })
+        .await?;
+    Ok(Json(data))
+}
+
+#[utoipa::path(
+    tag = "Chat",
+    put,
+    path = "/api/v1/chat/workspace",
+    operation_id = "update_chat_workspace",
+    summary = "Update active chat thread or AI engine settings in SQLite",
+    request_body = UpdateChatWorkspaceRequest,
+    responses(
+        (status = 200, description = "Updated chat metadata", body = super::system::SystemResponse),
+        (status = 500, description = "Database write error", body = crate::core::error::ApiErrorResponse)
+    )
+)]
+pub async fn update_chat_workspace(
+    State(state): State<AppState>,
+    Json(req): Json<UpdateChatWorkspaceRequest>,
+) -> Result<Json<super::system::SystemResponse>, ApiError> {
+    state
+        .db
+        .write(move |db| {
+            let repo = db.chat();
+            if let Some(active) = req.active_thread_id {
+                repo.set_active_thread_id(&active)?;
+            }
+            if let Some(settings) = req.settings {
+                repo.set_engine_settings(&settings)?;
+            }
+            Ok(())
+        })
+        .await?;
+    Ok(Json(super::system::SystemResponse {
+        success: true,
+        message: "Chat workspace saved".to_string(),
+    }))
+}
+
+#[utoipa::path(
+    tag = "Chat",
+    post,
+    path = "/api/v1/chat/threads",
+    operation_id = "create_chat_thread",
+    summary = "Create or update a chat thread summary in SQLite",
+    request_body = StoredChatThreadSummary,
+    responses(
+        (status = 200, description = "Created chat thread", body = StoredChatThreadSummary),
+        (status = 500, description = "Database write error", body = crate::core::error::ApiErrorResponse)
+    )
+)]
+pub async fn create_chat_thread(
+    State(state): State<AppState>,
+    Json(summary): Json<StoredChatThreadSummary>,
+) -> Result<Json<StoredChatThreadSummary>, ApiError> {
+    let saved = summary.clone();
+    state
+        .db
+        .write(move |db| {
+            db.chat().create_thread(&summary)?;
+            Ok(())
+        })
+        .await?;
+    Ok(Json(saved))
+}
+
+#[utoipa::path(
+    tag = "Chat",
+    get,
+    path = "/api/v1/chat/threads/{id}",
+    operation_id = "get_chat_thread_state",
+    params(("id" = String, Path, description = "Chat thread ID")),
+    summary = "Load persisted TanStack AI message state for a thread from SQLite",
+    responses(
+        (status = 200, description = "Thread persisted state", body = ChatThreadStateResponse),
+        (status = 500, description = "Database query error", body = crate::core::error::ApiErrorResponse)
+    )
+)]
+pub async fn get_chat_thread_state(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+) -> Result<Json<ChatThreadStateResponse>, ApiError> {
+    let thread_state = state
+        .db
+        .read(move |db| Ok(db.chat().get_thread_state(&id)?))
+        .await?;
+    Ok(Json(ChatThreadStateResponse {
+        state: thread_state,
+    }))
+}
+
+#[utoipa::path(
+    tag = "Chat",
+    put,
+    path = "/api/v1/chat/threads/{id}",
+    operation_id = "save_chat_thread_state",
+    params(("id" = String, Path, description = "Chat thread ID")),
+    summary = "Save persisted TanStack AI message state for a thread in SQLite",
+    request_body = SaveChatThreadStateRequest,
+    responses(
+        (status = 200, description = "Thread state saved", body = super::system::SystemResponse),
+        (status = 500, description = "Database write error", body = crate::core::error::ApiErrorResponse)
+    )
+)]
+pub async fn save_chat_thread_state(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    Json(req): Json<SaveChatThreadStateRequest>,
+) -> Result<Json<super::system::SystemResponse>, ApiError> {
+    state
+        .db
+        .write(move |db| {
+            db.chat()
+                .save_thread_state(&id, &req.state, req.title.as_deref())?;
+            Ok(())
+        })
+        .await?;
+    Ok(Json(super::system::SystemResponse {
+        success: true,
+        message: "Chat thread state saved".to_string(),
+    }))
+}
+
+#[utoipa::path(
+    tag = "Chat",
+    delete,
+    path = "/api/v1/chat/threads/{id}",
+    operation_id = "delete_chat_thread",
+    params(("id" = String, Path, description = "Chat thread ID")),
+    summary = "Delete a chat thread and its checkpoints from SQLite",
+    responses(
+        (status = 200, description = "Thread deleted", body = super::system::SystemResponse),
+        (status = 500, description = "Database write error", body = crate::core::error::ApiErrorResponse)
+    )
+)]
+pub async fn delete_chat_thread(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+) -> Result<Json<super::system::SystemResponse>, ApiError> {
+    state
+        .db
+        .write(move |db| {
+            db.chat().delete_thread(&id)?;
+            Ok(())
+        })
+        .await?;
+    Ok(Json(super::system::SystemResponse {
+        success: true,
+        message: "Chat thread deleted".to_string(),
+    }))
+}
+
+#[utoipa::path(
+    tag = "Chat",
+    post,
+    path = "/api/v1/chat/threads/{id}/checkpoints",
+    operation_id = "add_chat_checkpoint",
+    params(("id" = String, Path, description = "Chat thread ID")),
+    summary = "Append a checkpoint snapshot for a chat thread in SQLite",
+    request_body = AddChatCheckpointRequest,
+    responses(
+        (status = 200, description = "Updated thread checkpoints", body = ChatCheckpointsResponse),
+        (status = 500, description = "Database write error", body = crate::core::error::ApiErrorResponse)
+    )
+)]
+pub async fn add_chat_checkpoint(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    Json(req): Json<AddChatCheckpointRequest>,
+) -> Result<Json<ChatCheckpointsResponse>, ApiError> {
+    let checkpoints = state
+        .db
+        .write(move |db| Ok(db.chat().add_checkpoint(&id, &req.entry)?))
+        .await?;
+    Ok(Json(ChatCheckpointsResponse { checkpoints }))
+}

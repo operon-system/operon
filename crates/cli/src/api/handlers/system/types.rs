@@ -1,5 +1,14 @@
+pub use crate::core::system::monitors::{DisplayMonitorInfo, DisplayRect};
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
+
+#[derive(Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+/// Connected PC monitors returned for visual grid placement
+pub struct SystemMonitorsResponse {
+    /// Connected physical and logical monitor rectangles (primary first)
+    pub monitors: Vec<DisplayMonitorInfo>,
+}
 
 #[derive(Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]

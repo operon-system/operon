@@ -46,6 +46,25 @@ fn normalize_startup_urls(urls: Option<Vec<String>>) -> Option<Vec<String>> {
     })
 }
 
+fn validate_optional_proxy_id(raw: Option<&str>) -> Result<Option<String>, ApiError> {
+    let proxy_id = trim_opt_str(raw);
+    if let Some(ref pid) = proxy_id
+        && !is_valid_id(pid)
+    {
+        return Err(ApiError::BadRequest("Invalid proxyId".to_string()));
+    }
+    Ok(proxy_id)
+}
+
+fn seal_validated_proxy(
+    data_dir: &str,
+    raw: Option<&str>,
+) -> Result<(Option<String>, Option<String>), ApiError> {
+    let validated = validate_proxy_uri(raw)?;
+    let sealed = super::types::seal_opt_proxy_uri(data_dir, validated.clone())?;
+    Ok((validated, sealed))
+}
+
 fn copy_dir_recursive_skip_locks(
     src: &std::path::Path,
     dst: &std::path::Path,
@@ -253,10 +272,15 @@ pub async fn create_browser(
         return Err(ApiError::BadRequest("Invalid browser ID".to_string()));
     }
 
-    let name = validate_name(&req.name)?;
+    let raw_name = req.name.trim();
+    let name = if raw_name.is_empty() {
+        let suffix = &final_id[final_id.len().saturating_sub(4)..];
+        format!("Profile {suffix}")
+    } else {
+        validate_name(raw_name)?
+    };
     let requested_ws = validate_optional_workspace_id(req.workspace_id.as_deref())?;
-    let proxy = validate_proxy_uri(req.proxy.as_deref())?;
-    let stored_proxy = super::types::seal_opt_proxy_uri(&state.config.data_dir, proxy.clone())?;
+    let (proxy, stored_proxy) = seal_validated_proxy(&state.config.data_dir, req.proxy.as_deref())?;
     let user_agent = trim_opt_str(req.user_agent.as_deref());
     let timezone = trim_opt_str(req.timezone.as_deref());
     let group_name =
@@ -266,16 +290,12 @@ pub async fn create_browser(
     let startup_flags = sanitize_startup_flags(req.startup_flags.as_deref().unwrap_or(&[]))?;
     let startup_urls = normalize_startup_urls(req.startup_urls).unwrap_or_default();
     let runtime_version = trim_opt_str(req.runtime_version.as_deref());
-    let proxy_id = trim_opt_str(req.proxy_id.as_deref());
-    if let Some(ref pid) = proxy_id
-        && !is_valid_id(pid)
-    {
-        return Err(ApiError::BadRequest("Invalid proxyId".to_string()));
-    }
+    let proxy_id = validate_optional_proxy_id(req.proxy_id.as_deref())?;
     let has_proxy = proxy.is_some() || proxy_id.is_some();
     let (user_agent, timezone, fp) = resolve_profile_fingerprint_and_locale(
         &name,
         req.preset.as_deref(),
+        None,
         user_agent,
         timezone,
         proxy.as_deref(),
@@ -341,9 +361,11 @@ pub async fn create_browser(
     }))
 }
 
+#[allow(clippy::too_many_arguments)]
 fn resolve_profile_fingerprint_and_locale(
     name: &str,
     preset: Option<&str>,
+    os_platform: Option<String>,
     user_agent: Option<String>,
     timezone: Option<String>,
     proxy: Option<&str>,
@@ -385,11 +407,12 @@ fn resolve_profile_fingerprint_and_locale(
     }
 
     if should_randomize {
+        let webrtc_mode = fp_override.as_ref().and_then(|fp| fp.webrtc_mode.clone());
         let generated = randomize_profile(RandomizeInput {
-            os_platform: None,
+            os_platform,
             user_agent,
             timezone: explicit_tz,
-            webrtc_mode: None,
+            webrtc_mode,
             overrides: fp_override,
         })?;
         return Ok((
@@ -438,31 +461,25 @@ pub async fn batch_create_browsers(
 
     let requested_os = normalize_os_platform(req.os_platform.as_deref())?;
     let requested_ws = validate_optional_workspace_id(req.workspace_id.as_deref())?;
-    let proxy_id = trim_opt_str(req.proxy_id.as_deref());
-    if let Some(ref pid) = proxy_id
-        && !is_valid_id(pid)
-    {
-        return Err(ApiError::BadRequest("Invalid proxyId".to_string()));
-    }
+    let proxy_id = validate_optional_proxy_id(req.proxy_id.as_deref())?;
     let group_name =
         trim_opt_str(req.group_name.as_deref()).unwrap_or_else(|| "default".to_string());
     let name_prefix =
         trim_opt_str(req.name_prefix.as_deref()).unwrap_or_else(|| "Profile".to_string());
     let tags = normalize_tags(req.tags.as_deref().unwrap_or(&[]));
+    let extensions = normalize_extensions(req.extensions.as_deref().unwrap_or(&[]));
     let startup_urls = normalize_startup_urls(req.startup_urls).unwrap_or_default();
     let runtime_version = trim_opt_str(req.runtime_version.as_deref());
+    let requested_lang = trim_opt_str(req.lang.as_deref()).filter(|s| s != "__auto__");
+    let requested_tz = trim_opt_str(req.timezone.as_deref()).filter(|s| s != "__auto__");
 
     let mut sealed_proxies = Vec::new();
     if proxy_id.is_none()
         && let Some(raw_proxies) = req.proxies.as_deref()
     {
         for entry in raw_proxies {
-            if let Some(validated) = validate_proxy_uri(Some(entry))? {
-                if let Some(sealed) =
-                    super::types::seal_opt_proxy_uri(&state.config.data_dir, Some(validated))?
-                {
-                    sealed_proxies.push(sealed);
-                }
+            if let (_, Some(sealed)) = seal_validated_proxy(&state.config.data_dir, Some(entry))? {
+                sealed_proxies.push(sealed);
             }
         }
     }
@@ -481,40 +498,22 @@ pub async fn batch_create_browsers(
             None
         };
         let has_proxy = proxy_id.is_some() || assigned_proxy.is_some();
-        let (user_agent, timezone, fp) = if req.preset.is_some() {
-            resolve_profile_fingerprint_and_locale(
-                &validated_name,
-                req.preset.as_deref(),
-                None,
-                None,
-                None,
-                has_proxy,
-                req.webrtc_mode
-                    .clone()
-                    .map(|m| crate::infrastructure::db::FingerprintConfig {
-                        webrtc_mode: Some(m),
-                        ..Default::default()
-                    }),
-                true,
-            )?
-        } else {
-            let generated = randomize_profile(RandomizeInput {
-                os_platform: requested_os.clone(),
-                user_agent: None,
-                timezone: None,
-                webrtc_mode: req.webrtc_mode.clone(),
-                overrides: None,
-            })?;
-            (
-                Some(generated.user_agent),
-                if has_proxy {
-                    Some(generated.timezone)
-                } else {
-                    None
-                },
-                generated.fingerprint,
-            )
+        let fp_overrides = crate::infrastructure::db::FingerprintConfig {
+            lang: requested_lang.clone(),
+            webrtc_mode: req.webrtc_mode.clone(),
+            ..Default::default()
         };
+        let (user_agent, timezone, fp) = resolve_profile_fingerprint_and_locale(
+            &validated_name,
+            req.preset.as_deref(),
+            requested_os.clone(),
+            None,
+            requested_tz.clone(),
+            None,
+            has_proxy,
+            Some(fp_overrides),
+            true,
+        )?;
 
         planned.push((id, validated_name, user_agent, timezone, assigned_proxy, fp));
     }
@@ -538,7 +537,7 @@ pub async fn batch_create_browsers(
                         timezone: tz.as_deref(),
                         proxy: assigned_proxy.as_deref(),
                         proxy_id: proxy_id.as_deref(),
-                        extensions: Some(&empty_vec),
+                        extensions: Some(&extensions),
                         fingerprint_config: Some(fp),
                         startup_flags: Some(&empty_vec),
                         startup_urls: Some(&startup_urls),
@@ -608,10 +607,7 @@ pub async fn update_browser(
         return Err(ApiError::BadRequest("Invalid browser ID".to_string()));
     }
     let name = validate_name(req.name.as_deref().unwrap_or(""))?;
-    let proxy = super::types::seal_opt_proxy_uri(
-        &state.config.data_dir,
-        validate_proxy_uri(req.proxy.as_deref())?,
-    )?;
+    let (_, proxy) = seal_validated_proxy(&state.config.data_dir, req.proxy.as_deref())?;
     let ua = trim_opt_str(req.user_agent.as_deref());
     let tz = trim_opt_str(req.timezone.as_deref());
     let grp = trim_opt_str(req.group_name.as_deref());
@@ -623,7 +619,7 @@ pub async fn update_browser(
     };
     let urls_opt = normalize_startup_urls(req.startup_urls);
     let runtime_version = trim_opt_str(req.runtime_version.as_deref());
-    let proxy_id = trim_opt_str(req.proxy_id.as_deref());
+    let proxy_id = validate_optional_proxy_id(req.proxy_id.as_deref())?;
     let (ua, fp_opt) = apply_preset_config(req.preset.as_deref(), ua, req.fingerprint_config)?;
 
     let id_clone = id.clone();
@@ -721,10 +717,7 @@ pub async fn patch_browser(
     let proxy_opt = match req.proxy {
         None => None,
         Some(None) => Some(None),
-        Some(Some(ref raw)) => Some(super::types::seal_opt_proxy_uri(
-            &state.config.data_dir,
-            validate_proxy_uri(Some(raw))?,
-        )?),
+        Some(Some(ref raw)) => Some(seal_validated_proxy(&state.config.data_dir, Some(raw))?.1),
     };
     let flags_opt = match req.startup_flags {
         Some(ref raw) => Some(sanitize_startup_flags(raw)?),
@@ -860,6 +853,7 @@ async fn perform_delete_browser(
             .await
             .remove(id);
         connected_browsers().write().await.remove(id);
+        crate::core::browser::admission::release_grid_slot(id).await;
         let _ = state
             .tx
             .send(json!({ "type": "browser_stopped", "id": id }).to_string());

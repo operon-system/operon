@@ -1,7 +1,9 @@
 use axum::{Json, extract::State, http::StatusCode, response::IntoResponse};
 use sysinfo::System;
 
-use super::types::{MachineInfo, RunnerIdentityResponse, SystemMetricsResponse};
+use super::types::{
+    MachineInfo, RunnerIdentityResponse, SystemMetricsResponse, SystemMonitorsResponse,
+};
 
 #[utoipa::path(
     tag = "System",
@@ -109,6 +111,25 @@ pub async fn get_system_info(State(state): State<crate::AppState>) -> impl IntoR
         }),
     )
         .into_response()
+}
+
+#[utoipa::path(
+    tag = "System",
+    get,
+    path = "/api/v1/system/monitors",
+    operation_id = "get_system_monitors",
+    summary = "List connected host monitors for window grid layout",
+    description = "Detects monitors connected to the PC, returning logical DIP work areas, bounds, primary flag, and DPI scale factors.",
+    responses(
+        (status = 200, description = "Connected host monitors", body = SystemMonitorsResponse)
+    )
+)]
+pub async fn get_system_monitors() -> impl IntoResponse {
+    let monitors =
+        tokio::task::spawn_blocking(crate::core::system::monitors::collect_connected_monitors)
+            .await
+            .unwrap_or_default();
+    (StatusCode::OK, Json(SystemMonitorsResponse { monitors })).into_response()
 }
 
 #[cfg(test)]

@@ -203,8 +203,8 @@ async fn test_create_get_patch_clone_move_and_delete_guards() {
 async fn test_validation_and_404_errors() {
     let state = create_test_state();
 
-    // Blank name -> 400
-    let err = create_browser(
+    // Blank name -> auto-generated friendly "Profile xxxx" name
+    let auto_created = create_browser(
         State(state.clone()),
         Json(CreateBrowserRequest {
             name: "   ".to_string(),
@@ -212,8 +212,14 @@ async fn test_validation_and_404_errors() {
         }),
     )
     .await
-    .unwrap_err();
-    assert!(matches!(err, ApiError::BadRequest(_)));
+    .unwrap();
+    assert!(
+        auto_created
+            .0
+            .browser
+            .as_ref()
+            .is_some_and(|b| b.name.starts_with("Profile "))
+    );
 
     // Invalid proxy -> 400
     let err = create_browser(
@@ -619,6 +625,9 @@ async fn test_batch_create_browsers_enforces_bounds_and_diversity() {
             ]),
             runtime_version: Some("148.0.7778.215".to_string()),
             startup_urls: Some(vec!["https://www.google.com".to_string()]),
+            extensions: Some(vec!["ext_demo".to_string()]),
+            lang: Some("ja-JP".to_string()),
+            timezone: Some("Asia/Tokyo".to_string()),
             ..Default::default()
         }),
     )
@@ -638,13 +647,34 @@ async fn test_batch_create_browsers_enforces_bounds_and_diversity() {
         assert!(item.user_agent.as_deref().unwrap().contains("Macintosh"));
         assert_eq!(item.group_name.as_deref(), Some("seeding"));
         assert_eq!(item.tags, vec!["q4", "vip"]);
+        assert_eq!(item.extensions, vec!["ext_demo"]);
         assert_eq!(item.runtime_version.as_deref(), Some("148.0.7778.215"));
         assert_eq!(item.startup_urls, vec!["https://www.google.com"]);
+        assert_eq!(item.fingerprint_config.lang.as_deref(), Some("ja-JP"));
+        assert_eq!(item.timezone.as_deref(), Some("Asia/Tokyo"));
         assert!(item.proxy.is_some());
-        assert!(item.timezone.is_some());
         seeds.insert(item.fingerprint_config.seed.unwrap());
     }
     assert!(seeds.len() >= 6);
+
+    // Direct batch profiles must clear explicit timezone to avoid host-IP mismatch.
+    let direct_batch = batch_create_browsers(
+        State(state.clone()),
+        Json(BatchCreateBrowsersRequest {
+            count: 2,
+            workspace_id: Some("ws_batch".to_string()),
+            timezone: Some("America/New_York".to_string()),
+            lang: Some("vi-VN".to_string()),
+            ..Default::default()
+        }),
+    )
+    .await
+    .unwrap();
+    for item in &direct_batch.0.created {
+        assert!(item.proxy.is_none());
+        assert!(item.timezone.is_none());
+        assert_eq!(item.fingerprint_config.lang.as_deref(), Some("vi-VN"));
+    }
 }
 
 #[tokio::test]
@@ -763,4 +793,100 @@ async fn test_per_profile_runtime_version_and_custom_params_roundtrip() {
             .and_then(|m| m.get("gpuVendor")),
         Some(&json!("NVIDIA"))
     );
+}
+
+#[tokio::test]
+async fn test_force_delete_releases_grid_slot() {
+    let state = create_test_state();
+    let created = create_browser(
+        State(state.clone()),
+        Json(CreateBrowserRequest {
+            name: "Grid Slot Force Delete".to_string(),
+            ..Default::default()
+        }),
+    )
+    .await
+    .unwrap();
+    let id = created.0.browser.expect("created browser").id;
+
+    let grid = crate::core::models::settings::GridSettings {
+        enabled: true,
+        ..Default::default()
+    };
+    let (mut guard, _, _) = crate::core::browser::admission::reserve_grid_slot(&id, &grid).await;
+    guard.disarm();
+    assert!(
+        crate::core::browser::admission::allocated_grid_slot(&id)
+            .await
+            .is_some()
+    );
+
+    browser::connected_browsers()
+        .write()
+        .await
+        .insert(id.clone());
+
+    let deleted = delete_browser(
+        State(state),
+        Path(id.clone()),
+        Query(DeleteBrowserQuery {
+            force: Some(true),
+            permanent: None,
+        }),
+    )
+    .await
+    .unwrap();
+    assert!(deleted.0.success);
+    assert!(
+        crate::core::browser::admission::allocated_grid_slot(&id)
+            .await
+            .is_none(),
+        "force delete must release the profile's grid slot"
+    );
+}
+
+#[tokio::test]
+async fn test_tile_browser_windows_applies_and_persists_overrides() {
+    let state = create_test_state();
+    let res = crate::api::handlers::browsers::tile_browser_windows(
+        State(state.clone()),
+        axum::body::Bytes::from(
+            serde_json::to_vec(&serde_json::json!({
+                "mode": "fixed",
+                "columns": 4,
+                "rows": 3,
+                "margin": 12,
+                "scaleFactor": 1.25,
+                "monitorIndex": 1,
+                "workArea": {
+                    "screenWidth": 1600,
+                    "screenHeight": 900,
+                    "offsetX": 100,
+                    "offsetY": 50
+                },
+                "persist": true
+            }))
+            .unwrap(),
+        ),
+    )
+    .await
+    .unwrap();
+
+    assert_eq!(res.0.mode, "fixed");
+    assert_eq!(res.0.columns, 4);
+    assert_eq!(res.0.rows, 3);
+    assert_eq!(res.0.skipped_no_cdp, 0);
+
+    let saved = state
+        .db
+        .read(|db| Ok(db.settings().get_settings().unwrap()))
+        .await
+        .unwrap();
+    assert_eq!(saved.grid.mode, "fixed");
+    assert_eq!(saved.grid.matrix.columns, 4);
+    assert_eq!(saved.grid.matrix.rows, 3);
+    assert_eq!(saved.grid.display.margin, 12);
+    assert_eq!(saved.grid.display.monitor_index, 1);
+    assert_eq!(saved.grid.display.offset_x, 100);
+    assert_eq!(saved.grid.display.screen_width, 1600);
 }
