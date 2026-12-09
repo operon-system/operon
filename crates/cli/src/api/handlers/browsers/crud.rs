@@ -1746,12 +1746,20 @@ pub async fn list_workspace_browser_activity(
     State(state): State<AppState>,
     Query(query): Query<ListWorkspaceBrowserActivityQuery>,
 ) -> Result<Json<BrowserActivityListResponse>, ApiError> {
-    if let Some(ws) = query.workspace_id.as_deref().map(str::trim).filter(|s| !s.is_empty())
+    if let Some(ws) = query
+        .workspace_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
         && !is_valid_id(ws)
     {
         return Err(ApiError::BadRequest("Invalid workspace ID".to_string()));
     }
-    if let Some(bid) = query.browser_id.as_deref().map(str::trim).filter(|s| !s.is_empty())
+    if let Some(bid) = query
+        .browser_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
         && !is_valid_id(bid)
     {
         return Err(ApiError::BadRequest("Invalid browser ID".to_string()));
@@ -1759,11 +1767,17 @@ pub async fn list_workspace_browser_activity(
 
     // Refresh live CDP page targets for active sessions so opening/refreshing Activity tab stays current.
     let active_ids: Vec<String> = {
-        let sessions = crate::core::browser::manager::browser_sessions().read().await;
+        let sessions = crate::core::browser::manager::browser_sessions()
+            .read()
+            .await;
         sessions.keys().cloned().collect()
     };
     for bid in active_ids {
-        if let Some(filter_bid) = query.browser_id.as_deref().map(str::trim).filter(|s| !s.is_empty())
+        if let Some(filter_bid) = query
+            .browser_id
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
             && bid != filter_bid
         {
             continue;
@@ -1808,12 +1822,21 @@ pub async fn clear_workspace_browser_activity(
     State(state): State<AppState>,
     Query(query): Query<ClearWorkspaceBrowserActivityQuery>,
 ) -> Result<Json<ClearBrowserActivityResponse>, ApiError> {
-    if let Some(ws) = query.workspace_id.as_deref().map(str::trim).filter(|s| !s.is_empty())
+    if let Some(ws) = query
+        .workspace_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
         && !is_valid_id(ws)
     {
         return Err(ApiError::BadRequest("Invalid workspace ID".to_string()));
     }
-    if let Some(bid) = query.browser_id.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+    if let Some(bid) = query
+        .browser_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
         if !is_valid_id(bid) {
             return Err(ApiError::BadRequest("Invalid browser ID".to_string()));
         }
