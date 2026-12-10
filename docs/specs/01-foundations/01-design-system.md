@@ -10,27 +10,27 @@ depends_on: [SPEC-0100]
 
 ## 1. Purpose
 
-Keep all Desktop and Web Console screens readable, compact, and conflict-free so dropdowns, confirmation dialogs, and tooltips never clip behind navigation chrome or crowd forms with redundant labels.
+Keep all Desktop and Web Console screens readable, compact, and conflict-free so interactive controls never clip, crowd forms, or mislead users on empty states.
 
 ## 2. Scope
 
 - **In-Scope:**
-  - Shared UI primitives, typography tokens, interactive data tables (column resize, header menus, multi-cell selection), and standard empty states across `micro-apps`.
-  - Schema-driven forms and side sheets with compact inline help (`?` tooltips) and self-labeled boolean toggles.
-  - Predictable overlay layering so menus, tooltips, popovers, drawers, and toasts stack without clipping.
+  - Shared UI primitives, typography tokens, interactive data tables (column resizing, header menus, multi-cell selection), and standard empty states across `micro-apps`.
+  - Schema-driven forms and side sheets with compact inline help (`?` tooltips) and self-labeled toggle rows.
+  - Predictable overlay stacking across menus, tooltips, popovers, drawers, and toasts.
 - **Out-of-Scope:**
-  - Ad-hoc arbitrary z-index values inside feature screens or duplicate custom CSS frameworks outside shared UI kits.
+  - Feature-level business rules or ad-hoc z-index overrides inside product views outside shared UI tokens.
 
 ## 3. Business Rules
 
-- **BR-1 (Compact Form Clarity):** Field labels stay short (1–3 words); detailed guidance lives in hover `?` tooltips, and contextual warnings sit under affected fields. Self-labeled toggle rows never repeat an extra label above the row.
-- **BR-2 (Predictable Layer Stacking):** Menus, select dropdowns, popovers, and tooltips render above side drawers and navigation chrome without clipping inside scroll containers.
-- **BR-3 (Honest Empty States):** Empty lists distinguish `"No <resource> yet"` (unfiltered, at most one primary button) from `"No matching <resource>"` (filtered, offering `"Clear all filters"`).
+- **BR-1 (Compact Form Clarity):** Field labels stay short (1–3 words); detailed guidance lives in hover `?` tooltips, contextual warnings appear beneath affected fields, and self-labeled switch rows never duplicate an outer field label.
+- **BR-2 (Predictable Layer Stacking):** Menus, select dropdowns, popovers, and tooltips render above side drawers and navigation chrome without clipping inside scroll regions.
+- **BR-3 (Honest Empty States):** Empty lists distinguish `"No <resource> yet"` (unfiltered, at most one primary action) from `"No matching <resource>"` (filtered, offering `"Clear all filters"`).
 
 ## 4. Acceptance Scenarios
 
-- **Overlay Portals Above Drawers:** Opening a dropdown or `?` tooltip inside a side sheet renders directly above the sheet backdrop without clipping.
-- **Clear Toggle Rows:** Toggling a setting row shows its label, `?` hint icon, and switch aligned on one compact row.
+- **Overlay Portals Above Drawers:** Given an open form side sheet, when a user opens a select dropdown or `?` tooltip, then the popup renders above the drawer backdrop without clipping.
+- **Clear Toggle Rows:** Given a schema-driven boolean setting, when displayed in a form, then its label, `?` hint, and switch align on one compact row with zero repeated label above it.
 
 ## 5. Technical Anchors
 

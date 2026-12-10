@@ -2,7 +2,7 @@
 id: SPEC-0302
 title: Tasks & Automation Scope
 status: implemented
-updated: 2026-12-09
+updated: 2026-12-10
 depends_on: [SPEC-0102, SPEC-0202, SPEC-0203, SPEC-0301]
 ---
 
@@ -15,27 +15,26 @@ Give operators a workspace-scoped `task` board where work items can be tracked, 
 ## 2. Scope
 
 - **In-Scope:**
-  - Creating, listing, filtering, editing, bulk-updating, and deleting `tasks` in SQLite (`/api/v1/tasks*` and `/tasks/index`).
+  - Creating, listing, filtering, editing, bulk-updating, and deleting `tasks` in local storage.
   - Linking each `task` optionally to one `browser profile` in the same `workspace` (`N:1`).
-  - Live UI updates across views when tasks change.
-  - Local SQLite storage schema reserved for future `job` records and logs.
+  - Live UI synchronization across views when tasks change.
+  - Reserved local storage schema for future `job` records and logs.
 - **Deferred (Not Active Yet):**
-  - Automated `workflow` graph playback (`AutomaDriver`) and cron `schedule` runners wait for a dedicated future automation spec.
-  - UI controls do not claim active scheduled playback while runners stay deferred.
+  - Automated `workflow` graph playback (`AutomaDriver`) and cron `schedule` runners wait for a dedicated future automation spec; UI controls never claim active scheduled playback while deferred.
 - **Out-of-Scope:**
   - Remote task syncing, cloud job queues, or multi-user task assignment servers.
 
 ## 3. Business Rules
 
 - **BR-1 (Same-Workspace Ownership):** A `task` and its linked `browser profile` must share the exact same `workspace`. Creating, editing, or bulk-linking across workspaces fails with `409 Conflict`.
-- **BR-2 (Safe Unlink on Profile Purge or Move):** Purging a `browser profile` keeps associated `tasks` alive with their linked profile cleared. Moving a `browser profile` to another `workspace` unlinks tasks in other workspaces automatically.
-- **BR-3 (Honest Execution Boundary):** Users run `browser sessions` directly (`SPEC-0301`) or through external `cdp` clients (`wsUrl`). Operon never mimics automated `workflow` runs while playback is deferred, and `@operon/tasks` blocks edits with a clear error message if the local daemon is offline.
+- **BR-2 (Safe Unlink on Profile Purge or Move):** Purging a `browser profile` preserves associated `tasks` with their linked profile cleared. Moving a `browser profile` to another `workspace` unlinks tasks in other workspaces automatically.
+- **BR-3 (Honest Execution Boundary):** Users run `browser sessions` directly (`SPEC-0301`) or via external `cdp` clients (`wsUrl`); Operon never simulates fake automated `workflow` runs while playback stays deferred, and offline view resilience follows the host shell boundary (`SPEC-0203`).
 
 ## 4. Acceptance Scenarios
 
-- **Valid Profile Link:** Given `Task A` and `Profile 1` in `Local Workspace`, linking them saves and shows the profile badge on the task row.
-- **Cross-Workspace Block:** Attempting to link `Task A` in `Workspace 1` to `Profile 2` in `Workspace 2` fails immediately with `409 Conflict`.
-- **Profile Move Side-Effect:** Moving `Profile 1` to `Workspace 2` leaves `Task A` intact in `Workspace 1` with no linked browser.
+- **Valid Profile Link:** Given `Task A` and `Profile 1` in `Local Workspace`, when linked and saved, then the task row displays the linked profile badge.
+- **Cross-Workspace Block:** Given `Task A` in `Workspace 1` and `Profile 2` in `Workspace 2`, when an operator attempts to link them, then the request fails immediately with `409 Conflict`.
+- **Profile Move Side-Effect:** Given `Task A` linked to `Profile 1` in `Workspace 1`, when `Profile 1` moves to `Workspace 2`, then `Task A` stays in `Workspace 1` with no linked profile.
 
 ## 5. Technical Anchors
 

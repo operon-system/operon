@@ -2,23 +2,23 @@
 id: SPEC-0502
 title: Local CI Run & Log Inspector (@operon/actions)
 status: implemented
-updated: 2026-12-09
-depends_on: [SPEC-0103, SPEC-0203, SPEC-0402, SPEC-0501]
+updated: 2026-12-10
+depends_on: [SPEC-0103, SPEC-0203, SPEC-0501]
 ---
 
 # SPEC-0502: Local CI Run & Log Inspector (`@operon/actions`)
 
 ## 1. Purpose
 
-Give developers an in-console dashboard (`/actions/runs`) to trigger allowed local CI suites, inspect saved output logs safely, and prune old log runs without digging into terminal log folders.
+Give developers an in-console dashboard (`/actions/runs`) to trigger allowed local CI suites, inspect saved output logs safely, and prune old runs without opening raw terminal log folders.
 
 ## 2. Scope
 
 - **In-Scope:**
   - Listing, reading, triggering allowed suites (`all`, `console`, `core`, `docker`, `glossary`) or local GitHub Actions CI workflows/jobs, and deleting saved run logs under `~/.operon/logs/ci/`.
-  - Real-time run status updates via local `daemon` SSE.
+  - Live run status streaming via the local `daemon` event bus.
 - **Out-of-Scope:**
-  - Arbitrary filesystem path browsing outside the whitelisted CI log directory or running unapproved shell commands.
+  - Arbitrary filesystem path browsing outside the CI log directory or running arbitrary unapproved shell commands.
 
 ## 3. Business Rules
 
@@ -27,7 +27,7 @@ Give developers an in-console dashboard (`/actions/runs`) to trigger allowed loc
 
 ## 4. Acceptance Scenarios
 
-- **Inspect & Prune:** Running a suite from `/actions/runs` records a timestamped run log viewable in `/actions/runs/:runId` and removable via Delete.
+- **Inspect & Prune:** Given a developer in `/actions/runs`, when triggering an allowed suite and deleting the finished run afterward, then live logs stream in real time during execution and disappear on delete.
 
 ## 5. Technical Anchors
 

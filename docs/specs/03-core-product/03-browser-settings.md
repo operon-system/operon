@@ -10,39 +10,30 @@ depends_on: [SPEC-0102, SPEC-0103, SPEC-0104, SPEC-0301]
 
 ## 1. Purpose
 
-Give operators machine-level controls for launch defaults, host crash protection, anti-overlap window arrangement, network leak prevention, and post-stop hygiene without owning or locking `browser driver` versions.
+Give operators machine-level controls for launch defaults, host crash protection, anti-overlap window arrangement, network leak guards, and post-stop cache cleanup without owning `browser driver` versions.
 
 ## 2. Scope
 
 - **In-Scope:**
-  - **Before launch** settings tab:
-    - *Launch & safety limits:* default headless mode, max concurrent sessions (auto safe cap or fixed limit), min free host RAM floor, launch stagger delay, max host CPU percentage guard, CDP launch timeout, and proxy probe timeout.
-    - *Network & flags:* default WebRTC policy, fail-closed proxy enforcement, CPU renderer thread cap, V8 memory cap, fallback User-Agent, extra sanitized CLI flags, proxy bypass list, disk cache cap, mute audio, Linux shared memory toggle, image blocking, and headful GPU toggle.
-  - **After launch** settings tab:
-    - *Runtime & stop cleanup:* idle auto-stop timeout, graceful cookie-flush shutdown wait, and volatile cache cleanup on stop preserving cookies across UI stops, idle stops, and manual window closes.
-  - **Window Grid & Monitor Region Picker (Profiles Toolbar):**
-    - Enable `window grid`, switch between `Auto-Fit` and fixed matrix layouts, inspect connected host monitors on a desktop map supporting negative/positive offsets and independent per-monitor DPI scales, visually draw or snap a target work area respecting dynamic taskbars, adjust cell spacing (defaulting to borderless `0` gap) and scale, and trigger real-time **`Tile Windows`** across open headful sessions.
+  - **Before launch** settings: default headless mode, concurrency/RAM/CPU/stagger/timeout admission caps, CPU renderer threads, V8 memory cap, default WebRTC policy, fail-closed proxy enforcement toggle, fallback User-Agent, extra sanitized CLI flags, bypass list, disk cache cap, audio/shared-memory/image/GPU toggles.
+  - **After launch** settings: idle auto-stop timeout, graceful cookie-flush shutdown wait, and stop cache cleanup toggle.
+  - **Window Grid & Monitor Region Picker (Profiles Toolbar):** toggle `Auto-Fit` or fixed grid layouts, inspect host monitors across mixed DPI scales and dynamic taskbars, visually draw or snap work areas (defaulting to borderless `0` spacing), and trigger live **`Tile Windows`** across open headful sessions.
 - **Out-of-Scope:**
-  - Selecting or displaying a global `browser driver` version inside settings (`browser driver` selection lives on each `browser profile`, per `SPEC-0301`).
-  - Manual pixel coordinate boxes replaced by visual Screen Region Picker selection.
+  - Selecting or overriding per-profile `browser driver` versions (`SPEC-0301`), manual pixel boxes, or launch-time download recovery flows (`SPEC-0304`).
 
 ## 3. Business Rules
 
-- **BR-1 (Profile Driver Independence):** Settings govern runtime limits and operational defaults only. Saving launch or stop settings never alters a saved `browser profile`'s chosen `browser driver` or existing `window grid` region.
-- **BR-2 (Admission Safety Guards):** Before spawning a session, Operon serializes launch admission under the configured stagger delay, checks live CPU and available memory headroom, and rejects new launches with `429 Too Many Requests` when host limits are exceeded.
-- **BR-3 (Accurate Host Capacity & Thread Clamping):** Host info reports logical CPU threads alongside physical cores so capacity warnings stay honest, while automatic CPU thread defaults clamp safely to machine hardware bounds.
-- **BR-4 (Anti-Overlap Window Arrangement & Multi-Monitor Picker):**
-  - Operators pick a connected monitor or draw an active desktop region visually (snapping directly to monitor edges/halves and preserving saved regions if an external display is temporarily disconnected).
-  - Saved display region acts as the single source of truth across multi-monitor DPI bounds; launching or batch tiling uses saved bounds without overwriting them with Console viewport dimensions, compensates for OS window frames, and verifies final window geometry after placement.
-  - `Auto-Fit` adapts grid dimensions to active windows, fixed grids overflow via staggered cascade offsets, and **`Tile Windows`** repositions live headful sessions immediately without restarting browsers.
-- **BR-5 (Fail-Closed Configuration Guard):** When `proxy fail-closed` is enabled, a missing or disabled linked pool proxy (while a pool link is attached), invalid proxy URI, or `proxy forwarder` startup failure blocks launch (`409`) instead of launching direct. (Live pre-launch reachability probing is tracked under `SPEC-0304`.)
-- **BR-6 (Unified Stop & Manual Window Close Hygiene):** Stopping via UI/CLI, idle auto-stop, or closing Chromium manually via the OS titlebar runs unified cleanup: frees grid slots, clears profile lock files and volatile caches when enabled (keeping cookies intact), and updates live status.
+- **BR-1 (Profile Driver Independence):** Settings govern operational limits and defaults only; saving launch or stop settings never alters a profile's chosen `browser driver` or saved `window grid` region.
+- **BR-2 (Admission Caps & Accurate Host Capacity):** Before spawning a session, Operon serializes launch admission under the configured stagger delay, clamps auto CPU threads safely to logical host threads reported by system info, checks live CPU and free RAM headroom, and rejects launches exceeding limits with `429 Too Many Requests`.
+- **BR-3 (Multi-Monitor Window Grid & Live Teleport):** Saved display regions serve as the single source of truth across multi-monitor DPI bounds (preserving disconnected monitor regions until reset); `Auto-Fit` adapts grid geometry to active windows, fixed grids spill via staggered cascade offsets, OS frame insets are compensated, final bounds are verified after resize, and **`Tile Windows`** repositions live sessions without restarts.
+- **BR-4 (Fail-Closed Policy Flag):** Enabling `proxy fail-closed` directs launch handlers to abort rather than leak host traffic directly (`SPEC-0304`).
+- **BR-5 (Unified Stop & Manual Window Close Hygiene):** Stopping via UI/CLI, idle auto-stop, or manual OS titlebar close (`X`) runs unified cleanup: frees grid slots, clears profile locks and volatile caches when enabled (preserving cookies), auto-tiles remaining windows in `Auto-Fit` mode, and updates status to `Stopped`.
 
 ## 4. Acceptance Scenarios
 
-- **Batch Launch Zero Overlap:** Given 8 stopped profiles and `Auto-Fit` grid enabled, launching all 8 arranges windows across the target monitor region without overwriting Slot 0, and clicking **Tile Windows** re-aligns dragged windows immediately.
-- **Manual `X` Close Cleanup:** Closing a running Chromium window via its OS close button frees its grid slot, clears volatile cache if stop cleanup is enabled, preserves login cookies, and marks the profile `Stopped`.
-- **Clean Control Separation:** **Before launch** holds limits and network flags; **After launch** holds idle timeout and stop cleanup; the toolbar **Grid** popover manages Screen Region Picker and `Tile Windows`; zero global Driver pickers appear.
+- **Batch Launch Zero Overlap:** Given 8 stopped profiles and `Auto-Fit` grid enabled, when launched together, then sessions tile inside the active display region without Slot 7 hiding Slot 0, and clicking **Tile Windows** realigns moved windows immediately.
+- **Manual `X` Close Cleanup:** Given a grid-tiled Chromium window, when closed via its OS close button, then its grid slot frees for reuse, volatile cache clears if enabled, login cookies remain intact, and UI status flips to `Stopped`.
+- **Clean Control Separation:** Given open settings and toolbar controls, when an operator inspects **Before launch**, **After launch**, and the toolbar **Grid** popover, then zero global Driver pickers appear anywhere.
 
 ## 5. Technical Anchors
 

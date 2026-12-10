@@ -17,21 +17,21 @@ Full lifecycle index and Business-First Spec Standard: [`specs/README.md`](specs
 
 | Phase | Spec ID | File | Status | Business Commitment |
 | :--- | :--- | :--- | :--- | :--- |
-| **01. Foundations** | `SPEC-0100` | [`01-foundations/00-coding-conventions.md`](specs/01-foundations/00-coding-conventions.md) | `implemented` | Canonical terms, Simple English rules, and fail-fast engineering rules |
-| | `SPEC-0101` | [`01-foundations/01-design-system.md`](specs/01-foundations/01-design-system.md) | `implemented` | Consistent visual tokens, readable forms, empty states, and overlay layering |
-| | `SPEC-0102` | [`01-foundations/02-data-and-sync.md`](specs/01-foundations/02-data-and-sync.md) | `implemented` | 100% local SQLite storage and AES-256-GCM secret store under `~/.operon/` |
-| | `SPEC-0103` | [`01-foundations/03-daemon-gateway.md`](specs/01-foundations/03-daemon-gateway.md) | `implemented` | Single local HTTP gateway (`:8765`), bearer token protection, and live SSE updates |
+| **01. Foundations** | `SPEC-0100` | [`01-foundations/00-coding-conventions.md`](specs/01-foundations/00-coding-conventions.md) | `implemented` | Canonical terms, Simple English rules, and workspace quality gates |
+| | `SPEC-0101` | [`01-foundations/01-design-system.md`](specs/01-foundations/01-design-system.md) | `implemented` | Consistent visual tokens, compact forms, interactive tables, empty states, and overlay layering |
+| | `SPEC-0102` | [`01-foundations/02-data-and-sync.md`](specs/01-foundations/02-data-and-sync.md) | `implemented` | 100% local SQLite storage and AES-256-GCM encrypted secrets under `~/.operon/` |
+| | `SPEC-0103` | [`01-foundations/03-daemon-gateway.md`](specs/01-foundations/03-daemon-gateway.md) | `implemented` | Single local HTTP gateway (`:8765`), bearer token guard, live SSE events, and PTY terminal WebSocket |
 | | `SPEC-0104` | [`01-foundations/04-operon-sdk.md`](specs/01-foundations/04-operon-sdk.md) | `implemented` | One typed TypeScript client (`@operon/sdk`) matching the local API schema |
 | **02. Platform** | `SPEC-0201` | [`02-platform/01-auth-and-session.md`](specs/02-platform/01-auth-and-session.md) | `implemented` | Single local operator identity with zero remote account or multi-tenant roles |
 | | `SPEC-0202` | [`02-platform/02-workspace.md`](specs/02-platform/02-workspace.md) | `implemented` | Multi-workspace project isolation, locked default workspace, and live context switch |
-| | `SPEC-0203` | [`02-platform/03-host-shell-kernel.md`](specs/02-platform/03-host-shell-kernel.md) | `implemented` | Decoupled desktop/web frame and isolated micro-app boundary via `@operon/kernel` |
-| | `SPEC-0204` | [`02-platform/04-secrets-tokens-and-chat.md`](specs/02-platform/04-secrets-tokens-and-chat.md) | `implemented` | Local secret store, local automation access tokens, and workspace-aware AI chat |
-| **03. Core Product** | `SPEC-0301` | [`03-core-product/01-browsers.md`](specs/03-core-product/01-browsers.md) | `implemented` | Versioned browser drivers, per-profile fingerprints, dynamic schemas, proxy tunnels, cookies, and trash |
+| | `SPEC-0203` | [`02-platform/03-host-shell-kernel.md`](specs/02-platform/03-host-shell-kernel.md) | `implemented` | Decoupled workbench shell, bottom panel, non-blocking offline tables, and `@operon/kernel` boundary |
+| | `SPEC-0204` | [`02-platform/04-secrets-tokens-and-chat.md`](specs/02-platform/04-secrets-tokens-and-chat.md) | `implemented` | Local secret store, revocable access tokens, and workspace-aware AI chat |
+| **03. Core Product** | `SPEC-0301` | [`03-core-product/01-browsers.md`](specs/03-core-product/01-browsers.md) | `implemented` | Drivers, profiles, bulk edits, portable ZIP bundles, stealth audit, proxy tunnels, cookies, and trash |
 | | `SPEC-0302` | [`03-core-product/02-tasks-and-jobs.md`](specs/03-core-product/02-tasks-and-jobs.md) | `implemented` | Workspace task management linked to browser profiles; automated playback deferred |
-| | `SPEC-0303` | [`03-core-product/03-browser-settings.md`](specs/03-core-product/03-browser-settings.md) | `implemented` | Global launch and post-stop protection rules (safety limits, window grid, WebRTC, cache cleanup) |
-| | `SPEC-0304` | [`03-core-product/04-browser-launch-behavior.md`](specs/03-core-product/04-browser-launch-behavior.md) | `partial` | Missing-driver auto-download, failed download recovery, batch launch caps, and edge-case behaviors |
+| | `SPEC-0303` | [`03-core-product/03-browser-settings.md`](specs/03-core-product/03-browser-settings.md) | `implemented` | Global admission caps, multi-monitor window grid, fail-closed flag, and unified stop cache cleanup |
+| | `SPEC-0304` | [`03-core-product/04-browser-launch-behavior.md`](specs/03-core-product/04-browser-launch-behavior.md) | `partial` | Missing-driver auto-download, rollback recovery, batch launch caps, and fail-closed launch checks |
 | **04. Surfaces & Tooling** | `SPEC-0401` | [`04-surfaces-tooling/01-cli-overview.md`](specs/04-surfaces-tooling/01-cli-overview.md) | `implemented` | Local `opn` CLI, desktop launcher, verified installation, and self-update |
 | | `SPEC-0402` | [`04-surfaces-tooling/02-mcp-server.md`](specs/04-surfaces-tooling/02-mcp-server.md) | `implemented` | Read-only stdio MCP server for IDE and AI inspection of status, trees, and logs |
 | | `SPEC-0403` | [`04-surfaces-tooling/03-vscode-extension.md`](specs/04-surfaces-tooling/03-vscode-extension.md) | `implemented` | VS Code extension for profiles, tasks, local processes, and MCP setup |
-| **05. Delivery & Ops** | `SPEC-0501` | [`05-delivery-ops/01-local-ci.md`](specs/05-delivery-ops/01-local-ci.md) | `implemented` | Mandatory pre-push local CI checks across Rust, Console, Glossary, and Docker |
+| **05. Delivery & Ops** | `SPEC-0501` | [`05-delivery-ops/01-local-ci.md`](specs/05-delivery-ops/01-local-ci.md) | `implemented` | Mandatory pre-push local CI checks across Rust, Console, VS Code, Glossary, and Docker |
 | | `SPEC-0502` | [`05-delivery-ops/02-ci-log-viewer.md`](specs/05-delivery-ops/02-ci-log-viewer.md) | `implemented` | In-console local CI log runner and inspection viewer (`@operon/actions`) |

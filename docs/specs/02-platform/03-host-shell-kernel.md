@@ -10,26 +10,28 @@ depends_on: [SPEC-0101, SPEC-0103, SPEC-0104, SPEC-0201, SPEC-0202]
 
 ## 1. Purpose
 
-Keep product domains modular and decoupled so browser management, tasks, secrets, tokens, actions, chat, and workspaces can evolve independently inside one unified Web Console and Tauri Desktop workbench.
+Keep product domains modular and decoupled so micro-apps evolve independently inside one unified Web Console and Desktop workbench without tightly coupling UI and background services.
 
 ## 2. Scope
 
 - **In-Scope:**
-  - `Host shell` workbench layout (single-level titlebar menubar, sidebar, workspace switcher, command bar, tabs, services status popover, and collapsible bottom workbench panel with Terminal, Output, Processes, and Services tabs) across Desktop and Web modes.
-  - `@operon/kernel` runtime bridge exposing active auth, workspace context, daemon transport, navigation, notifications, and live event subscription.
-  - Declarative route manifests per `micro-app`.
+  - `Host shell` workbench layout (single-level titlebar menubar, sidebar, workspace switcher, command bar, tabs, services status popover, and collapsible bottom workbench panel with Terminal, Output, Processes, and Services tabs).
+  - `@operon/kernel` runtime bridge exposing auth, workspace context, daemon transport, navigation, notifications, and live event subscription.
+  - Declarative route manifests per `micro-app` and shared offline UI resilience.
 - **Out-of-Scope:**
   - Direct cross-imports between sibling micro-apps or Node filesystem bundling inside browser UI packages.
 
 ## 3. Business Rules
 
-- **BR-1 (Strict Kernel Boundary):** Each `micro-app` reads host state and calls the local `daemon` through the shared kernel bridge and typed SDK. Outside `host shell` (such as unit tests), the kernel supplies an isolated test mock context.
-- **BR-2 (Decoupled Desktop & Web Shell):** Closing or refreshing the Desktop app or Web tab never stops running background `daemon` services or active `browser sessions`.
-- **BR-3 (Single Route Manifest Per Domain):** Every `micro-app` declares its navigation routes in its own manifest without registering placeholder pages for inactive cloud features.
+- **BR-1 (Strict Kernel Boundary):** Each `micro-app` reads host state and calls the local `daemon` strictly through the kernel bridge and typed SDK; outside `host shell` (such as unit tests), the kernel supplies an isolated test mock context.
+- **BR-2 (Decoupled Shell Lifecycle):** Closing or refreshing the Desktop window or Web tab never stops running background `daemon` processes or open `browser sessions`; reopening reconnects to live state.
+- **BR-3 (Single Route Manifest Per Domain):** Every `micro-app` registers its own routes in its manifest without dead placeholder pages for inactive cloud features.
+- **BR-4 (Non-Blocking Offline UI):** Micro-apps (`@operon/browsers`, `@operon/tasks`, and sibling views) always render normal views and standard empty table states while the `daemon` is offline, showing service health in the status bar popover and failing mutations gracefully.
 
 ## 4. Acceptance Scenarios
 
-- **Workspace-Wide Live Sync:** Switching `workspace` in `host shell` notifies every mounted `micro-app` to reload workspace-scoped lists (and closes open profile drawers in `@operon/browsers` to avoid stale cross-workspace edits).
+- **Workspace Switch Sync:** Given open micro-apps inside `host shell`, when the operator changes the active `workspace`, then mounted micro-apps reload workspace-scoped lists (and `@operon/browsers` closes open profile drawers to avoid cross-workspace edits).
+- **Offline Table Availability:** Given the local `daemon` is stopped, when the operator opens `/browsers` or `/tasks`, then normal tables and navigation render without blocking screens while the status bar indicates the stopped service.
 
 ## 5. Technical Anchors
 

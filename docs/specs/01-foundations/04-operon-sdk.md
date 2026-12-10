@@ -2,7 +2,7 @@
 id: SPEC-0104
 title: Typed Daemon Client SDK (@operon/sdk)
 status: implemented
-updated: 2026-12-09
+updated: 2026-12-10
 depends_on: [SPEC-0103]
 ---
 
@@ -10,25 +10,25 @@ depends_on: [SPEC-0103]
 
 ## 1. Purpose
 
-Keep every TypeScript client aligned with the local `daemon` API so field mismatches and `schema drift` are caught at typecheck time instead of breaking forms or sessions at runtime.
+Keep every TypeScript client aligned with the local `daemon` API so field mismatches and `schema drift` fail at typecheck time instead of breaking runtime workflows.
 
 ## 2. Scope
 
 - **In-Scope:**
-  - One shared typed API + SSE client consumed by `host shell`, every `micro-app`, and the VS Code extension.
+  - Shared typed HTTP + SSE client consumed by `host shell`, every `micro-app`, and the VS Code extension.
   - Typed API errors exposing HTTP status, message, and daemon error details.
-  - Code generation from the daemon's OpenAPI specification.
+  - Type generation directly from the daemon OpenAPI specification.
 - **Out-of-Scope:**
   - Hand-written duplicate daemon REST clients inside micro-apps (only standalone dev mocks and external LLM streaming in Chat call network endpoints directly).
 
 ## 3. Business Rules
 
-- **BR-1 (OpenAPI Single Source of Truth):** Whenever backend routes or fields change, regenerating SDK types keeps Console and extensions in sync.
-- **BR-2 (Uniform Auth & Host Bridging):** Micro-apps share automatic bearer auth headers and `401` token refresh without duplicating auth logic.
+- **BR-1 (OpenAPI Single Source of Truth):** Whenever backend routes or payloads change, regenerating SDK types keeps Console and extensions synchronized.
+- **BR-2 (Uniform Auth & Error Normalization):** Clients share automatic bearer header injection, `401` token refresh handling, and consistent typed API errors without duplicating request logic.
 
 ## 4. Acceptance Scenarios
 
-- **Schema Change Detection:** Removing or renaming a daemon response field surfaces an immediate TypeScript error in Console during typecheck.
+- **Schema Change Detection:** Given a renamed or removed daemon response field in OpenAPI, when Console typechecking runs, then the mismatched consumer fails immediately at compile time.
 
 ## 5. Technical Anchors
 
