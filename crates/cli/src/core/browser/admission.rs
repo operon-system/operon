@@ -1,5 +1,6 @@
 use crate::core::error::ApiError;
 use crate::core::models::settings::{BrowsersSettings, GridSettings};
+use crate::core::system::monitors::{DisplayMonitorInfo, DisplayRect};
 use browser::{browser_registry, connected_browsers};
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -256,23 +257,129 @@ pub fn adjust_slot_bounds_for_cdp(
     )
 }
 
-fn resolve_display_os_metrics(grid: &GridSettings) -> ((i32, i32), f64) {
-    let monitors = crate::core::system::monitors::collect_connected_monitors();
-    if let Some(m) = monitors
-        .iter()
-        .find(|m| m.index == grid.display.monitor_index)
-        .or_else(|| monitors.first())
-    {
-        return ((m.bounds.x, m.bounds.y), m.scale_factor);
+fn rect_intersection_area(bounds: (i32, i32, u32, u32), rect: &DisplayRect) -> u64 {
+    let x1 = i64::from(bounds.0).max(i64::from(rect.x));
+    let y1 = i64::from(bounds.1).max(i64::from(rect.y));
+    let x2 =
+        (i64::from(bounds.0) + i64::from(bounds.2)).min(i64::from(rect.x) + i64::from(rect.width));
+    let y2 =
+        (i64::from(bounds.1) + i64::from(bounds.3)).min(i64::from(rect.y) + i64::from(rect.height));
+    if x2 <= x1 || y2 <= y1 {
+        0
+    } else {
+        ((x2 - x1) as u64).saturating_mul((y2 - y1) as u64)
     }
-    ((grid.display.offset_x, grid.display.offset_y), 1.0)
 }
 
-pub fn apply_grid_launch_args_for_count(
+fn find_monitor_for_bounds(
+    monitors: &[DisplayMonitorInfo],
+    bounds: (i32, i32, u32, u32),
+    preferred_index: u32,
+) -> Option<&DisplayMonitorInfo> {
+    monitors
+        .iter()
+        .filter_map(|m| {
+            let area = rect_intersection_area(bounds, &m.bounds);
+            (area > 0).then_some((area, m))
+        })
+        .max_by_key(|(area, _)| *area)
+        .map(|(_, m)| m)
+        .or_else(|| monitors.iter().find(|m| m.index == preferred_index))
+        .or_else(|| monitors.iter().find(|m| m.is_primary))
+        .or_else(|| monitors.first())
+}
+
+fn clamp_bounds_to_rect(
+    bounds: (i32, i32, u32, u32),
+    container: &DisplayRect,
+) -> (i32, i32, u32, u32) {
+    let max_w = container.width.max(1);
+    let max_h = container.height.max(1);
+    let w = bounds.2.max(1).min(max_w);
+    let h = bounds.3.max(1).min(max_h);
+    let max_x = container.x.saturating_add(max_w.saturating_sub(w) as i32);
+    let max_y = container.y.saturating_add(max_h.saturating_sub(h) as i32);
+    let x = bounds.0.clamp(container.x, max_x.max(container.x));
+    let y = bounds.1.clamp(container.y, max_y.max(container.y));
+    (x, y, w, h)
+}
+
+/// Keeps a grid cell inside connected monitors (relocates stale DB regions and clips L-shaped gaps).
+pub fn clamp_slot_bounds_to_monitors(
+    bounds: (i32, i32, u32, u32),
+    monitors: &[DisplayMonitorInfo],
+    preferred_monitor_index: u32,
+) -> (i32, i32, u32, u32) {
+    if monitors.is_empty() {
+        return bounds;
+    }
+
+    let touched: Vec<&DisplayMonitorInfo> = monitors
+        .iter()
+        .filter(|m| rect_intersection_area(bounds, &m.bounds) > 0)
+        .collect();
+
+    if touched.is_empty() {
+        let fallback = find_monitor_for_bounds(monitors, bounds, preferred_monitor_index)
+            .expect("non-empty monitors guarantees fallback");
+        return clamp_bounds_to_rect(bounds, &fallback.work_area);
+    }
+
+    if touched.len() == 1 {
+        return clamp_bounds_to_rect(bounds, &touched[0].work_area);
+    }
+
+    // Legitimate multi-monitor spanning cell: fit horizontally across union and vertically inside shared band.
+    let min_x = touched.iter().map(|m| m.work_area.x).min().unwrap_or(0);
+    let max_right = touched
+        .iter()
+        .map(|m| m.work_area.x.saturating_add(m.work_area.width as i32))
+        .max()
+        .unwrap_or(min_x);
+    let shared_top = touched.iter().map(|m| m.work_area.y).max().unwrap_or(0);
+    let shared_bottom = touched
+        .iter()
+        .map(|m| m.work_area.y.saturating_add(m.work_area.height as i32))
+        .min()
+        .unwrap_or(shared_top);
+
+    if shared_bottom > shared_top && max_right > min_x {
+        let band = DisplayRect {
+            x: min_x,
+            y: shared_top,
+            width: (max_right - min_x) as u32,
+            height: (shared_bottom - shared_top) as u32,
+        };
+        return clamp_bounds_to_rect(bounds, &band);
+    }
+
+    let primary = find_monitor_for_bounds(monitors, bounds, preferred_monitor_index)
+        .expect("non-empty monitors guarantees primary");
+    clamp_bounds_to_rect(bounds, &primary.work_area)
+}
+
+pub fn resolve_slot_cdp_bounds(
+    raw_bounds: (i32, i32, u32, u32),
+    monitors: &[DisplayMonitorInfo],
+    preferred_monitor_index: u32,
+    fallback_origin: (i32, i32),
+    forced_dpr: Option<f64>,
+) -> ((i32, i32, u32, u32), f64) {
+    let clamped = clamp_slot_bounds_to_monitors(raw_bounds, monitors, preferred_monitor_index);
+    let (monitor_origin, os_scale) =
+        find_monitor_for_bounds(monitors, clamped, preferred_monitor_index)
+            .map(|m| ((m.bounds.x, m.bounds.y), m.scale_factor))
+            .unwrap_or((fallback_origin, 1.0));
+    let adjusted = adjust_slot_bounds_for_cdp(clamped, monitor_origin, os_scale, forced_dpr);
+    (adjusted, os_scale)
+}
+
+pub fn apply_grid_launch_args_with_monitors(
     args: &mut Vec<String>,
     grid: &GridSettings,
     slot_index: u32,
     active_count: usize,
+    monitors: &[DisplayMonitorInfo],
 ) -> (i32, i32, u32, u32) {
     if (grid.behavior.scale_factor - 1.0).abs() > f64::EPSILON
         && !args
@@ -286,16 +393,27 @@ pub fn apply_grid_launch_args_for_count(
     }
     let forced_dpr = browser::extract_forced_device_scale_factor(args);
     let raw_bounds = grid.calculate_slot_bounds_for_count(slot_index, active_count);
-    let (pos_x, pos_y, slot_w, slot_h) = if forced_dpr.is_some() {
-        let (origin, os_scale) = resolve_display_os_metrics(grid);
-        adjust_slot_bounds_for_cdp(raw_bounds, origin, os_scale, forced_dpr)
-    } else {
-        raw_bounds
-    };
+    let ((pos_x, pos_y, slot_w, slot_h), _) = resolve_slot_cdp_bounds(
+        raw_bounds,
+        monitors,
+        grid.display.monitor_index,
+        (grid.display.offset_x, grid.display.offset_y),
+        forced_dpr,
+    );
     args.retain(|a| !a.starts_with("--window-position=") && !a.starts_with("--window-size="));
     args.push(format!("--window-position={pos_x},{pos_y}"));
     args.push(format!("--window-size={slot_w},{slot_h}"));
     (pos_x, pos_y, slot_w, slot_h)
+}
+
+pub fn apply_grid_launch_args_for_count(
+    args: &mut Vec<String>,
+    grid: &GridSettings,
+    slot_index: u32,
+    active_count: usize,
+) -> (i32, i32, u32, u32) {
+    let monitors = crate::core::system::monitors::collect_connected_monitors();
+    apply_grid_launch_args_with_monitors(args, grid, slot_index, active_count, &monitors)
 }
 
 pub fn apply_grid_launch_args(
@@ -360,15 +478,8 @@ pub async fn teleport_live_grid_windows(grid: &GridSettings) -> TeleportGridOutc
         let mut allocator = global_grid_slots().lock().await;
         allocator.build_live_teleport_plan(grid, &sessions)
     };
-    let needs_os_scale = cfg!(target_os = "windows")
-        || plan
-            .iter()
-            .any(|(id, ..)| session_meta.get(id).and_then(|(_, scale)| *scale).is_some());
-    let (monitor_origin, monitor_os_scale) = if needs_os_scale {
-        resolve_display_os_metrics(grid)
-    } else {
-        ((0, 0), 1.0)
-    };
+    let monitors = crate::core::system::monitors::collect_connected_monitors();
+    let fallback_origin = (grid.display.offset_x, grid.display.offset_y);
     let targets: Vec<browser::WindowTeleportTarget> = plan
         .into_iter()
         .map(|(id, ws_url, x, y, w, h)| {
@@ -376,10 +487,11 @@ pub async fn teleport_live_grid_windows(grid: &GridSettings) -> TeleportGridOutc
                 Some(&(pid, scale)) => (Some(pid), scale),
                 None => (None, None),
             };
-            let (ax, ay, aw, ah) = adjust_slot_bounds_for_cdp(
+            let ((ax, ay, aw, ah), slot_os_scale) = resolve_slot_cdp_bounds(
                 (x, y, w, h),
-                monitor_origin,
-                monitor_os_scale,
+                &monitors,
+                grid.display.monitor_index,
+                fallback_origin,
                 forced_dpr,
             );
             browser::WindowTeleportTarget {
@@ -389,7 +501,7 @@ pub async fn teleport_live_grid_windows(grid: &GridSettings) -> TeleportGridOutc
                 width: aw,
                 height: ah,
                 pid: pid_opt,
-                cdp_scale_override: forced_dpr.or(Some(monitor_os_scale)),
+                cdp_scale_override: forced_dpr.or(Some(slot_os_scale)),
             }
         })
         .collect();
@@ -708,7 +820,7 @@ mod tests {
         assert_eq!(s3, 1);
 
         let mut args = Vec::new();
-        let (x, y, w, h) = apply_grid_launch_args(&mut args, &grid, s3);
+        let (x, y, w, h) = apply_grid_launch_args_with_monitors(&mut args, &grid, s3, 6, &[]);
         assert_eq!(x, 8 + 629 + 8);
         assert_eq!(y, 8);
         assert!(args.contains(&format!("--window-position={x},{y}")));
@@ -771,5 +883,90 @@ mod tests {
             adjust_slot_bounds_for_cdp((1928, 23, 948, 504), (1920, 0), 1.25, None),
             (1928, 23, 948, 504)
         );
+    }
+
+    #[test]
+    fn resolve_slot_cdp_bounds_isolates_per_monitor_dpi_and_clamps_stale_regions() {
+        let monitors = vec![
+            DisplayMonitorInfo {
+                index: 0,
+                id: "PRIMARY".to_string(),
+                name: "PRIMARY".to_string(),
+                is_primary: true,
+                scale_factor: 1.25,
+                bounds: DisplayRect {
+                    x: 0,
+                    y: 0,
+                    width: 1536,
+                    height: 864,
+                },
+                work_area: DisplayRect {
+                    x: 0,
+                    y: 0,
+                    width: 1536,
+                    height: 824,
+                },
+                physical_bounds: DisplayRect {
+                    x: 0,
+                    y: 0,
+                    width: 1920,
+                    height: 1080,
+                },
+                physical_work_area: DisplayRect {
+                    x: 0,
+                    y: 0,
+                    width: 1920,
+                    height: 1030,
+                },
+            },
+            DisplayMonitorInfo {
+                index: 1,
+                id: "LEFT_SHORTER".to_string(),
+                name: "LEFT_SHORTER".to_string(),
+                is_primary: false,
+                scale_factor: 1.0,
+                bounds: DisplayRect {
+                    x: -1280,
+                    y: 0,
+                    width: 1280,
+                    height: 720,
+                },
+                work_area: DisplayRect {
+                    x: -1280,
+                    y: 0,
+                    width: 1280,
+                    height: 680,
+                },
+                physical_bounds: DisplayRect {
+                    x: -1280,
+                    y: 0,
+                    width: 1280,
+                    height: 720,
+                },
+                physical_work_area: DisplayRect {
+                    x: -1280,
+                    y: 0,
+                    width: 1280,
+                    height: 680,
+                },
+            },
+        ];
+
+        // Slot on left 100% monitor (-1280..0, max height 680) must NOT scale by primary 1.25x or hang below 680px
+        let ((x, y, w, h), os_scale) =
+            resolve_slot_cdp_bounds((-1280, 400, 640, 400), &monitors, 0, (0, 0), Some(1.0));
+        assert_eq!(os_scale, 1.0);
+        assert_eq!((x, y, w, h), (-1280, 280, 640, 400));
+
+        // Stale unplugged monitor region (x = 3000) relocates cleanly back onto fallback monitor work area
+        let ((rx, ry, rw, rh), _) =
+            resolve_slot_cdp_bounds((3000, 50, 900, 500), &monitors, 0, (0, 0), None);
+        assert!(rx >= 0 && rx + rw as i32 <= 1536);
+        assert!(ry >= 0 && ry + rh as i32 <= 824);
+
+        // Multi-monitor spanning slot keeps shared band (width across both monitors, height <= 680)
+        let ((sx, sy, sw, sh), _) =
+            resolve_slot_cdp_bounds((-640, 0, 1280, 800), &monitors, 0, (0, 0), None);
+        assert_eq!((sx, sy, sw, sh), (-640, 0, 1280, 680));
     }
 }

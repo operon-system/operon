@@ -256,13 +256,21 @@ impl GridSettings {
                 )
             };
 
-        // Cascade overflowing windows (+32px) so titlebars remain visible instead of hiding slot 0.
+        // Cascade overflowing windows (+32px) while clamping strictly inside the region boundary.
         let cascade_offset = (layer as i32).saturating_mul(32);
-        let max_cascade_x = available_w.saturating_sub(slot_w) as i32;
-        let max_cascade_y = available_h.saturating_sub(slot_h) as i32;
+        let region_right =
+            self.display.offset_x + self.display.screen_width.saturating_sub(margin) as i32;
+        let region_bottom =
+            self.display.offset_y + self.display.screen_height.saturating_sub(margin) as i32;
+        let max_cascade_x = region_right
+            .saturating_sub(base_x.saturating_add(slot_w as i32))
+            .max(0);
+        let max_cascade_y = region_bottom
+            .saturating_sub(base_y.saturating_add(slot_h as i32))
+            .max(0);
 
-        let pos_x = base_x + cascade_offset.min(max_cascade_x.max(0));
-        let pos_y = base_y + cascade_offset.min(max_cascade_y.max(0));
+        let pos_x = base_x + cascade_offset.min(max_cascade_x);
+        let pos_y = base_y + cascade_offset.min(max_cascade_y);
 
         (pos_x, pos_y, slot_w, slot_h)
     }
@@ -1000,5 +1008,38 @@ mod tests {
             .collect();
         assert_eq!(heights.iter().sum::<u32>(), 769);
         assert_eq!(grid.calculate_slot_bounds(6).1 + heights[2] as i32, 769);
+    }
+
+    #[test]
+    fn test_overflow_layers_never_exit_region_bounds() {
+        let mut grid = GridSettings {
+            mode: "fixed".to_string(),
+            matrix: GridMatrix {
+                columns: 2,
+                rows: 2,
+            },
+            ..Default::default()
+        };
+        grid.display.offset_x = 1920;
+        grid.display.offset_y = 0;
+        grid.display.screen_width = 1920;
+        grid.display.screen_height = 1032;
+        grid.display.margin = 0;
+
+        for slot in 0..16 {
+            let (x, y, w, h) = grid.calculate_slot_bounds(slot);
+            assert!(x >= 1920, "slot {slot} x={x} < 1920");
+            assert!(y >= 0, "slot {slot} y={y} < 0");
+            assert!(
+                x + w as i32 <= 3840,
+                "slot {slot} right={} exceeded 3840",
+                x + w as i32
+            );
+            assert!(
+                y + h as i32 <= 1032,
+                "slot {slot} bottom={} exceeded 1032",
+                y + h as i32
+            );
+        }
     }
 }
