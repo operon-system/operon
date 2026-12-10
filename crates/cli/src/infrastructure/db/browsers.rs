@@ -941,22 +941,22 @@ mod tests {
         // New tab URL creates a fresh log entry
         repo.record_live_page_activity(
             "b_act_1",
-            Some("https://iphey.com/"),
-            Some("iphey"),
+            Some("https://example.org/"),
+            Some("Example"),
             Some(2),
         )
         .unwrap();
 
         let logs = repo.list_browser_activity("b_act_1", 50).unwrap();
         assert_eq!(logs.len(), 3);
-        assert_eq!(logs[0].url.as_deref(), Some("https://iphey.com/"));
+        assert_eq!(logs[0].url.as_deref(), Some("https://example.org/"));
         assert_eq!(logs[1].tab_count, Some(2));
         assert_eq!(logs[2].event_type, "session_start");
 
         let latest_map = repo.get_latest_browser_activities().unwrap();
         assert_eq!(
             latest_map.get("b_act_1").and_then(|l| l.url.as_deref()),
-            Some("https://iphey.com/")
+            Some("https://example.org/")
         );
 
         assert_eq!(repo.clear_browser_activity("b_act_1").unwrap(), 3);

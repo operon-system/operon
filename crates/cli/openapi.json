@@ -1980,7 +1980,7 @@
         "tags": [
           "Browsers"
         ],
-        "summary": "Launch profile directly to a stealth/fingerprint verification page",
+        "summary": "Run 100% offline CDP stealth and fingerprint consistency audit on a profile",
         "operationId": "inspect_browser_stealth",
         "parameters": [
           {
@@ -2005,11 +2005,11 @@
         },
         "responses": {
           "200": {
-            "description": "Stealth inspection launched",
+            "description": "Offline CDP stealth audit completed",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/StartBrowserSessionResponse"
+                  "$ref": "#/components/schemas/StealthAuditResponse"
                 }
               }
             }
@@ -7113,12 +7113,12 @@
       "InspectBrowserRequest": {
         "type": "object",
         "properties": {
-          "target": {
+          "mode": {
             "type": [
               "string",
               "null"
             ],
-            "description": "Target check suite: 'iphey' | 'sannysoft' | 'browserscan'"
+            "description": "Execution mode: 'offline_cdp' (default). Kept optional for forward compatibility."
           }
         }
       },
@@ -8337,6 +8337,106 @@
               "string",
               "null"
             ]
+          }
+        }
+      },
+      "StealthAuditCheckDto": {
+        "type": "object",
+        "required": [
+          "id",
+          "category",
+          "label",
+          "status",
+          "actual"
+        ],
+        "properties": {
+          "actual": {
+            "type": "string"
+          },
+          "category": {
+            "type": "string"
+          },
+          "detail": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "expected": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "description": "Check outcome: 'pass' | 'warn' | 'fail'"
+          }
+        }
+      },
+      "StealthAuditResponse": {
+        "type": "object",
+        "required": [
+          "browserId",
+          "profileName",
+          "mode",
+          "score",
+          "passed",
+          "warnings",
+          "failed",
+          "botdDetected",
+          "checks",
+          "summary"
+        ],
+        "properties": {
+          "botdDetected": {
+            "type": "boolean"
+          },
+          "botdKind": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "browserId": {
+            "type": "string"
+          },
+          "checks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StealthAuditCheckDto"
+            }
+          },
+          "failed": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "mode": {
+            "type": "string",
+            "description": "'attached_live' | 'ephemeral_headless'"
+          },
+          "passed": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "profileName": {
+            "type": "string"
+          },
+          "score": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "summary": {},
+          "warnings": {
+            "type": "integer",
+            "minimum": 0
           }
         }
       },

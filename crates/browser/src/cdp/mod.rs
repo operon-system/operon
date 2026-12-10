@@ -2,6 +2,7 @@ pub mod connection;
 pub mod element;
 pub mod interaction;
 pub mod stealth;
+pub mod stealth_audit;
 
 pub use connection::{
     CdpConnection, WindowTeleportTarget, teleport_browser_window, teleport_browser_window_with_pid,
@@ -10,6 +11,10 @@ pub use connection::{
 pub use element::{ElementBoundingBox, ElementEngine};
 pub use interaction::HumanInteractionEngine;
 pub use stealth::StealthEngine;
+pub use stealth_audit::{
+    RawStealthAuditOutput, StealthAuditCheck, build_offline_stealth_audit_expression,
+    run_offline_stealth_audit,
+};
 
 use serde_json::{Value, json};
 use std::sync::Arc;

@@ -733,10 +733,10 @@ mod tests {
         assert_eq!(p.sec_ch_ua_platform.as_deref(), Some("\"macOS\""));
 
         p.webrtc_mode = Some("disabled".to_string());
-        p.startup_urls = Some(vec!["https://iphey.com".to_string()]);
+        p.startup_urls = Some(vec!["https://example.com".to_string()]);
         let args = p.build_cli_args(Path::new("/tmp"));
         assert!(args.contains(&"--webrtc-ip-handling-policy=disable_non_proxied_udp".to_string()));
         assert!(args.contains(&"--enforce-webrtc-ip-permission-check".to_string()));
-        assert!(args.contains(&"https://iphey.com".to_string()));
+        assert!(args.contains(&"https://example.com".to_string()));
     }
 }

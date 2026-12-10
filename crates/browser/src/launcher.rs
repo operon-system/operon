@@ -37,6 +37,15 @@ pub struct BrowserLauncher {
     ws_url: Option<String>,
 }
 
+fn is_target_url_arg(arg: &str) -> bool {
+    arg == "about:blank"
+        || arg.starts_with("http://")
+        || arg.starts_with("https://")
+        || arg.starts_with("about:")
+        || arg.starts_with("data:")
+        || arg.starts_with("file://")
+}
+
 impl BrowserLauncher {
     pub fn new(options: BrowserLauncherOptions) -> Self {
         Self {
@@ -144,10 +153,19 @@ impl BrowserLauncher {
                 args.push(arg.clone());
             }
         }
-        if !args
-            .iter()
-            .any(|a| a.starts_with("http://") || a.starts_with("https://"))
-        {
+        if is_headless {
+            let mut seen_target = false;
+            args.retain(|a| {
+                if is_target_url_arg(a) {
+                    if seen_target {
+                        return false;
+                    }
+                    seen_target = true;
+                }
+                true
+            });
+        }
+        if !args.iter().any(|a| is_target_url_arg(a)) {
             args.push("about:blank".to_string());
         }
 
@@ -226,10 +244,11 @@ impl BrowserLauncher {
 
         for _ in 0..max_attempts {
             if let Some(child) = self.process.as_mut()
-                && let Ok(Some(_status)) = child.try_wait()
+                && let Ok(Some(status)) = child.try_wait()
             {
                 return Err(anyhow!(
-                    "Chrome process exited unexpectedly before opening debugger port. Browser might be locked."
+                    "Chrome process exited unexpectedly ({}) before opening debugger port. Browser might be locked.",
+                    status
                 ));
             }
             if let Ok(resp) = client.get(&url).send().await
@@ -421,5 +440,40 @@ mod tests {
             .filter(|a| a.starts_with("--window-size="))
             .collect();
         assert_eq!(window_size_args, vec!["--window-size=1920,1080"]);
+    }
+
+    #[test]
+    fn test_launcher_headless_avoids_duplicate_about_blank_and_multiple_targets() {
+        let options = BrowserLauncherOptions {
+            executable_path: "chrome.exe".to_string(),
+            user_data_dir: "data_dir".to_string(),
+            debugging_port: 9222,
+            custom_args: vec![
+                "--headless=new".to_string(),
+                "about:blank".to_string(),
+            ],
+            ..Default::default()
+        };
+        let args = BrowserLauncher::new(options).build_args();
+        let blanks: Vec<&String> = args.iter().filter(|a| *a == "about:blank").collect();
+        assert_eq!(blanks, vec!["about:blank"]);
+
+        let multi_opts = BrowserLauncherOptions {
+            executable_path: "chrome.exe".to_string(),
+            user_data_dir: "data_dir".to_string(),
+            debugging_port: 9222,
+            custom_args: vec![
+                "--headless=new".to_string(),
+                "https://example.com".to_string(),
+                "about:blank".to_string(),
+            ],
+            ..Default::default()
+        };
+        let multi_args = BrowserLauncher::new(multi_opts).build_args();
+        let targets: Vec<&String> = multi_args
+            .iter()
+            .filter(|a| is_target_url_arg(a))
+            .collect();
+        assert_eq!(targets, vec!["https://example.com"]);
     }
 }

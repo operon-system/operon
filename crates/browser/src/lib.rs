@@ -13,7 +13,8 @@ pub mod proxy_forwarder;
 pub mod resolver;
 
 pub use cdp::{
-    CdpConnection, CdpSession, WindowTeleportTarget, teleport_browser_window,
+    CdpConnection, CdpSession, RawStealthAuditOutput, StealthAuditCheck, WindowTeleportTarget,
+    build_offline_stealth_audit_expression, run_offline_stealth_audit, teleport_browser_window,
     teleport_browser_window_with_pid, teleport_browser_windows_batch,
     teleport_browser_windows_targets,
 };

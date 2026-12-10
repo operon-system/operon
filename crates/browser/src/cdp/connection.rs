@@ -197,6 +197,14 @@ impl CdpConnection {
                         debug!("CDP connection closed by remote browser");
                         break;
                     }
+                    Err(tokio_tungstenite::tungstenite::Error::Protocol(
+                        tokio_tungstenite::tungstenite::error::ProtocolError::ResetWithoutClosingHandshake,
+                    ))
+                    | Err(tokio_tungstenite::tungstenite::Error::AlreadyClosed)
+                    | Err(tokio_tungstenite::tungstenite::Error::ConnectionClosed) => {
+                        debug!("CDP WebSocket closed without handshake by remote browser");
+                        break;
+                    }
                     Err(e) => {
                         error!("CDP read error: {}", e);
                         break;
@@ -211,6 +219,11 @@ impl CdpConnection {
             outbound_tx,
             pending_requests: pending,
         }))
+    }
+
+    /// Sends a graceful WebSocket Close frame to the remote Chromium target.
+    pub fn close(&self) {
+        let _ = self.outbound_tx.send(Message::Close(None));
     }
 
     /// Sends a raw CDP command and waits for its matched JSON-RPC response

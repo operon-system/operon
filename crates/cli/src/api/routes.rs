@@ -244,6 +244,8 @@ use utoipa_swagger_ui::SwaggerUi;
             crate::api::handlers::browser_ops::ImportCookiesRequest,
             crate::api::handlers::browser_ops::ImportCookiesResponse,
             crate::api::handlers::browser_ops::InspectBrowserRequest,
+            crate::api::handlers::browser_ops::StealthAuditCheckDto,
+            crate::api::handlers::browser_ops::StealthAuditResponse,
             browser::PortableCookie,
             crate::api::handlers::proxies::ProxyResponse,
             crate::api::handlers::proxies::CreateProxyRequest,
