@@ -5210,7 +5210,7 @@
                 "scaleFactor": 1.0
               },
               "display": {
-                "margin": 8,
+                "margin": 0,
                 "monitorIndex": 0,
                 "offsetX": 0,
                 "offsetY": 0,
@@ -6315,7 +6315,7 @@
           "margin": {
             "type": "integer",
             "format": "int32",
-            "default": 8,
+            "default": 0,
             "minimum": 0
           },
           "monitorIndex": {
@@ -6819,7 +6819,7 @@
               }
             ],
             "default": {
-              "margin": 8,
+              "margin": 0,
               "monitorIndex": 0,
               "offsetX": 0,
               "offsetY": 0,

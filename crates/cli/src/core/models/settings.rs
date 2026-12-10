@@ -310,7 +310,7 @@ impl Default for DisplaySettings {
             screen_height: 1080,
             offset_x: 0,
             offset_y: 0,
-            margin: 8,
+            margin: 0,
             monitor_index: 0,
         }
     }

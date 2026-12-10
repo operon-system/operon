@@ -777,7 +777,7 @@ mod win_frame {
                     let t = (ext.top - ctx.best_rect.top).clamp(0, 32);
                     let r = (ctx.best_rect.right - ext.right).clamp(0, 32);
                     let b = (ctx.best_rect.bottom - ext.bottom).clamp(0, 32);
-                    if l > 0 || r > 0 || b > 0 {
+                    if l > 0 || t > 0 || r > 0 || b > 0 {
                         Some((l, t, r, b))
                     } else {
                         None

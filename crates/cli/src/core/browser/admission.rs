@@ -374,6 +374,33 @@ pub fn resolve_slot_cdp_bounds(
     (adjusted, os_scale)
 }
 
+/// Reconciles `grid.display` into live connected `work_area`s before subdividing into cells
+/// (handles Windows 11 top/left/right/bottom/auto-hide taskbar shifts or disconnected displays).
+pub fn clamp_grid_display_to_monitors(
+    grid: &GridSettings,
+    monitors: &[DisplayMonitorInfo],
+) -> GridSettings {
+    if monitors.is_empty() {
+        return grid.clone();
+    }
+    let mut effective = grid.clone();
+    let (ox, oy, sw, sh) = clamp_slot_bounds_to_monitors(
+        (
+            grid.display.offset_x,
+            grid.display.offset_y,
+            grid.display.screen_width.max(1),
+            grid.display.screen_height.max(1),
+        ),
+        monitors,
+        grid.display.monitor_index,
+    );
+    effective.display.offset_x = ox;
+    effective.display.offset_y = oy;
+    effective.display.screen_width = sw;
+    effective.display.screen_height = sh;
+    effective
+}
+
 pub fn apply_grid_launch_args_with_monitors(
     args: &mut Vec<String>,
     grid: &GridSettings,
@@ -381,23 +408,27 @@ pub fn apply_grid_launch_args_with_monitors(
     active_count: usize,
     monitors: &[DisplayMonitorInfo],
 ) -> (i32, i32, u32, u32) {
-    if (grid.behavior.scale_factor - 1.0).abs() > f64::EPSILON
+    let effective_grid = clamp_grid_display_to_monitors(grid, monitors);
+    if (effective_grid.behavior.scale_factor - 1.0).abs() > f64::EPSILON
         && !args
             .iter()
             .any(|a| a.starts_with("--force-device-scale-factor="))
     {
         args.push(format!(
             "--force-device-scale-factor={:.2}",
-            grid.behavior.scale_factor
+            effective_grid.behavior.scale_factor
         ));
     }
     let forced_dpr = browser::extract_forced_device_scale_factor(args);
-    let raw_bounds = grid.calculate_slot_bounds_for_count(slot_index, active_count);
+    let raw_bounds = effective_grid.calculate_slot_bounds_for_count(slot_index, active_count);
     let ((pos_x, pos_y, slot_w, slot_h), _) = resolve_slot_cdp_bounds(
         raw_bounds,
         monitors,
-        grid.display.monitor_index,
-        (grid.display.offset_x, grid.display.offset_y),
+        effective_grid.display.monitor_index,
+        (
+            effective_grid.display.offset_x,
+            effective_grid.display.offset_y,
+        ),
         forced_dpr,
     );
     args.retain(|a| !a.starts_with("--window-position=") && !a.starts_with("--window-size="));
@@ -473,13 +504,17 @@ pub async fn teleport_live_grid_windows(grid: &GridSettings) -> TeleportGridOutc
         };
     }
 
-    let dims = grid.calculate_grid_dimensions(sessions.len());
+    let monitors = crate::core::system::monitors::collect_connected_monitors();
+    let effective_grid = clamp_grid_display_to_monitors(grid, &monitors);
+    let dims = effective_grid.calculate_grid_dimensions(sessions.len());
     let plan = {
         let mut allocator = global_grid_slots().lock().await;
-        allocator.build_live_teleport_plan(grid, &sessions)
+        allocator.build_live_teleport_plan(&effective_grid, &sessions)
     };
-    let monitors = crate::core::system::monitors::collect_connected_monitors();
-    let fallback_origin = (grid.display.offset_x, grid.display.offset_y);
+    let fallback_origin = (
+        effective_grid.display.offset_x,
+        effective_grid.display.offset_y,
+    );
     let targets: Vec<browser::WindowTeleportTarget> = plan
         .into_iter()
         .map(|(id, ws_url, x, y, w, h)| {
@@ -490,7 +525,7 @@ pub async fn teleport_live_grid_windows(grid: &GridSettings) -> TeleportGridOutc
             let ((ax, ay, aw, ah), slot_os_scale) = resolve_slot_cdp_bounds(
                 (x, y, w, h),
                 &monitors,
-                grid.display.monitor_index,
+                effective_grid.display.monitor_index,
                 fallback_origin,
                 forced_dpr,
             );
@@ -820,9 +855,11 @@ mod tests {
         assert_eq!(s3, 1);
 
         let mut args = Vec::new();
+        assert_eq!(grid.display.margin, 0);
         let (x, y, w, h) = apply_grid_launch_args_with_monitors(&mut args, &grid, s3, 6, &[]);
-        assert_eq!(x, 8 + 629 + 8);
-        assert_eq!(y, 8);
+        assert_eq!(x, 640);
+        assert_eq!(y, 0);
+        assert_eq!((w, h), (640, 540));
         assert!(args.contains(&format!("--window-position={x},{y}")));
         assert!(args.contains(&format!("--window-size={w},{h}")));
     }
@@ -968,5 +1005,59 @@ mod tests {
         let ((sx, sy, sw, sh), _) =
             resolve_slot_cdp_bounds((-640, 0, 1280, 800), &monitors, 0, (0, 0), None);
         assert_eq!((sx, sy, sw, sh), (-640, 0, 1280, 680));
+    }
+
+    #[test]
+    fn clamp_grid_display_reconciles_top_docked_taskbar_work_area_before_tiling() {
+        let top_taskbar_monitor = vec![DisplayMonitorInfo {
+            index: 0,
+            id: "DISPLAY1".to_string(),
+            name: "DISPLAY1".to_string(),
+            is_primary: true,
+            scale_factor: 1.0,
+            bounds: DisplayRect {
+                x: 0,
+                y: 0,
+                width: 1920,
+                height: 1080,
+            },
+            work_area: DisplayRect {
+                x: 0,
+                y: 48,
+                width: 1920,
+                height: 1032,
+            },
+            physical_bounds: DisplayRect {
+                x: 0,
+                y: 0,
+                width: 1920,
+                height: 1080,
+            },
+            physical_work_area: DisplayRect {
+                x: 0,
+                y: 48,
+                width: 1920,
+                height: 1032,
+            },
+        }];
+
+        let mut stale_grid = GridSettings {
+            mode: "fixed".to_string(),
+            ..Default::default()
+        };
+        stale_grid.matrix.columns = 3;
+        stale_grid.matrix.rows = 3;
+        stale_grid.display.offset_x = 0;
+        stale_grid.display.offset_y = 0;
+        stale_grid.display.screen_width = 1920;
+        stale_grid.display.screen_height = 1032;
+
+        let adjusted = clamp_grid_display_to_monitors(&stale_grid, &top_taskbar_monitor);
+        assert_eq!(adjusted.display.offset_y, 48);
+        assert_eq!(adjusted.display.screen_height, 1032);
+        // Row 0 = 48..392, Row 1 = 392..736, Row 2 = 736..1080 with 0 overlap
+        assert_eq!(adjusted.calculate_slot_bounds(0), (0, 48, 640, 344));
+        assert_eq!(adjusted.calculate_slot_bounds(3), (0, 392, 640, 344));
+        assert_eq!(adjusted.calculate_slot_bounds(6), (0, 736, 640, 344));
     }
 }
