@@ -282,6 +282,34 @@ impl CdpConnection {
             && check("height", i64::from(height))
     }
 
+    pub(crate) fn verify_window_bounds_within_tolerance(
+        actual_bounds: &Value,
+        left: i32,
+        top: i32,
+        width: u32,
+        height: u32,
+        tolerance: i64,
+    ) -> Result<(), String> {
+        if Self::bounds_match_within_tolerance(actual_bounds, left, top, width, height, tolerance) {
+            return Ok(());
+        }
+        let bounds = actual_bounds.get("bounds");
+        let read_i64 = |key: &str| {
+            bounds
+                .and_then(|b| b.get(key))
+                .and_then(|v| v.as_i64())
+                .map(|v| v.to_string())
+                .unwrap_or_else(|| "?".to_string())
+        };
+        Err(format!(
+            "Window bounds clamped by Chromium: requested {width}x{height} at ({left},{top}), actual {}x{} at ({},{})",
+            read_i64("width"),
+            read_i64("height"),
+            read_i64("left"),
+            read_i64("top")
+        ))
+    }
+
     /// Moves and resizes the primary Chromium browser window to exact screen bounds via CDP.
     /// Mirrors WebDriver window-rect semantics: clears maximized/fullscreen states first and
     /// verifies all four geometry components so freshly launched frames settle reliably.
@@ -376,9 +404,24 @@ impl CdpConnection {
             && !Self::bounds_match_within_tolerance(&verified, left, top, width, height, 8)
         {
             tokio::time::sleep(Duration::from_millis(120)).await;
-            let _ = self
-                .send_command("Browser.setWindowBounds", bounds_payload)
-                .await;
+            self.send_command("Browser.setWindowBounds", bounds_payload)
+                .await?;
+            if let Ok(reverified) = self
+                .send_command(
+                    "Browser.getWindowBounds",
+                    serde_json::json!({ "windowId": window_id }),
+                )
+                .await
+            {
+                Self::verify_window_bounds_within_tolerance(
+                    &reverified,
+                    left,
+                    top,
+                    width,
+                    height,
+                    16,
+                )?;
+            }
         }
 
         Ok(())
@@ -468,6 +511,19 @@ mod tests {
         assert!(!CdpConnection::bounds_match_within_tolerance(
             &verified, 100, 200, 900, 500, 8
         ));
+
+        let clamped = serde_json::json!({
+            "bounds": { "left": 0, "top": 0, "width": 508, "height": 172 }
+        });
+        assert!(
+            CdpConnection::verify_window_bounds_within_tolerance(&verified, 100, 200, 640, 500, 16)
+                .is_ok()
+        );
+        let err =
+            CdpConnection::verify_window_bounds_within_tolerance(&clamped, 0, 0, 320, 172, 16)
+                .unwrap_err();
+        assert!(err.contains("requested 320x172"));
+        assert!(err.contains("actual 508x172"));
     }
 
     #[test]

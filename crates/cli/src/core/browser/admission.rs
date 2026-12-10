@@ -382,6 +382,15 @@ pub async fn teleport_live_grid_windows(grid: &GridSettings) -> TeleportGridOutc
         })
         .collect();
     let results = browser::teleport_browser_windows_batch(targets).await;
+    for (ws_url, res) in &results {
+        if let Err(err) = res {
+            tracing::warn!(
+                "[GridTeleport] Failed to tile session ({}): {}",
+                ws_url,
+                err
+            );
+        }
+    }
     let tiled = results.iter().filter(|(_, r)| r.is_ok()).count();
     let failed = results.len().saturating_sub(tiled);
     TeleportGridOutcome {
