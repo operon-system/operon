@@ -121,7 +121,7 @@ impl GridSlotAllocator {
     pub fn allocate_for_live_ids(
         &mut self,
         browser_id: &str,
-        _grid: &GridSettings,
+        grid: &GridSettings,
         live_ids: &HashSet<String>,
     ) -> u32 {
         self.slots
@@ -130,9 +130,16 @@ impl GridSlotAllocator {
             return existing;
         }
         let used: HashSet<u32> = self.slots.values().copied().collect();
-        let slot = (0u32..)
-            .find(|candidate| !used.contains(candidate))
-            .unwrap_or(0);
+        let slot = if grid.behavior.auto_recycle_slots {
+            (0u32..)
+                .find(|candidate| !used.contains(candidate))
+                .unwrap_or(0)
+        } else {
+            used.iter()
+                .copied()
+                .max()
+                .map_or(0, |m| m.saturating_add(1))
+        };
         self.slots.insert(browser_id.to_string(), slot);
         slot
     }
@@ -447,6 +454,16 @@ pub fn apply_grid_launch_args_for_count(
     apply_grid_launch_args_with_monitors(args, grid, slot_index, active_count, &monitors)
 }
 
+pub async fn apply_grid_launch_args_for_count_async(
+    args: &mut Vec<String>,
+    grid: &GridSettings,
+    slot_index: u32,
+    active_count: usize,
+) -> (i32, i32, u32, u32) {
+    let monitors = crate::core::system::monitors::collect_connected_monitors_async().await;
+    apply_grid_launch_args_with_monitors(args, grid, slot_index, active_count, &monitors)
+}
+
 pub fn apply_grid_launch_args(
     args: &mut Vec<String>,
     grid: &GridSettings,
@@ -504,7 +521,7 @@ pub async fn teleport_live_grid_windows(grid: &GridSettings) -> TeleportGridOutc
         };
     }
 
-    let monitors = crate::core::system::monitors::collect_connected_monitors();
+    let monitors = crate::core::system::monitors::collect_connected_monitors_async().await;
     let effective_grid = clamp_grid_display_to_monitors(grid, &monitors);
     let dims = effective_grid.calculate_grid_dimensions(sessions.len());
     let plan = {
@@ -862,6 +879,28 @@ mod tests {
         assert_eq!((w, h), (640, 540));
         assert!(args.contains(&format!("--window-position={x},{y}")));
         assert!(args.contains(&format!("--window-size={w},{h}")));
+
+        // When auto_recycle_slots is false, new launches advance past existing high-water slot
+        // instead of backfilling freed lower slots.
+        let mut no_recycle = GridSettings::default();
+        no_recycle.behavior.auto_recycle_slots = false;
+        let mut monotonic_alloc = GridSlotAllocator::default();
+        let mut monotonic_live = HashSet::new();
+        assert_eq!(
+            monotonic_alloc.allocate_for_live_ids("p1", &no_recycle, &monotonic_live),
+            0
+        );
+        monotonic_live.insert("p1".to_string());
+        assert_eq!(
+            monotonic_alloc.allocate_for_live_ids("p2", &no_recycle, &monotonic_live),
+            1
+        );
+        monotonic_live.insert("p2".to_string());
+        monotonic_live.remove("p1");
+        assert_eq!(
+            monotonic_alloc.allocate_for_live_ids("p3", &no_recycle, &monotonic_live),
+            2
+        );
     }
 
     #[tokio::test]

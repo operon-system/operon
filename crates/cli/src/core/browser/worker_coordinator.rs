@@ -100,14 +100,18 @@ pub async fn ensure_browser_worker(
             crate::core::browser::admission::reserve_grid_slot(browser_id, &app_settings.grid)
                 .await;
         grid_guard = Some(guard);
-        grid_bounds = Some(
-            crate::core::browser::admission::apply_grid_launch_args_for_count(
-                &mut custom_args,
-                &app_settings.grid,
-                slot_idx,
-                active_after,
-            ),
-        );
+        let computed = crate::core::browser::admission::apply_grid_launch_args_for_count_async(
+            &mut custom_args,
+            &app_settings.grid,
+            slot_idx,
+            active_after,
+        )
+        .await;
+        grid_bounds = app_settings
+            .grid
+            .behavior
+            .enforce_cdp_bounds
+            .then_some(computed);
     }
 
     if let Some(ref ua) = app_settings.engine.user_agent

@@ -605,47 +605,19 @@ pub async fn teleport_browser_windows_targets(
 mod win_frame {
     use std::ffi::c_void;
     use std::mem::size_of;
-    use std::os::raw::c_char;
+    use windows_sys::Win32::Foundation::{HWND, LPARAM, RECT};
+    use windows_sys::Win32::Graphics::Dwm::{DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAttribute};
+    use windows_sys::Win32::UI::HiDpi::{
+        DPI_AWARENESS_CONTEXT, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, GetDpiForWindow,
+        SetThreadDpiAwarenessContext,
+    };
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        EnumWindows, GetSystemMetrics, GetWindowRect, GetWindowThreadProcessId, IsIconic,
+        IsWindowVisible, SM_CXPADDEDBORDER, SM_CXSIZEFRAME,
+    };
+    use windows_sys::core::BOOL;
 
-    type Hwnd = *mut c_void;
-    type HModule = *mut c_void;
-    type FarProc = *const c_void;
-    type EnumWindowsProc = unsafe extern "system" fn(Hwnd, isize) -> i32;
-    type DwmGetWindowAttributeFn = unsafe extern "system" fn(Hwnd, u32, *mut Rect, u32) -> i32;
-    type GetDpiForWindowFn = unsafe extern "system" fn(Hwnd) -> u32;
-
-    const DWMWA_EXTENDED_FRAME_BOUNDS: u32 = 9;
-    const SM_CXSIZEFRAME: i32 = 32;
-    const SM_CXPADDEDBORDER: i32 = 92;
-    const DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2: isize = -4;
-
-    #[repr(C)]
-    #[derive(Clone, Copy)]
-    struct Rect {
-        left: i32,
-        top: i32,
-        right: i32,
-        bottom: i32,
-    }
-
-    #[link(name = "user32")]
-    unsafe extern "system" {
-        fn EnumWindows(lp_enum_func: EnumWindowsProc, l_param: isize) -> i32;
-        fn GetWindowThreadProcessId(hwnd: Hwnd, lpdw_process_id: *mut u32) -> u32;
-        fn IsWindowVisible(hwnd: Hwnd) -> i32;
-        fn IsIconic(hwnd: Hwnd) -> i32;
-        fn GetWindowRect(hwnd: Hwnd, lp_rect: *mut Rect) -> i32;
-        fn GetSystemMetrics(n_index: i32) -> i32;
-        fn SetThreadDpiAwarenessContext(dpi_context: *mut c_void) -> *mut c_void;
-    }
-
-    #[link(name = "kernel32")]
-    unsafe extern "system" {
-        fn LoadLibraryA(lp_lib_file_name: *const c_char) -> HModule;
-        fn GetProcAddress(h_module: HModule, lp_proc_name: *const c_char) -> FarProc;
-    }
-
-    struct DpiScope(*mut c_void);
+    struct DpiScope(DPI_AWARENESS_CONTEXT);
 
     impl Drop for DpiScope {
         fn drop(&mut self) {
@@ -659,12 +631,12 @@ mod win_frame {
 
     struct FindWindowCtx {
         pid: u32,
-        best_hwnd: Hwnd,
+        best_hwnd: HWND,
         best_area: i64,
-        best_rect: Rect,
+        best_rect: RECT,
     }
 
-    unsafe extern "system" fn enum_cb(hwnd: Hwnd, l_param: isize) -> i32 {
+    unsafe extern "system" fn enum_cb(hwnd: HWND, l_param: LPARAM) -> BOOL {
         let ctx = unsafe { &mut *(l_param as *mut FindWindowCtx) };
         if unsafe { IsWindowVisible(hwnd) == 0 || IsIconic(hwnd) != 0 } {
             return 1;
@@ -674,7 +646,7 @@ mod win_frame {
         if wpid != ctx.pid {
             return 1;
         }
-        let mut rect = Rect {
+        let mut rect = RECT {
             left: 0,
             top: 0,
             right: 0,
@@ -697,9 +669,8 @@ mod win_frame {
     }
 
     pub fn query_frame_insets_and_scale(pid: Option<u32>) -> ((i32, i32, i32, i32), f64) {
-        let prev_ctx = unsafe {
-            SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2 as *mut c_void)
-        };
+        let prev_ctx =
+            unsafe { SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
         let _guard = DpiScope(prev_ctx);
 
         let fallback_border = unsafe {
@@ -715,7 +686,7 @@ mod win_frame {
             pid: target_pid,
             best_hwnd: std::ptr::null_mut(),
             best_area: 0,
-            best_rect: Rect {
+            best_rect: RECT {
                 left: 0,
                 top: 0,
                 right: 0,
@@ -723,69 +694,41 @@ mod win_frame {
             },
         };
         unsafe {
-            EnumWindows(enum_cb, &mut ctx as *mut FindWindowCtx as isize);
+            EnumWindows(Some(enum_cb), &mut ctx as *mut FindWindowCtx as LPARAM);
         }
         if ctx.best_hwnd.is_null() {
             return (fallback_insets, 1.0);
         }
 
-        let os_scale = unsafe {
-            let user32 = LoadLibraryA(c"user32.dll".as_ptr());
-            let proc_addr = if user32.is_null() {
-                std::ptr::null()
-            } else {
-                GetProcAddress(user32, c"GetDpiForWindow".as_ptr())
-            };
-            if proc_addr.is_null() {
-                1.0
-            } else {
-                let get_dpi = std::mem::transmute::<FarProc, GetDpiForWindowFn>(proc_addr);
-                let dpi = get_dpi(ctx.best_hwnd);
-                if dpi >= 72 {
-                    f64::from(dpi) / 96.0
-                } else {
-                    1.0
-                }
-            }
+        let dpi = unsafe { GetDpiForWindow(ctx.best_hwnd) };
+        let os_scale = if dpi >= 72 {
+            f64::from(dpi) / 96.0
+        } else {
+            1.0
         };
 
-        let dwm_insets = unsafe {
-            let dwmapi = LoadLibraryA(c"dwmapi.dll".as_ptr());
-            let proc_addr = if dwmapi.is_null() {
-                std::ptr::null()
-            } else {
-                GetProcAddress(dwmapi, c"DwmGetWindowAttribute".as_ptr())
-            };
-            if proc_addr.is_null() {
-                None
-            } else {
-                let dwm_get = std::mem::transmute::<FarProc, DwmGetWindowAttributeFn>(proc_addr);
-                let mut ext = Rect {
-                    left: 0,
-                    top: 0,
-                    right: 0,
-                    bottom: 0,
-                };
-                let hr = dwm_get(
-                    ctx.best_hwnd,
-                    DWMWA_EXTENDED_FRAME_BOUNDS,
-                    &mut ext,
-                    size_of::<Rect>() as u32,
-                );
-                if hr == 0 {
-                    let l = (ext.left - ctx.best_rect.left).clamp(0, 32);
-                    let t = (ext.top - ctx.best_rect.top).clamp(0, 32);
-                    let r = (ctx.best_rect.right - ext.right).clamp(0, 32);
-                    let b = (ctx.best_rect.bottom - ext.bottom).clamp(0, 32);
-                    if l > 0 || t > 0 || r > 0 || b > 0 {
-                        Some((l, t, r, b))
-                    } else {
-                        None
-                    }
-                } else {
-                    None
-                }
-            }
+        let mut ext = RECT {
+            left: 0,
+            top: 0,
+            right: 0,
+            bottom: 0,
+        };
+        let hr = unsafe {
+            DwmGetWindowAttribute(
+                ctx.best_hwnd,
+                DWMWA_EXTENDED_FRAME_BOUNDS as u32,
+                &mut ext as *mut RECT as *mut c_void,
+                size_of::<RECT>() as u32,
+            )
+        };
+        let dwm_insets = if hr == 0 {
+            let l = (ext.left - ctx.best_rect.left).clamp(0, 32);
+            let t = (ext.top - ctx.best_rect.top).clamp(0, 32);
+            let r = (ctx.best_rect.right - ext.right).clamp(0, 32);
+            let b = (ctx.best_rect.bottom - ext.bottom).clamp(0, 32);
+            (l > 0 || t > 0 || r > 0 || b > 0).then_some((l, t, r, b))
+        } else {
+            None
         };
 
         (dwm_insets.unwrap_or(fallback_insets), os_scale)

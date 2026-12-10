@@ -99,6 +99,13 @@ pub fn collect_connected_monitors() -> Vec<DisplayMonitorInfo> {
     finalize_monitors(raw)
 }
 
+/// Async-safe wrapper for listing connected host monitors without blocking the Tokio runtime.
+pub async fn collect_connected_monitors_async() -> Vec<DisplayMonitorInfo> {
+    tokio::task::spawn_blocking(collect_connected_monitors)
+        .await
+        .unwrap_or_default()
+}
+
 #[cfg(target_os = "windows")]
 fn collect_os_monitors() -> Vec<RawMonitorInput> {
     // Run on a short-lived worker thread so temporary Per-Monitor DPI v2 context never alters daemon thread state.
@@ -110,81 +117,19 @@ fn collect_os_monitors() -> Vec<RawMonitorInput> {
 #[cfg(target_os = "windows")]
 mod windows_impl {
     use super::{DisplayRect, RawMonitorInput};
-    use std::ffi::{c_char, c_void};
     use std::mem::size_of;
     use std::ptr;
-
-    type HMonitor = *mut c_void;
-    type Hdc = *mut c_void;
-    type Lprc = *const Rect;
-    type HModule = *mut c_void;
-    type FarProc = *const c_void;
+    use windows_sys::Win32::Foundation::{LPARAM, RECT};
+    use windows_sys::Win32::Graphics::Gdi::{
+        EnumDisplayMonitors, GetMonitorInfoW, HDC, HMONITOR, MONITORINFO, MONITORINFOEXW,
+    };
+    use windows_sys::Win32::UI::HiDpi::{
+        DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, GetDpiForMonitor, MDT_EFFECTIVE_DPI,
+        SetThreadDpiAwarenessContext,
+    };
+    use windows_sys::core::BOOL;
 
     const MONITORINFOF_PRIMARY: u32 = 1;
-    const MDT_EFFECTIVE_DPI: u32 = 0;
-    const DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2: isize = -4;
-
-    #[repr(C)]
-    #[derive(Clone, Copy)]
-    struct Rect {
-        left: i32,
-        top: i32,
-        right: i32,
-        bottom: i32,
-    }
-
-    #[repr(C)]
-    struct MonitorInfoExW {
-        cb_size: u32,
-        rc_monitor: Rect,
-        rc_work: Rect,
-        dw_flags: u32,
-        sz_device: [u16; 32],
-    }
-
-    type MonitorEnumProc = unsafe extern "system" fn(HMonitor, Hdc, Lprc, isize) -> i32;
-    type GetDpiForMonitorFn = unsafe extern "system" fn(HMonitor, u32, *mut u32, *mut u32) -> i32;
-
-    #[link(name = "user32")]
-    unsafe extern "system" {
-        fn EnumDisplayMonitors(
-            hdc: Hdc,
-            lprc_clip: *const Rect,
-            lpfn_enum: MonitorEnumProc,
-            dw_data: isize,
-        ) -> i32;
-        fn GetMonitorInfoW(hmonitor: HMonitor, lpmi: *mut MonitorInfoExW) -> i32;
-        fn SetThreadDpiAwarenessContext(dpi_context: *mut c_void) -> *mut c_void;
-    }
-
-    #[link(name = "kernel32")]
-    unsafe extern "system" {
-        fn LoadLibraryA(lp_lib_file_name: *const c_char) -> HModule;
-        fn GetProcAddress(h_module: HModule, lp_proc_name: *const c_char) -> FarProc;
-    }
-
-    struct EnumContext {
-        items: Vec<RawMonitorInput>,
-        get_dpi_for_monitor: Option<GetDpiForMonitorFn>,
-    }
-
-    fn resolve_get_dpi_fn() -> Option<GetDpiForMonitorFn> {
-        // SAFETY: Null-terminated ASCII module/symbol names passed to Windows loader APIs.
-        unsafe {
-            let module = LoadLibraryA(c"shcore.dll".as_ptr());
-            if module.is_null() {
-                return None;
-            }
-            let proc_addr = GetProcAddress(module, c"GetDpiForMonitor".as_ptr());
-            if proc_addr.is_null() {
-                None
-            } else {
-                Some(std::mem::transmute::<FarProc, GetDpiForMonitorFn>(
-                    proc_addr,
-                ))
-            }
-        }
-    }
 
     fn decode_device_name(buf: &[u16; 32]) -> String {
         let len = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
@@ -200,7 +145,7 @@ mod windows_impl {
         id.strip_prefix(r"\\.\").unwrap_or(id).to_string()
     }
 
-    fn rect_to_display(rect: Rect) -> DisplayRect {
+    fn rect_to_display(rect: RECT) -> DisplayRect {
         let width = rect.right.saturating_sub(rect.left).max(1) as u32;
         let height = rect.bottom.saturating_sub(rect.top).max(1) as u32;
         DisplayRect {
@@ -212,85 +157,69 @@ mod windows_impl {
     }
 
     unsafe extern "system" fn enum_callback(
-        hmonitor: HMonitor,
-        _hdc: Hdc,
-        _lprc: Lprc,
-        dw_data: isize,
-    ) -> i32 {
-        // SAFETY: `dw_data` is passed synchronously from `enumerate_monitors` for the lifetime of `EnumDisplayMonitors`.
-        let ctx = unsafe { &mut *(dw_data as *mut EnumContext) };
-        let mut info = MonitorInfoExW {
-            cb_size: size_of::<MonitorInfoExW>() as u32,
-            rc_monitor: Rect {
-                left: 0,
-                top: 0,
-                right: 0,
-                bottom: 0,
-            },
-            rc_work: Rect {
-                left: 0,
-                top: 0,
-                right: 0,
-                bottom: 0,
-            },
-            dw_flags: 0,
-            sz_device: [0; 32],
-        };
+        hmonitor: HMONITOR,
+        _hdc: HDC,
+        _lprc: *mut RECT,
+        dw_data: LPARAM,
+    ) -> BOOL {
+        // SAFETY: `dw_data` points to the stack-local `Vec<RawMonitorInput>` inside `enumerate_monitors`.
+        let items = unsafe { &mut *(dw_data as *mut Vec<RawMonitorInput>) };
+        let mut info = MONITORINFOEXW::default();
+        info.monitorInfo.cbSize = size_of::<MONITORINFOEXW>() as u32;
 
-        // SAFETY: `info` has `cb_size` initialized to `size_of::<MonitorInfoExW>()`.
-        if unsafe { GetMonitorInfoW(hmonitor, &mut info) } == 0 {
+        if unsafe {
+            GetMonitorInfoW(
+                hmonitor,
+                &mut info as *mut MONITORINFOEXW as *mut MONITORINFO,
+            )
+        } == 0
+        {
             return 1;
         }
 
-        let mut scale_factor = 1.0_f64;
-        if let Some(get_dpi) = ctx.get_dpi_for_monitor {
-            let mut dpi_x = 96_u32;
-            let mut dpi_y = 96_u32;
-            // SAFETY: `hmonitor` is valid inside `EnumDisplayMonitors` callback and output pointers are valid stack variables.
-            if unsafe { get_dpi(hmonitor, MDT_EFFECTIVE_DPI, &mut dpi_x, &mut dpi_y) } == 0
-                && dpi_x >= 48
-            {
-                scale_factor = f64::from(dpi_x) / 96.0;
-            }
-        }
+        let mut dpi_x = 96_u32;
+        let mut dpi_y = 96_u32;
+        let scale_factor = if unsafe {
+            GetDpiForMonitor(hmonitor, MDT_EFFECTIVE_DPI, &mut dpi_x, &mut dpi_y)
+        } == 0
+            && dpi_x >= 48
+        {
+            f64::from(dpi_x) / 96.0
+        } else {
+            1.0
+        };
 
-        let id = decode_device_name(&info.sz_device);
+        let id = decode_device_name(&info.szDevice);
         let name = friendly_display_label(&id);
-        let is_primary = (info.dw_flags & MONITORINFOF_PRIMARY) != 0;
+        let is_primary = (info.monitorInfo.dwFlags & MONITORINFOF_PRIMARY) != 0;
 
-        ctx.items.push(RawMonitorInput {
+        items.push(RawMonitorInput {
             id,
             name,
             is_primary,
             scale_factor,
-            physical_bounds: rect_to_display(info.rc_monitor),
-            physical_work_area: rect_to_display(info.rc_work),
+            physical_bounds: rect_to_display(info.monitorInfo.rcMonitor),
+            physical_work_area: rect_to_display(info.monitorInfo.rcWork),
         });
         1
     }
 
     pub fn enumerate_monitors() -> Vec<RawMonitorInput> {
-        let mut ctx = EnumContext {
-            items: Vec::new(),
-            get_dpi_for_monitor: resolve_get_dpi_fn(),
-        };
-
-        // SAFETY: Setting thread-scoped Per-Monitor DPI v2 awareness and calling synchronous `EnumDisplayMonitors`.
+        let mut items = Vec::new();
+        // SAFETY: Thread-scoped Per-Monitor DPI v2 awareness restored before returning.
         unsafe {
-            let prev = SetThreadDpiAwarenessContext(
-                DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2 as *mut c_void,
-            );
+            let prev = SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
             EnumDisplayMonitors(
                 ptr::null_mut(),
                 ptr::null(),
-                enum_callback,
-                (&mut ctx as *mut EnumContext) as isize,
+                Some(enum_callback),
+                (&mut items as *mut Vec<RawMonitorInput>) as LPARAM,
             );
             if !prev.is_null() {
                 SetThreadDpiAwarenessContext(prev);
             }
         }
-        ctx.items
+        items
     }
 }
 

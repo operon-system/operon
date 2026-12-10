@@ -79,47 +79,24 @@ fn apply_tile_overrides(
         grid.enabled = enabled;
     }
     if let Some(ref raw_mode) = req.mode {
-        let normalized = raw_mode.trim().to_ascii_lowercase();
-        match normalized.as_str() {
-            "auto" | "fixed" => grid.mode = normalized,
-            _ => {
-                return Err(ApiError::BadRequest(
-                    "grid mode must be 'auto' or 'fixed'".to_string(),
-                ));
-            }
-        }
+        grid.mode = raw_mode.clone();
     }
     if let Some(cols) = req.columns {
-        if !(1..=12).contains(&cols) {
-            return Err(ApiError::BadRequest(
-                "grid columns must be between 1 and 12".to_string(),
-            ));
-        }
         grid.matrix.columns = cols;
     }
     if let Some(rows) = req.rows {
-        if !(1..=12).contains(&rows) {
-            return Err(ApiError::BadRequest(
-                "grid rows must be between 1 and 12".to_string(),
-            ));
-        }
         grid.matrix.rows = rows;
     }
     if let Some(margin) = req.margin {
-        grid.display.margin = margin.min(64);
+        grid.display.margin = margin;
     }
     if let Some(scale) = req.scale_factor {
-        if !scale.is_finite() || !(0.25..=3.0).contains(&scale) {
-            return Err(ApiError::BadRequest(
-                "grid scaleFactor must be between 0.25 and 3.0".to_string(),
-            ));
-        }
         grid.behavior.scale_factor = scale;
     }
     if let Some(mon_idx) = req.monitor_index {
         grid.display.monitor_index = mon_idx;
     }
-    Ok(())
+    grid.normalize_and_validate().map_err(ApiError::BadRequest)
 }
 
 fn apply_work_area_override(
@@ -446,14 +423,17 @@ pub(crate) async fn launch_browser_session(
         let (guard, slot_idx, active_after) =
             crate::core::browser::admission::reserve_grid_slot(&browser_id, &effective_grid).await;
         grid_slot_guard = Some(guard);
-        Some(
-            crate::core::browser::admission::apply_grid_launch_args_for_count(
-                &mut custom_args,
-                &effective_grid,
-                slot_idx,
-                active_after,
-            ),
+        let computed = crate::core::browser::admission::apply_grid_launch_args_for_count_async(
+            &mut custom_args,
+            &effective_grid,
+            slot_idx,
+            active_after,
         )
+        .await;
+        effective_grid
+            .behavior
+            .enforce_cdp_bounds
+            .then_some(computed)
     } else {
         None
     };
@@ -531,7 +511,10 @@ pub(crate) async fn launch_browser_session(
     }
     drop(launch_slot);
 
-    if use_grid && effective_grid.mode.eq_ignore_ascii_case("auto") {
+    if use_grid
+        && effective_grid.mode.eq_ignore_ascii_case("auto")
+        && effective_grid.behavior.enforce_cdp_bounds
+    {
         let _ = crate::core::browser::admission::teleport_live_grid_windows(&effective_grid).await;
     }
 

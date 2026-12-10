@@ -274,8 +274,8 @@ impl BrowserManager {
             )
             .await
         {
-            tracing::debug!(
-                "[BrowserManager] Initial CDP window teleport skipped for {}: {}",
+            tracing::warn!(
+                "[BrowserManager] Initial CDP window bounds clamped/skipped for {}: {}",
                 self.options.browser_id,
                 err
             );

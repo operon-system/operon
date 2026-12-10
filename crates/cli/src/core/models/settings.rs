@@ -170,6 +170,32 @@ impl Default for GridSettings {
 }
 
 impl GridSettings {
+    /// Normalizes mode/margin and validates matrix bounds & scale factor for both settings PATCH and tile endpoints.
+    pub fn normalize_and_validate(&mut self) -> Result<(), String> {
+        let grid_mode = self.mode.trim().to_ascii_lowercase();
+        if !grid_mode.is_empty() && grid_mode != "auto" && grid_mode != "fixed" {
+            return Err("grid.mode must be \"auto\" or \"fixed\"".to_string());
+        }
+        self.mode = if grid_mode == "fixed" {
+            "fixed".to_string()
+        } else {
+            "auto".to_string()
+        };
+        if !(1..=12).contains(&self.matrix.columns) {
+            return Err("grid.matrix.columns must be between 1 and 12".to_string());
+        }
+        if !(1..=12).contains(&self.matrix.rows) {
+            return Err("grid.matrix.rows must be between 1 and 12".to_string());
+        }
+        self.display.margin = self.display.margin.min(64);
+        if !self.behavior.scale_factor.is_finite()
+            || !(0.25..=3.0).contains(&self.behavior.scale_factor)
+        {
+            return Err("grid.behavior.scaleFactor must be between 0.25 and 3.0".to_string());
+        }
+        Ok(())
+    }
+
     /// Computes effective `(columns, rows)` for `active_count` sessions based on `grid.mode`.
     pub fn calculate_grid_dimensions(&self, active_count: usize) -> (u32, u32) {
         if self.mode.eq_ignore_ascii_case("fixed") {
@@ -502,15 +528,7 @@ impl BrowsersSettings {
         }
         self.resources.launch_stagger_ms = self.resources.launch_stagger_ms.min(10_000);
 
-        let grid_mode = self.grid.mode.trim().to_ascii_lowercase();
-        if !grid_mode.is_empty() && grid_mode != "auto" && grid_mode != "fixed" {
-            return Err("grid.mode must be \"auto\" or \"fixed\"".to_string());
-        }
-        self.grid.mode = if grid_mode == "fixed" {
-            "fixed".to_string()
-        } else {
-            "auto".to_string()
-        };
+        self.grid.normalize_and_validate()?;
 
         self.network.proxy_probe_timeout_secs = self.network.proxy_probe_timeout_secs.clamp(2, 60);
         match self.network.webrtc_mode.trim() {
@@ -1041,5 +1059,30 @@ mod tests {
                 y + h as i32
             );
         }
+    }
+
+    #[test]
+    fn test_grid_normalize_and_validate_enforces_matrix_and_scale_bounds() {
+        let mut s = BrowsersSettings::default();
+        s.grid.matrix.columns = 0;
+        assert!(s.normalize_and_validate().is_err());
+
+        s.grid.matrix.columns = 3;
+        s.grid.matrix.rows = 13;
+        assert!(s.normalize_and_validate().is_err());
+
+        s.grid.matrix.rows = 3;
+        s.grid.behavior.scale_factor = 0.0;
+        assert!(s.normalize_and_validate().is_err());
+
+        s.grid.behavior.scale_factor = f64::NAN;
+        assert!(s.normalize_and_validate().is_err());
+
+        s.grid.behavior.scale_factor = 1.25;
+        s.grid.display.margin = 120;
+        s.grid.mode = "FIXED".to_string();
+        assert!(s.normalize_and_validate().is_ok());
+        assert_eq!(s.grid.mode, "fixed");
+        assert_eq!(s.grid.display.margin, 64);
     }
 }

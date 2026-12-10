@@ -125,10 +125,7 @@ pub async fn get_system_info(State(state): State<crate::AppState>) -> impl IntoR
     )
 )]
 pub async fn get_system_monitors() -> impl IntoResponse {
-    let monitors =
-        tokio::task::spawn_blocking(crate::core::system::monitors::collect_connected_monitors)
-            .await
-            .unwrap_or_default();
+    let monitors = crate::core::system::monitors::collect_connected_monitors_async().await;
     (StatusCode::OK, Json(SystemMonitorsResponse { monitors })).into_response()
 }
 
