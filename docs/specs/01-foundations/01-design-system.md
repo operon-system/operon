@@ -2,7 +2,7 @@
 id: SPEC-0101
 title: UI Consistency, Form Density & Overlay Layering
 status: implemented
-updated: 2026-12-09
+updated: 2026-12-10
 depends_on: [SPEC-0100]
 ---
 
@@ -15,7 +15,7 @@ Keep all Desktop and Web Console screens readable, compact, and conflict-free so
 ## 2. Scope
 
 - **In-Scope:**
-  - Shared UI primitives, typography tokens, and standard empty states across `micro-apps`.
+  - Shared UI primitives, typography tokens, interactive data tables (column resize, header menus, multi-cell selection), and standard empty states across `micro-apps`.
   - Schema-driven forms and side sheets with compact inline help (`?` tooltips) and self-labeled boolean toggles.
   - Predictable overlay layering so menus, tooltips, popovers, drawers, and toasts stack without clipping.
 - **Out-of-Scope:**

@@ -2,7 +2,7 @@
 id: SPEC-0304
 title: Browser Launch, Missing Driver & Failure Recovery Behavior
 status: partial
-updated: 2026-12-09
+updated: 2026-12-10
 depends_on: [SPEC-0202, SPEC-0301, SPEC-0302, SPEC-0303]
 ---
 

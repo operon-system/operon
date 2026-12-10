@@ -2,7 +2,7 @@
 id: SPEC-0301
 title: Browser Drivers, Profiles, Proxy Pool & Sessions
 status: implemented
-updated: 2026-12-09
+updated: 2026-12-10
 depends_on: [SPEC-0102, SPEC-0103, SPEC-0104, SPEC-0202, SPEC-0203]
 ---
 
@@ -20,7 +20,9 @@ Give operators isolated antidetect `browser profile` environments on one local m
   - Driver-versioned dynamic form choices (`Auto`, `Preset`, `Custom`) plus custom driver extension parameters.
   - Lossless profile edits that keep untouched fingerprint values and driver-specific overrides intact.
   - Workspace-scoped `proxy pool`, reachability checks, and local credential-injecting `proxy forwarder` tunnels.
-  - Session lifecycle (`launch`, `stop`, quick stealth check, `cookie` JSON/Netscape import-export, unpacked `extension` management, activity logs, CLI launch preview, soft-delete `trash`, and cross-workspace move).
+  - Bulk edits across selected `browser profiles` and formatted profile specification exports (`Copy Specs`).
+  - Portable profile bundle export and import (fingerprint settings, portable cookies, profile storage, and optional proxy details).
+  - Session lifecycle (`launch`, `stop`, live stealth and bot-detection audit, `cookie` JSON/Netscape import-export, unpacked `extension` management, activity logs, CLI launch preview, soft-delete `trash`, and cross-workspace move).
 - **Out-of-Scope:**
   - Cloud profile sync, remote team sharing, or remote browser hosting.
   - Built-in page DOM scripting engines (external tools connect via `cdp` `wsUrl`).
@@ -48,6 +50,6 @@ Give operators isolated antidetect `browser profile` environments on one local m
 
 ## 5. Technical Anchors
 
-- **Rust Core & Gateway:** `crates/browser/src/`, `crates/cli/src/core/browser/`, `crates/cli/src/api/handlers/browsers/`.
+- **Rust Core & Gateway:** `crates/browser/src/`, `crates/cli/src/core/browser/`, `crates/cli/src/api/handlers/`.
 - **Console UI:** `console/apps/browsers/`.
 - **Verification:** `node scripts/local-ci.mjs glossary && node scripts/local-ci.mjs core && node scripts/local-ci.mjs console`.

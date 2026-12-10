@@ -2,7 +2,7 @@
 id: SPEC-0203
 title: Host Shell, Kernel & Micro-App Boundary
 status: implemented
-updated: 2026-12-09
+updated: 2026-12-10
 depends_on: [SPEC-0101, SPEC-0103, SPEC-0104, SPEC-0201, SPEC-0202]
 ---
 
@@ -15,7 +15,7 @@ Keep product domains modular and decoupled so browser management, tasks, secrets
 ## 2. Scope
 
 - **In-Scope:**
-  - `Host shell` workbench layout (sidebar, workspace switcher, command bar, tabs) across Desktop and Web modes.
+  - `Host shell` workbench layout (single-level titlebar menubar, sidebar, workspace switcher, command bar, tabs, services status popover, and collapsible bottom workbench panel with Terminal, Output, Processes, and Services tabs) across Desktop and Web modes.
   - `@operon/kernel` runtime bridge exposing active auth, workspace context, daemon transport, navigation, notifications, and live event subscription.
   - Declarative route manifests per `micro-app`.
 - **Out-of-Scope:**
@@ -33,6 +33,6 @@ Keep product domains modular and decoupled so browser management, tasks, secrets
 
 ## 5. Technical Anchors
 
-- **Shell & Kernel:** `console/apps/shell/src/kernel/`, `console/apps/shell/src/layouts/`, `console/packages/kernel/`.
+- **Shell & Kernel:** `console/apps/shell/src/kernel/`, `console/apps/shell/src/layouts/`, `console/apps/shell/src/components/common/`, `console/packages/kernel/`.
 - **Micro-Apps:** `console/apps/{access-tokens,actions,browsers,chat,secrets,system,tasks,workspaces}/src/manifest.ts`.
 - **Verification:** `node scripts/local-ci.mjs console`.
