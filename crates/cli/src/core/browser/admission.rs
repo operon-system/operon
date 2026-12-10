@@ -337,14 +337,14 @@ pub fn partition_cdp_sessions<'a>(
 
 /// Computes non-overlapping CDP bounds for all running sessions and teleports them concurrently.
 pub async fn teleport_live_grid_windows(grid: &GridSettings) -> TeleportGridOutcome {
-    let (sessions, skipped_no_cdp, scale_map) = {
+    let (sessions, skipped_no_cdp, session_meta) = {
         let guard = browser::browser_sessions().read().await;
         let (cdp, skipped) = partition_cdp_sessions(guard.iter().map(|(id, s)| (id, &s.ws_url)));
-        let scales: HashMap<String, Option<f64>> = guard
+        let meta: HashMap<String, (u32, Option<f64>)> = guard
             .iter()
-            .map(|(id, s)| (id.clone(), s.window_scale_factor))
+            .map(|(id, s)| (id.clone(), (s.pid, s.window_scale_factor)))
             .collect();
-        (cdp, skipped, scales)
+        (cdp, skipped, meta)
     };
     if sessions.is_empty() {
         return TeleportGridOutcome {
@@ -360,28 +360,40 @@ pub async fn teleport_live_grid_windows(grid: &GridSettings) -> TeleportGridOutc
         let mut allocator = global_grid_slots().lock().await;
         allocator.build_live_teleport_plan(grid, &sessions)
     };
-    let needs_os_scale = plan
-        .iter()
-        .any(|(id, ..)| scale_map.get(id).copied().flatten().is_some());
+    let needs_os_scale = cfg!(target_os = "windows")
+        || plan
+            .iter()
+            .any(|(id, ..)| session_meta.get(id).and_then(|(_, scale)| *scale).is_some());
     let (monitor_origin, monitor_os_scale) = if needs_os_scale {
         resolve_display_os_metrics(grid)
     } else {
         ((0, 0), 1.0)
     };
-    let targets: Vec<(String, i32, i32, u32, u32)> = plan
+    let targets: Vec<browser::WindowTeleportTarget> = plan
         .into_iter()
         .map(|(id, ws_url, x, y, w, h)| {
-            let forced_dpr = scale_map.get(&id).copied().flatten();
+            let (pid_opt, forced_dpr) = match session_meta.get(&id) {
+                Some(&(pid, scale)) => (Some(pid), scale),
+                None => (None, None),
+            };
             let (ax, ay, aw, ah) = adjust_slot_bounds_for_cdp(
                 (x, y, w, h),
                 monitor_origin,
                 monitor_os_scale,
                 forced_dpr,
             );
-            (ws_url, ax, ay, aw, ah)
+            browser::WindowTeleportTarget {
+                ws_url,
+                left: ax,
+                top: ay,
+                width: aw,
+                height: ah,
+                pid: pid_opt,
+                cdp_scale_override: forced_dpr.or(Some(monitor_os_scale)),
+            }
         })
         .collect();
-    let results = browser::teleport_browser_windows_batch(targets).await;
+    let results = browser::teleport_browser_windows_targets(targets).await;
     for (ws_url, res) in &results {
         if let Err(err) = res {
             tracing::warn!(

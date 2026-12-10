@@ -223,26 +223,43 @@ impl GridSettings {
         let available_w = self.display.screen_width.saturating_sub(total_margin_x);
         let available_h = self.display.screen_height.saturating_sub(total_margin_y);
 
-        let raw_w = available_w / cols;
-        let raw_h = available_h / rows;
-        let slot_w = if available_w > 0 && available_w < cols * 200 {
-            raw_w.max(1)
-        } else {
-            raw_w.max(200)
-        };
-        let slot_h = if available_h > 0 && available_h < rows * 150 {
-            raw_h.max(1)
-        } else {
-            raw_h.max(150)
-        };
+        let (slot_w, slot_h, base_x, base_y) =
+            if margin == 0 && available_w >= cols * 200 && available_h >= rows * 150 {
+                let x0 = (col * available_w) / cols;
+                let x1 = ((col + 1) * available_w) / cols;
+                let y0 = (row * available_h) / rows;
+                let y1 = ((row + 1) * available_h) / rows;
+                (
+                    x1 - x0,
+                    y1 - y0,
+                    self.display.offset_x + x0 as i32,
+                    self.display.offset_y + y0 as i32,
+                )
+            } else {
+                let raw_w = available_w / cols;
+                let raw_h = available_h / rows;
+                let slot_w = if available_w > 0 && available_w < cols * 200 {
+                    raw_w.max(1)
+                } else {
+                    raw_w.max(200)
+                };
+                let slot_h = if available_h > 0 && available_h < rows * 150 {
+                    raw_h.max(1)
+                } else {
+                    raw_h.max(150)
+                };
+                (
+                    slot_w,
+                    slot_h,
+                    self.display.offset_x + (margin + col * (slot_w + margin)) as i32,
+                    self.display.offset_y + (margin + row * (slot_h + margin)) as i32,
+                )
+            };
 
         // Cascade overflowing windows (+32px) so titlebars remain visible instead of hiding slot 0.
         let cascade_offset = (layer as i32).saturating_mul(32);
         let max_cascade_x = available_w.saturating_sub(slot_w) as i32;
         let max_cascade_y = available_h.saturating_sub(slot_h) as i32;
-
-        let base_x = self.display.offset_x + (margin + col * (slot_w + margin)) as i32;
-        let base_y = self.display.offset_y + (margin + row * (slot_h + margin)) as i32;
 
         let pos_x = base_x + cascade_offset.min(max_cascade_x.max(0));
         let pos_y = base_y + cascade_offset.min(max_cascade_y.max(0));
@@ -956,5 +973,32 @@ mod tests {
                 y + h as i32
             );
         }
+    }
+
+    #[test]
+    fn test_bounds_in_grid_zero_margin_distributes_remainder_pixels() {
+        let mut grid = GridSettings {
+            mode: "fixed".to_string(),
+            matrix: GridMatrix {
+                columns: 3,
+                rows: 3,
+            },
+            ..Default::default()
+        };
+        grid.display.screen_width = 1366;
+        grid.display.screen_height = 769;
+        grid.display.margin = 0;
+
+        let widths: Vec<u32> = (0..3)
+            .map(|col| grid.calculate_slot_bounds(col).2)
+            .collect();
+        assert_eq!(widths.iter().sum::<u32>(), 1366);
+        assert_eq!(grid.calculate_slot_bounds(2).0 + widths[2] as i32, 1366);
+
+        let heights: Vec<u32> = (0..3)
+            .map(|row| grid.calculate_slot_bounds(row * 3).3)
+            .collect();
+        assert_eq!(heights.iter().sum::<u32>(), 769);
+        assert_eq!(grid.calculate_slot_bounds(6).1 + heights[2] as i32, 769);
     }
 }

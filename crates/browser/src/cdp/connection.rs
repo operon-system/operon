@@ -282,6 +282,66 @@ impl CdpConnection {
             && check("height", i64::from(height))
     }
 
+    /// Expands target CDP `(left, top, width, height)` by physical invisible Windows DWM frame
+    /// borders converted into the window's effective CDP DIP units so visible frames align seamlessly.
+    pub(crate) fn expand_bounds_for_frame_insets(
+        left: i32,
+        top: i32,
+        width: u32,
+        height: u32,
+        phys_insets: (i32, i32, i32, i32),
+        cdp_scale: f64,
+    ) -> (i32, i32, u32, u32) {
+        let scale = if cdp_scale.is_finite() && cdp_scale > 0.1 {
+            cdp_scale
+        } else {
+            1.0
+        };
+        let to_dip = |px: i32| (f64::from(px.clamp(0, 32)) / scale).round() as i32;
+        let (dl, dt, dr, db) = (
+            to_dip(phys_insets.0),
+            to_dip(phys_insets.1),
+            to_dip(phys_insets.2),
+            to_dip(phys_insets.3),
+        );
+        (
+            left - dl,
+            top - dt,
+            width.saturating_add((dl + dr).max(0) as u32),
+            height.saturating_add((dt + db).max(0) as u32),
+        )
+    }
+
+    fn compensate_platform_frame_bounds(
+        left: i32,
+        top: i32,
+        width: u32,
+        height: u32,
+        pid: Option<u32>,
+        cdp_scale_override: Option<f64>,
+    ) -> (i32, i32, u32, u32) {
+        #[cfg(target_os = "windows")]
+        {
+            let (phys_insets, os_scale) = win_frame::query_frame_insets_and_scale(pid);
+            let effective_scale = cdp_scale_override
+                .filter(|v| v.is_finite() && *v > 0.1)
+                .unwrap_or(os_scale);
+            Self::expand_bounds_for_frame_insets(
+                left,
+                top,
+                width,
+                height,
+                phys_insets,
+                effective_scale,
+            )
+        }
+        #[cfg(not(target_os = "windows"))]
+        {
+            let _ = (pid, cdp_scale_override);
+            (left, top, width, height)
+        }
+    }
+
     pub(crate) fn verify_window_bounds_within_tolerance(
         actual_bounds: &Value,
         left: i32,
@@ -319,6 +379,21 @@ impl CdpConnection {
         top: i32,
         width: u32,
         height: u32,
+    ) -> Result<(), String> {
+        self.set_browser_window_bounds_with_pid(left, top, width, height, None, None)
+            .await
+    }
+
+    /// Variant of [`Self::set_browser_window_bounds`] that also compensates for platform-specific
+    /// invisible resize borders (e.g. Windows DWM drop-shadow insets) using the owning `pid`.
+    pub async fn set_browser_window_bounds_with_pid(
+        &self,
+        left: i32,
+        top: i32,
+        width: u32,
+        height: u32,
+        pid: Option<u32>,
+        cdp_scale_override: Option<f64>,
     ) -> Result<(), String> {
         let mut target_id = None;
         for attempt in 0..3 {
@@ -382,6 +457,15 @@ impl CdpConnection {
             }
         }
 
+        let (left, top, width, height) = Self::compensate_platform_frame_bounds(
+            left,
+            top,
+            width,
+            height,
+            pid,
+            cdp_scale_override,
+        );
+
         let bounds_payload = serde_json::json!({
             "windowId": window_id,
             "bounds": {
@@ -428,6 +512,18 @@ impl CdpConnection {
     }
 }
 
+/// Target window geometry & optional host PID/scale context for CDP teleportation.
+#[derive(Debug, Clone)]
+pub struct WindowTeleportTarget {
+    pub ws_url: String,
+    pub left: i32,
+    pub top: i32,
+    pub width: u32,
+    pub height: u32,
+    pub pid: Option<u32>,
+    pub cdp_scale_override: Option<f64>,
+}
+
 /// Connects to `ws_url` and teleports that Chromium window to exact bounds.
 pub async fn teleport_browser_window(
     ws_url: &str,
@@ -436,11 +532,24 @@ pub async fn teleport_browser_window(
     width: u32,
     height: u32,
 ) -> Result<(), String> {
+    teleport_browser_window_with_pid(ws_url, left, top, width, height, None, None).await
+}
+
+/// Connects to `ws_url` and teleports that Chromium window, compensating platform DWM insets.
+pub async fn teleport_browser_window_with_pid(
+    ws_url: &str,
+    left: i32,
+    top: i32,
+    width: u32,
+    height: u32,
+    pid: Option<u32>,
+    cdp_scale_override: Option<f64>,
+) -> Result<(), String> {
     if ws_url.trim().is_empty() || ws_url.starts_with("zero-port") {
         return Ok(());
     }
     let conn = CdpConnection::connect(ws_url).await?;
-    conn.set_browser_window_bounds(left, top, width, height)
+    conn.set_browser_window_bounds_with_pid(left, top, width, height, pid, cdp_scale_override)
         .await
 }
 
@@ -448,11 +557,39 @@ pub async fn teleport_browser_window(
 pub async fn teleport_browser_windows_batch(
     targets: Vec<(String, i32, i32, u32, u32)>,
 ) -> Vec<(String, Result<(), String>)> {
+    let items = targets
+        .into_iter()
+        .map(|(ws_url, left, top, width, height)| WindowTeleportTarget {
+            ws_url,
+            left,
+            top,
+            width,
+            height,
+            pid: None,
+            cdp_scale_override: None,
+        })
+        .collect();
+    teleport_browser_windows_targets(items).await
+}
+
+/// Teleports multiple running Chromium sessions using per-window PID and DPR metadata.
+pub async fn teleport_browser_windows_targets(
+    targets: Vec<WindowTeleportTarget>,
+) -> Vec<(String, Result<(), String>)> {
     let mut join_set = tokio::task::JoinSet::new();
-    for (ws_url, left, top, width, height) in targets {
+    for target in targets {
         join_set.spawn(async move {
-            let res = teleport_browser_window(&ws_url, left, top, width, height).await;
-            (ws_url, res)
+            let res = teleport_browser_window_with_pid(
+                &target.ws_url,
+                target.left,
+                target.top,
+                target.width,
+                target.height,
+                target.pid,
+                target.cdp_scale_override,
+            )
+            .await;
+            (target.ws_url, res)
         });
     }
     let mut results = Vec::new();
@@ -462,6 +599,197 @@ pub async fn teleport_browser_windows_batch(
         }
     }
     results
+}
+
+#[cfg(target_os = "windows")]
+mod win_frame {
+    use std::ffi::c_void;
+    use std::mem::size_of;
+    use std::os::raw::c_char;
+
+    type Hwnd = *mut c_void;
+    type HModule = *mut c_void;
+    type FarProc = *const c_void;
+    type EnumWindowsProc = unsafe extern "system" fn(Hwnd, isize) -> i32;
+    type DwmGetWindowAttributeFn = unsafe extern "system" fn(Hwnd, u32, *mut Rect, u32) -> i32;
+    type GetDpiForWindowFn = unsafe extern "system" fn(Hwnd) -> u32;
+
+    const DWMWA_EXTENDED_FRAME_BOUNDS: u32 = 9;
+    const SM_CXSIZEFRAME: i32 = 32;
+    const SM_CXPADDEDBORDER: i32 = 92;
+    const DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2: isize = -4;
+
+    #[repr(C)]
+    #[derive(Clone, Copy)]
+    struct Rect {
+        left: i32,
+        top: i32,
+        right: i32,
+        bottom: i32,
+    }
+
+    #[link(name = "user32")]
+    unsafe extern "system" {
+        fn EnumWindows(lp_enum_func: EnumWindowsProc, l_param: isize) -> i32;
+        fn GetWindowThreadProcessId(hwnd: Hwnd, lpdw_process_id: *mut u32) -> u32;
+        fn IsWindowVisible(hwnd: Hwnd) -> i32;
+        fn IsIconic(hwnd: Hwnd) -> i32;
+        fn GetWindowRect(hwnd: Hwnd, lp_rect: *mut Rect) -> i32;
+        fn GetSystemMetrics(n_index: i32) -> i32;
+        fn SetThreadDpiAwarenessContext(dpi_context: *mut c_void) -> *mut c_void;
+    }
+
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn LoadLibraryA(lp_lib_file_name: *const c_char) -> HModule;
+        fn GetProcAddress(h_module: HModule, lp_proc_name: *const c_char) -> FarProc;
+    }
+
+    struct DpiScope(*mut c_void);
+
+    impl Drop for DpiScope {
+        fn drop(&mut self) {
+            if !self.0.is_null() {
+                unsafe {
+                    SetThreadDpiAwarenessContext(self.0);
+                }
+            }
+        }
+    }
+
+    struct FindWindowCtx {
+        pid: u32,
+        best_hwnd: Hwnd,
+        best_area: i64,
+        best_rect: Rect,
+    }
+
+    unsafe extern "system" fn enum_cb(hwnd: Hwnd, l_param: isize) -> i32 {
+        let ctx = unsafe { &mut *(l_param as *mut FindWindowCtx) };
+        if unsafe { IsWindowVisible(hwnd) == 0 || IsIconic(hwnd) != 0 } {
+            return 1;
+        }
+        let mut wpid: u32 = 0;
+        unsafe { GetWindowThreadProcessId(hwnd, &mut wpid) };
+        if wpid != ctx.pid {
+            return 1;
+        }
+        let mut rect = Rect {
+            left: 0,
+            top: 0,
+            right: 0,
+            bottom: 0,
+        };
+        if unsafe { GetWindowRect(hwnd, &mut rect) } == 0 {
+            return 1;
+        }
+        let w = i64::from(rect.right - rect.left);
+        let h = i64::from(rect.bottom - rect.top);
+        if w > 100 && h > 100 {
+            let area = w.saturating_mul(h);
+            if area > ctx.best_area {
+                ctx.best_area = area;
+                ctx.best_hwnd = hwnd;
+                ctx.best_rect = rect;
+            }
+        }
+        1
+    }
+
+    pub fn query_frame_insets_and_scale(pid: Option<u32>) -> ((i32, i32, i32, i32), f64) {
+        let prev_ctx = unsafe {
+            SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2 as *mut c_void)
+        };
+        let _guard = DpiScope(prev_ctx);
+
+        let fallback_border = unsafe {
+            (GetSystemMetrics(SM_CXSIZEFRAME) + GetSystemMetrics(SM_CXPADDEDBORDER)).clamp(0, 16)
+        };
+        let fallback_insets = (fallback_border, 0, fallback_border, fallback_border);
+
+        let Some(target_pid) = pid.filter(|&p| p > 0) else {
+            return (fallback_insets, 1.0);
+        };
+
+        let mut ctx = FindWindowCtx {
+            pid: target_pid,
+            best_hwnd: std::ptr::null_mut(),
+            best_area: 0,
+            best_rect: Rect {
+                left: 0,
+                top: 0,
+                right: 0,
+                bottom: 0,
+            },
+        };
+        unsafe {
+            EnumWindows(enum_cb, &mut ctx as *mut FindWindowCtx as isize);
+        }
+        if ctx.best_hwnd.is_null() {
+            return (fallback_insets, 1.0);
+        }
+
+        let os_scale = unsafe {
+            let user32 = LoadLibraryA(c"user32.dll".as_ptr());
+            let proc_addr = if user32.is_null() {
+                std::ptr::null()
+            } else {
+                GetProcAddress(user32, c"GetDpiForWindow".as_ptr())
+            };
+            if proc_addr.is_null() {
+                1.0
+            } else {
+                let get_dpi = std::mem::transmute::<FarProc, GetDpiForWindowFn>(proc_addr);
+                let dpi = get_dpi(ctx.best_hwnd);
+                if dpi >= 72 {
+                    f64::from(dpi) / 96.0
+                } else {
+                    1.0
+                }
+            }
+        };
+
+        let dwm_insets = unsafe {
+            let dwmapi = LoadLibraryA(c"dwmapi.dll".as_ptr());
+            let proc_addr = if dwmapi.is_null() {
+                std::ptr::null()
+            } else {
+                GetProcAddress(dwmapi, c"DwmGetWindowAttribute".as_ptr())
+            };
+            if proc_addr.is_null() {
+                None
+            } else {
+                let dwm_get = std::mem::transmute::<FarProc, DwmGetWindowAttributeFn>(proc_addr);
+                let mut ext = Rect {
+                    left: 0,
+                    top: 0,
+                    right: 0,
+                    bottom: 0,
+                };
+                let hr = dwm_get(
+                    ctx.best_hwnd,
+                    DWMWA_EXTENDED_FRAME_BOUNDS,
+                    &mut ext,
+                    size_of::<Rect>() as u32,
+                );
+                if hr == 0 {
+                    let l = (ext.left - ctx.best_rect.left).clamp(0, 32);
+                    let t = (ext.top - ctx.best_rect.top).clamp(0, 32);
+                    let r = (ctx.best_rect.right - ext.right).clamp(0, 32);
+                    let b = (ctx.best_rect.bottom - ext.bottom).clamp(0, 32);
+                    if l > 0 || r > 0 || b > 0 {
+                        Some((l, t, r, b))
+                    } else {
+                        None
+                    }
+                } else {
+                    None
+                }
+            }
+        };
+
+        (dwm_insets.unwrap_or(fallback_insets), os_scale)
+    }
 }
 
 #[cfg(test)]
@@ -524,6 +852,26 @@ mod tests {
                 .unwrap_err();
         assert!(err.contains("requested 320x172"));
         assert!(err.contains("actual 508x172"));
+    }
+
+    #[test]
+    fn test_expand_bounds_for_frame_insets() {
+        assert_eq!(
+            CdpConnection::expand_bounds_for_frame_insets(0, 0, 960, 516, (7, 0, 7, 7), 1.0),
+            (-7, 0, 974, 523)
+        );
+        assert_eq!(
+            CdpConnection::expand_bounds_for_frame_insets(960, 0, 960, 516, (8, 0, 8, 8), 1.0),
+            (952, 0, 976, 524)
+        );
+        assert_eq!(
+            CdpConnection::expand_bounds_for_frame_insets(0, 413, 768, 413, (8, 0, 8, 8), 1.25),
+            (-6, 413, 780, 419)
+        );
+        assert_eq!(
+            CdpConnection::expand_bounds_for_frame_insets(0, 0, 960, 516, (0, 0, 0, 0), 1.0),
+            (0, 0, 960, 516)
+        );
     }
 
     #[test]

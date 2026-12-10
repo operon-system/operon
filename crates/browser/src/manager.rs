@@ -263,8 +263,16 @@ impl BrowserManager {
         }
 
         if let Some((left, top, width, height)) = self.options.window_bounds
-            && let Err(err) =
-                crate::cdp::teleport_browser_window(&ws_url, left, top, width, height).await
+            && let Err(err) = crate::cdp::teleport_browser_window_with_pid(
+                &ws_url,
+                left,
+                top,
+                width,
+                height,
+                pid_opt,
+                window_scale_factor,
+            )
+            .await
         {
             tracing::debug!(
                 "[BrowserManager] Initial CDP window teleport skipped for {}: {}",
