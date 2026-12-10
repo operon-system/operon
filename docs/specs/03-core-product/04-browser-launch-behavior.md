@@ -56,7 +56,7 @@ Eliminate dead ends, silent hangs, and confusing technical errors when an operat
 
 ### Group E — Offline Daemon, Manual Window Close & Crash Hygiene
 
-- **BR-10 (Honest Offline Feedback — Partial):** `@operon/browsers` renders an actionable **"Operon daemon unreachable"** state with **`Retry`**; `@operon/tasks` blocks edits with an error toast when offline.
+- **BR-10 (Non-Blocking Offline Tables — Implemented):** `@operon/browsers` and `@operon/tasks` always render their standard UI and empty table states when the local `daemon` is offline, letting API requests fail normally while status bar indicators show service health.
 - **BR-11 (Manual Window `X` Close & Crash Cleanup — Implemented):** Closing a browser window via the OS titlebar frees its `proxy forwarder` and `window grid` slot, runs volatile stop cache cleanup when enabled (preserving cookies), records session stop, and flips UI status back to `Stopped`.
 - **BR-12 (UI Independent From Sessions — Implemented):** Refreshing or closing Console / Desktop leaves running `browser sessions` alive; reopening re-syncs live status.
 
