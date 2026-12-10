@@ -684,6 +684,147 @@ pub async fn update_browser(
     }))
 }
 
+struct PreparedBrowserPatch {
+    name: Option<String>,
+    group_name: Option<Option<String>>,
+    tags: Option<Vec<String>>,
+    user_agent: Option<Option<String>>,
+    timezone: Option<Option<String>>,
+    proxy: Option<Option<String>>,
+    proxy_id: Option<Option<String>>,
+    extensions: Option<Vec<String>>,
+    preset_fp: Option<crate::infrastructure::db::FingerprintConfig>,
+    startup_flags: Option<Vec<String>>,
+    startup_urls: Option<Vec<String>>,
+    runtime_version: Option<Option<String>>,
+}
+
+impl PreparedBrowserPatch {
+    fn from_request(data_dir: &str, req: PatchBrowserRequest) -> Result<Self, ApiError> {
+        let name = match req.name {
+            Some(ref raw) => Some(validate_name(raw)?),
+            None => None,
+        };
+        let proxy = match req.proxy {
+            None => None,
+            Some(None) => Some(None),
+            Some(Some(ref raw)) => Some(seal_validated_proxy(data_dir, Some(raw))?.1),
+        };
+        let startup_flags = match req.startup_flags {
+            Some(ref raw) => Some(sanitize_startup_flags(raw)?),
+            None => None,
+        };
+        let tags = req.tags.as_deref().map(normalize_tags);
+        let extensions = req.extensions.as_deref().map(normalize_extensions);
+        let ua_owned = trim_patch_opt_str(req.user_agent);
+        let timezone = trim_patch_opt_str(req.timezone);
+        let group_name = trim_patch_opt_str(req.group_name);
+        let proxy_id = trim_patch_opt_str(req.proxy_id);
+        let runtime_version = trim_patch_opt_str(req.runtime_version);
+        let startup_urls = normalize_startup_urls(req.startup_urls);
+        let (preset_ua, preset_fp) = apply_preset_config(
+            req.preset.as_deref(),
+            ua_owned.clone().flatten(),
+            req.fingerprint_config,
+        )?;
+        let user_agent = if req.preset.is_some() {
+            Some(preset_ua)
+        } else {
+            ua_owned
+        };
+        Ok(Self {
+            name,
+            group_name,
+            tags,
+            user_agent,
+            timezone,
+            proxy,
+            proxy_id,
+            extensions,
+            preset_fp,
+            startup_flags,
+            startup_urls,
+            runtime_version,
+        })
+    }
+}
+
+fn merge_batch_tags(
+    existing: &[String],
+    incoming: Option<&[String]>,
+    mode: BatchTagsMode,
+) -> Option<Vec<String>> {
+    let items = incoming?;
+    let merged = match mode {
+        BatchTagsMode::Replace => items.to_vec(),
+        BatchTagsMode::Append => {
+            let mut combined = existing.to_vec();
+            for tag in items {
+                if !combined.iter().any(|t| t == tag) {
+                    combined.push(tag.clone());
+                }
+            }
+            combined
+        }
+        BatchTagsMode::Remove => existing
+            .iter()
+            .filter(|tag| !items.iter().any(|r| r == *tag))
+            .cloned()
+            .collect(),
+    };
+    Some(merged)
+}
+
+fn apply_prepared_patch_in_db(
+    db: &crate::infrastructure::db::OperonDb,
+    id: &str,
+    prepared: &PreparedBrowserPatch,
+    tags_mode: BatchTagsMode,
+) -> Result<Option<crate::infrastructure::db::Browser>, ApiError> {
+    let Some(existing) = db
+        .browsers()
+        .get_browser(id)
+        .map_err(|e| ApiError::DatabaseError(e.to_string()))?
+    else {
+        return Ok(None);
+    };
+
+    let merged_fp = match prepared.preset_fp.as_ref() {
+        Some(incoming) => Some(merge_fingerprint_config(
+            &existing.fingerprint_config,
+            incoming.clone(),
+        )?),
+        None => None,
+    };
+    let next_tags = merge_batch_tags(&existing.tags, prepared.tags.as_deref(), tags_mode);
+
+    db.browsers()
+        .patch_browser(
+            id,
+            &PatchBrowserRecord {
+                name: prepared.name.as_deref(),
+                group_name: prepared.group_name.as_ref().map(|o| o.as_deref()),
+                tags: next_tags.as_deref(),
+                user_agent: prepared.user_agent.as_ref().map(|o| o.as_deref()),
+                timezone: prepared.timezone.as_ref().map(|o| o.as_deref()),
+                proxy: prepared.proxy.as_ref().map(|o| o.as_deref()),
+                proxy_id: prepared.proxy_id.as_ref().map(|o| o.as_deref()),
+                extensions: prepared.extensions.as_deref(),
+                fingerprint_config: merged_fp.as_ref(),
+                startup_flags: prepared.startup_flags.as_deref(),
+                startup_urls: prepared.startup_urls.as_deref(),
+                runtime_version: prepared.runtime_version.as_ref().map(|o| o.as_deref()),
+            },
+        )
+        .map_err(|e| ApiError::DatabaseError(e.to_string()))?;
+
+    let updated = db
+        .browsers()
+        .get_browser(id)
+        .map_err(|e| ApiError::DatabaseError(e.to_string()))?;
+    Ok(updated)
+}
+
 #[utoipa::path(
     tag = "Browsers",
     patch,
@@ -710,82 +851,16 @@ pub async fn patch_browser(
         return Err(ApiError::BadRequest("Invalid browser ID".to_string()));
     }
 
-    let name_opt = match req.name {
-        Some(ref raw) => Some(validate_name(raw)?),
-        None => None,
-    };
-    let proxy_opt = match req.proxy {
-        None => None,
-        Some(None) => Some(None),
-        Some(Some(ref raw)) => Some(seal_validated_proxy(&state.config.data_dir, Some(raw))?.1),
-    };
-    let flags_opt = match req.startup_flags {
-        Some(ref raw) => Some(sanitize_startup_flags(raw)?),
-        None => None,
-    };
-    let tags_opt = req.tags.as_deref().map(normalize_tags);
-    let exts_opt = req.extensions.as_deref().map(normalize_extensions);
-
-    let ua_owned = trim_patch_opt_str(req.user_agent);
-    let tz_owned = trim_patch_opt_str(req.timezone);
-    let grp_owned = trim_patch_opt_str(req.group_name);
-    let proxy_id_owned = trim_patch_opt_str(req.proxy_id);
-    let runtime_ver_owned = trim_patch_opt_str(req.runtime_version);
-    let urls_opt = normalize_startup_urls(req.startup_urls);
-    let (preset_ua, preset_fp) = apply_preset_config(
-        req.preset.as_deref(),
-        ua_owned.clone().flatten(),
-        req.fingerprint_config,
-    )?;
-    let final_ua_owned = if req.preset.is_some() {
-        Some(preset_ua)
-    } else {
-        ua_owned
-    };
-
+    let prepared = PreparedBrowserPatch::from_request(&state.config.data_dir, req)?;
     let id_clone = id.clone();
     let (updated, settings) = state
         .db
         .write(move |db| {
-            let existing = db
-                .browsers()
-                .get_browser(&id_clone)
-                .map_err(|e| ApiError::DatabaseError(e.to_string()))?
-                .ok_or_else(|| ApiError::NotFound(format!("Browser '{}' not found", id_clone)))?;
-
-            let merged_fp = match preset_fp {
-                Some(incoming) => Some(merge_fingerprint_config(
-                    &existing.fingerprint_config,
-                    incoming,
-                )?),
-                None => None,
-            };
-
-            db.browsers()
-                .patch_browser(
-                    &id_clone,
-                    &PatchBrowserRecord {
-                        name: name_opt.as_deref(),
-                        group_name: grp_owned.as_ref().map(|o| o.as_deref()),
-                        tags: tags_opt.as_deref(),
-                        user_agent: final_ua_owned.as_ref().map(|o| o.as_deref()),
-                        timezone: tz_owned.as_ref().map(|o| o.as_deref()),
-                        proxy: proxy_opt.as_ref().map(|o| o.as_deref()),
-                        proxy_id: proxy_id_owned.as_ref().map(|o| o.as_deref()),
-                        extensions: exts_opt.as_deref(),
-                        fingerprint_config: merged_fp.as_ref(),
-                        startup_flags: flags_opt.as_deref(),
-                        startup_urls: urls_opt.as_deref(),
-                        runtime_version: runtime_ver_owned.as_ref().map(|o| o.as_deref()),
-                    },
-                )
-                .map_err(|e| ApiError::DatabaseError(e.to_string()))?;
-
-            let record = db
-                .browsers()
-                .get_browser(&id_clone)
-                .map_err(|e| ApiError::DatabaseError(e.to_string()))?
-                .ok_or_else(|| ApiError::NotFound(format!("Browser '{}' not found", id_clone)))?;
+            let record =
+                apply_prepared_patch_in_db(db, &id_clone, &prepared, BatchTagsMode::Replace)?
+                    .ok_or_else(|| {
+                        ApiError::NotFound(format!("Browser '{}' not found", id_clone))
+                    })?;
             let settings = db.settings().get_settings().unwrap_or_default();
             Ok((record, settings))
         })
@@ -1571,6 +1646,137 @@ pub async fn batch_delete_browsers(
         skipped,
         errors,
     })
+}
+
+const MAX_BATCH_PATCH_IDS: usize = 500;
+
+#[derive(Debug, Serialize, Deserialize, ToSchema, Clone, Copy, PartialEq, Eq, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum BatchTagsMode {
+    #[default]
+    Replace,
+    Append,
+    Remove,
+}
+
+#[derive(Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct BatchPatchBrowsersRequest {
+    pub ids: Vec<String>,
+    #[serde(default)]
+    pub tags_mode: BatchTagsMode,
+    pub patch: PatchBrowserRequest,
+}
+
+#[derive(Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct BatchPatchBrowsersResponse {
+    pub updated: Vec<BrowserResponse>,
+    pub skipped: Vec<BatchDeleteFailure>,
+    pub errors: Vec<BatchDeleteFailure>,
+}
+
+#[utoipa::path(
+    tag = "Browsers",
+    post,
+    path = "/api/v1/browsers/batch/patch",
+    operation_id = "batch_patch_browsers",
+    summary = "Batch partially update multiple browser profiles",
+    description = "Applies a validated partial patch to multiple profiles inside one SQLite write transaction while preserving omitted fields.",
+    request_body = BatchPatchBrowsersRequest,
+    responses(
+        (status = 200, description = "Batch patch summary", body = BatchPatchBrowsersResponse),
+        (status = 400, description = "Invalid batch size or patch fields", body = crate::core::error::ApiErrorResponse)
+    )
+)]
+pub async fn batch_patch_browsers(
+    State(state): State<AppState>,
+    Json(req): Json<BatchPatchBrowsersRequest>,
+) -> Result<Json<BatchPatchBrowsersResponse>, ApiError> {
+    if req.ids.is_empty() || req.ids.len() > MAX_BATCH_PATCH_IDS {
+        return Err(ApiError::BadRequest(format!(
+            "Batch patch requires between 1 and {} profile IDs",
+            MAX_BATCH_PATCH_IDS
+        )));
+    }
+
+    let prepared = PreparedBrowserPatch::from_request(&state.config.data_dir, req.patch)?;
+    let tags_mode = req.tags_mode;
+
+    let mut seen = std::collections::HashSet::new();
+    let mut unique_ids = Vec::with_capacity(req.ids.len());
+    for raw_id in req.ids {
+        if seen.insert(raw_id.clone()) {
+            unique_ids.push(raw_id);
+        }
+    }
+
+    let (records, mut skipped, errors, settings) = state
+        .db
+        .write(move |db| {
+            let mut updated_records = Vec::new();
+            let mut skipped_list = Vec::new();
+            let mut error_list = Vec::new();
+            let settings = db.settings().get_settings().unwrap_or_default();
+
+            for id in unique_ids {
+                if !is_valid_id(&id) {
+                    skipped_list.push(BatchDeleteFailure {
+                        id,
+                        reason: "Invalid browser ID".to_string(),
+                    });
+                    continue;
+                }
+                match apply_prepared_patch_in_db(db, &id, &prepared, tags_mode) {
+                    Ok(Some(rec)) => updated_records.push(rec),
+                    Ok(None) => skipped_list.push(BatchDeleteFailure {
+                        reason: format!("Browser '{}' not found", id),
+                        id,
+                    }),
+                    Err(e) => error_list.push(BatchDeleteFailure {
+                        id,
+                        reason: e.to_string(),
+                    }),
+                }
+            }
+            Ok((updated_records, skipped_list, error_list, settings))
+        })
+        .await?;
+
+    let registry_snapshot = browser_registry().read().await.clone();
+    let connected_snapshot = connected_browsers().read().await.clone();
+    let sessions_snapshot = crate::core::browser::manager::browser_sessions()
+        .read()
+        .await
+        .clone();
+
+    let mut sys = sysinfo::System::new();
+    sys.refresh_processes(sysinfo::ProcessesToUpdate::All, false);
+
+    let mut updated = Vec::with_capacity(records.len());
+    for rec in records {
+        emit_browser_event(&state, "update", &rec.id, &rec.workspace_id, None);
+        let is_running = registry_snapshot
+            .get(&rec.id)
+            .is_some_and(|&pid| sys.process(sysinfo::Pid::from_u32(pid)).is_some())
+            || connected_snapshot.contains(&rec.id);
+        let sess = sessions_snapshot.get(&rec.id);
+        updated.push(build_browser_response(
+            rec,
+            &settings,
+            is_running,
+            sess,
+            None,
+            &state.config.data_dir,
+        ));
+    }
+
+    skipped.shrink_to_fit();
+    Ok(Json(BatchPatchBrowsersResponse {
+        updated,
+        skipped,
+        errors,
+    }))
 }
 
 #[derive(Deserialize, IntoParams, Default)]

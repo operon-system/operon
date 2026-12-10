@@ -7,11 +7,12 @@ use crate::api::handlers::browser_ops::{
 };
 use crate::api::handlers::browsers::{
     auto_detect_browsers, batch_create_browsers, batch_delete_browser_activity,
-    batch_delete_browsers, clear_browser_activity, clear_workspace_browser_activity, clone_browser,
-    create_browser, delete_browser, get_browser_detail, get_browsers, import_csv,
-    list_browser_activity, list_workspace_browser_activity, move_browser, patch_browser,
-    probe_browser_proxy, set_default_browser, sideload_extension, start_browser, stop_browser,
-    tile_browser_windows, unbind_browser, update_browser, update_browser_extensions,
+    batch_delete_browsers, batch_patch_browsers, clear_browser_activity,
+    clear_workspace_browser_activity, clone_browser, create_browser, delete_browser,
+    get_browser_detail, get_browsers, import_csv, list_browser_activity,
+    list_workspace_browser_activity, move_browser, patch_browser, probe_browser_proxy,
+    set_default_browser, sideload_extension, start_browser, stop_browser, tile_browser_windows,
+    unbind_browser, update_browser, update_browser_extensions,
 };
 use crate::api::handlers::chat::{
     add_chat_checkpoint, create_chat_thread, delete_chat_thread, get_chat_thread_state,
@@ -113,6 +114,7 @@ use utoipa_swagger_ui::SwaggerUi;
         crate::api::handlers::browsers::probe_browser_proxy,
         crate::api::handlers::browsers::batch_create_browsers,
         crate::api::handlers::browsers::batch_delete_browsers,
+        crate::api::handlers::browsers::batch_patch_browsers,
         crate::api::handlers::browsers::start_browser,
         crate::api::handlers::browsers::stop_browser,
         crate::api::handlers::browsers::tile_browser_windows,
@@ -212,6 +214,9 @@ use utoipa_swagger_ui::SwaggerUi;
             crate::api::handlers::browsers::BatchDeleteBrowsersRequest,
             crate::api::handlers::browsers::BatchDeleteFailure,
             crate::api::handlers::browsers::BatchDeleteBrowsersResponse,
+            crate::api::handlers::browsers::BatchTagsMode,
+            crate::api::handlers::browsers::BatchPatchBrowsersRequest,
+            crate::api::handlers::browsers::BatchPatchBrowsersResponse,
             crate::api::handlers::browsers::UpdateExtensionsRequest,
             crate::api::handlers::browsers::DeleteBrowserResponse,
             crate::api::handlers::browsers::GridWorkArea,
@@ -385,6 +390,7 @@ pub fn create_router(state: crate::AppState) -> Router {
         .route("/browsers/proxy/probe", post(probe_browser_proxy))
         .route("/browsers/batch", post(batch_create_browsers))
         .route("/browsers/batch/delete", post(batch_delete_browsers))
+        .route("/browsers/batch/patch", post(batch_patch_browsers))
         .route("/browsers/sessions", delete(kill_browsers))
         .route("/browsers/grid/tile", post(tile_browser_windows))
         .route(

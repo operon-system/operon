@@ -890,3 +890,110 @@ async fn test_tile_browser_windows_applies_and_persists_overrides() {
     assert_eq!(saved.grid.display.offset_x, 100);
     assert_eq!(saved.grid.display.screen_width, 1600);
 }
+
+#[tokio::test]
+async fn test_batch_patch_browsers_merges_language_tags_and_reports_skipped() {
+    let state = create_test_state();
+    seed_test_workspaces(&state, &["ws_batch_patch"]).await;
+
+    let mut custom = std::collections::BTreeMap::new();
+    custom.insert("gpuVendor".to_string(), json!("NVIDIA"));
+
+    for (id, tags) in [
+        ("bp_1", vec!["seed-tag".to_string(), "tiktok".to_string()]),
+        ("bp_2", vec!["tiktok".to_string()]),
+    ] {
+        let _ = create_browser(
+            State(state.clone()),
+            Json(CreateBrowserRequest {
+                id: Some(id.to_string()),
+                workspace_id: Some("ws_batch_patch".to_string()),
+                name: format!("Batch {id}"),
+                tags: Some(tags),
+                proxy: Some("socks5://127.0.0.1:1080".to_string()),
+                timezone: Some("America/New_York".to_string()),
+                fingerprint_config: Some(crate::infrastructure::db::FingerprintConfig {
+                    seed: Some(9001),
+                    os_platform: Some("windows".to_string()),
+                    lang: Some("en-US".to_string()),
+                    accept_lang: Some("en-US,en;q=0.9".to_string()),
+                    custom_params: Some(custom.clone()),
+                    ..Default::default()
+                }),
+                randomize: Some(false),
+                ..Default::default()
+            }),
+        )
+        .await
+        .unwrap();
+    }
+
+    // Batch patch language -> vi-VN + append tag "vietnam" while preserving timezone, seed, customParams
+    let patch_req: PatchBrowserRequest = serde_json::from_value(json!({
+        "tags": ["vietnam", "tiktok"],
+        "fingerprintConfig": {
+            "lang": "vi-VN",
+            "acceptLang": "vi-VN,vi;q=0.9,en-US;q=0.8,en;q=0.7"
+        }
+    }))
+    .unwrap();
+
+    let res = batch_patch_browsers(
+        State(state.clone()),
+        Json(BatchPatchBrowsersRequest {
+            ids: vec![
+                "bp_1".to_string(),
+                "bp_2".to_string(),
+                "bp_1".to_string(),
+                "bp_missing".to_string(),
+            ],
+            tags_mode: BatchTagsMode::Append,
+            patch: patch_req,
+        }),
+    )
+    .await
+    .unwrap();
+
+    assert_eq!(res.0.updated.len(), 2);
+    assert_eq!(res.0.skipped.len(), 1);
+    assert_eq!(res.0.skipped[0].id, "bp_missing");
+    assert!(res.0.errors.is_empty());
+
+    let p1 = res.0.updated.iter().find(|b| b.id == "bp_1").unwrap();
+    assert_eq!(p1.timezone.as_deref(), Some("America/New_York"));
+    assert_eq!(p1.tags, vec!["seed-tag", "tiktok", "vietnam"]);
+    assert_eq!(p1.fingerprint_config.seed, Some(9001));
+    assert_eq!(p1.fingerprint_config.lang.as_deref(), Some("vi-VN"));
+    assert_eq!(
+        p1.fingerprint_config.accept_lang.as_deref(),
+        Some("vi-VN,vi;q=0.9,en-US;q=0.8,en;q=0.7")
+    );
+    assert_eq!(
+        p1.fingerprint_config
+            .custom_params
+            .as_ref()
+            .and_then(|m| m.get("gpuVendor")),
+        Some(&json!("NVIDIA"))
+    );
+
+    // Batch remove tag "tiktok" without altering group/lang
+    let remove_patch: PatchBrowserRequest = serde_json::from_value(json!({
+        "tags": ["tiktok"]
+    }))
+    .unwrap();
+    let rm_res = batch_patch_browsers(
+        State(state.clone()),
+        Json(BatchPatchBrowsersRequest {
+            ids: vec!["bp_2".to_string()],
+            tags_mode: BatchTagsMode::Remove,
+            patch: remove_patch,
+        }),
+    )
+    .await
+    .unwrap();
+    assert_eq!(rm_res.0.updated[0].tags, vec!["vietnam"]);
+    assert_eq!(
+        rm_res.0.updated[0].fingerprint_config.lang.as_deref(),
+        Some("vi-VN")
+    );
+}

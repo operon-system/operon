@@ -709,6 +709,48 @@
         }
       }
     },
+    "/api/v1/browsers/batch/patch": {
+      "post": {
+        "tags": [
+          "Browsers"
+        ],
+        "summary": "Batch partially update multiple browser profiles",
+        "description": "Applies a validated partial patch to multiple profiles inside one SQLite write transaction while preserving omitted fields.",
+        "operationId": "batch_patch_browsers",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BatchPatchBrowsersRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Batch patch summary",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BatchPatchBrowsersResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid batch size or patch fields",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/browsers/drivers": {
       "get": {
         "tags": [
@@ -4806,6 +4848,63 @@
             }
           }
         }
+      },
+      "BatchPatchBrowsersRequest": {
+        "type": "object",
+        "required": [
+          "ids",
+          "patch"
+        ],
+        "properties": {
+          "ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "patch": {
+            "$ref": "#/components/schemas/PatchBrowserRequest"
+          },
+          "tagsMode": {
+            "$ref": "#/components/schemas/BatchTagsMode"
+          }
+        }
+      },
+      "BatchPatchBrowsersResponse": {
+        "type": "object",
+        "required": [
+          "updated",
+          "skipped",
+          "errors"
+        ],
+        "properties": {
+          "errors": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BatchDeleteFailure"
+            }
+          },
+          "skipped": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BatchDeleteFailure"
+            }
+          },
+          "updated": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BrowserResponse"
+            }
+          }
+        }
+      },
+      "BatchTagsMode": {
+        "type": "string",
+        "enum": [
+          "replace",
+          "append",
+          "remove"
+        ]
       },
       "BrowserActivityListResponse": {
         "type": "object",
