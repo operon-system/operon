@@ -10,3 +10,4 @@ pub mod settings;
 pub mod sse;
 pub mod system;
 pub mod tasks;
+pub mod terminal;

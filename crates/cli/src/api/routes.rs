@@ -39,6 +39,7 @@ use crate::api::handlers::system::{
 use crate::api::handlers::tasks::{
     batch_delete_tasks, bulk_update_tasks, create_task, delete_task, list_tasks, patch_task,
 };
+use crate::api::handlers::terminal::{reject_disallowed_ws_origin, terminal_ws};
 use axum::{
     Router, response::IntoResponse, routing::delete, routing::get, routing::patch, routing::post,
     routing::put,
@@ -450,7 +451,11 @@ pub fn create_router(state: crate::AppState) -> Router {
         .route_layer(axum::middleware::from_fn_with_state(
             state.clone(),
             crate::api::middleware::require_daemon_auth,
-        ));
+        ))
+        .route(
+            "/terminal/ws",
+            get(terminal_ws).route_layer(axum::middleware::from_fn(reject_disallowed_ws_origin)),
+        );
 
     let cors = CorsLayer::new()
         .allow_origin(tower_http::cors::AllowOrigin::predicate(

@@ -9,8 +9,8 @@ use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 use chrono::{DateTime, Duration, Utc};
 
-fn extract_bearer_token(req: &Request) -> Option<&str> {
-    let raw = req.headers().get(header::AUTHORIZATION)?.to_str().ok()?;
+pub(crate) fn extract_bearer_from_headers(headers: &axum::http::HeaderMap) -> Option<&str> {
+    let raw = headers.get(header::AUTHORIZATION)?.to_str().ok()?;
     let trimmed = raw.trim();
     trimmed
         .strip_prefix("Bearer ")
@@ -73,6 +73,11 @@ async fn verify_access_token(state: &AppState, bearer: &str) -> bool {
     true
 }
 
+/// Verifies a raw bearer secret against the daemon token or active SQLite access tokens.
+pub(crate) async fn verify_bearer_secret(state: &AppState, expected: &str, bearer: &str) -> bool {
+    constant_time_eq(bearer, expected) || verify_access_token(state, bearer).await
+}
+
 /// Enforces loopback daemon bearer token or persistent SQLite access token authentication on `/api/v1/*`
 /// when `AppState.daemon_token` is configured.
 pub async fn require_daemon_auth(
@@ -93,8 +98,8 @@ pub async fn require_daemon_auth(
         return next.run(req).await;
     }
 
-    if let Some(bearer) = extract_bearer_token(&req)
-        && (constant_time_eq(bearer, expected) || verify_access_token(&state, bearer).await)
+    if let Some(bearer) = extract_bearer_from_headers(req.headers())
+        && verify_bearer_secret(&state, expected, bearer).await
     {
         return next.run(req).await;
     }
