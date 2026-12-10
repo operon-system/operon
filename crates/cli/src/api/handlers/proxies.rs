@@ -213,11 +213,14 @@ pub async fn create_proxy(
                 )
             })?
             .to_string();
-        let port = req.port.ok_or_else(|| {
-            ApiError::BadRequest(
-                "Proxy port is required. Enter a port number from 1 to 65535.".to_string(),
-            )
-        })?;
+        let port = req
+            .port
+            .filter(|&p| p >= 1)
+            .ok_or_else(|| {
+                ApiError::BadRequest(
+                    "Proxy port is required. Enter a port number from 1 to 65535.".to_string(),
+                )
+            })?;
         (proto, host, port, req.username, req.password)
     };
 
@@ -303,6 +306,11 @@ pub async fn patch_proxy(
         return Err(ApiError::BadRequest("Invalid proxy protocol".to_string()));
     }
 
+    if req.port == Some(0) {
+        return Err(ApiError::BadRequest(
+            "Proxy port must be between 1 and 65535.".to_string(),
+        ));
+    }
     let tags_opt = req.tags.as_deref().map(normalize_tags);
     let store = crate::core::secrets::SecretStore::for_data_dir(&state.config.data_dir);
     let sealed_password: Option<Option<String>> = match req.password {

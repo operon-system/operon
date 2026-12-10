@@ -108,6 +108,11 @@ pub(crate) fn build_browser_response(
         .proxy
         .as_deref()
         .map(|raw| proxy_store.redact_stored_proxy_uri(raw));
+    let (resolved_dir, storage_mode, has_cookies_db) =
+        crate::core::browser::archive::inspect_profile_storage(&p.id, data_dir);
+    let user_data_dir = session
+        .map(|s| s.user_data_dir.clone())
+        .unwrap_or(resolved_dir);
 
     BrowserResponse {
         id: p.id,
@@ -134,6 +139,9 @@ pub(crate) fn build_browser_response(
         ws_url: session.map(|s| s.ws_url.clone()),
         proxy_forward_port: session.and_then(|s| s.proxy_forward_port),
         disk_size_bytes,
+        user_data_dir: Some(user_data_dir),
+        storage_mode: Some(storage_mode),
+        has_cookies_db: Some(has_cookies_db),
         active_url: None,
         active_title: None,
         tab_count: None,
@@ -313,6 +321,15 @@ pub struct BrowserResponse {
     pub proxy_forward_port: Option<u16>,
     /// Profile disk footprint in bytes (populated on detail inspect)
     pub disk_size_bytes: Option<u64>,
+    /// Local Chromium `--user-data-dir` path for this profile
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub user_data_dir: Option<String>,
+    /// On-disk persistence mode (`dir`, `zip`, or `missing`)
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub storage_mode: Option<String>,
+    /// True if a Chromium Cookies SQLite file (or non-empty archive) exists on disk
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub has_cookies_db: Option<bool>,
     /// Live URL currently active in the running Chromium session
     #[serde(skip_serializing_if = "Option::is_none")]
     pub active_url: Option<String>,

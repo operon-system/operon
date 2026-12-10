@@ -1038,6 +1038,37 @@
         }
       }
     },
+    "/api/v1/browsers/import-zip": {
+      "post": {
+        "tags": [
+          "Browsers"
+        ],
+        "summary": "Import a portable profile ZIP and re-encrypt cookies via local Chromium CDP",
+        "operationId": "import_browser_bundle",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ImportBundleRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Imported portable browser profile",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportBundleResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/browsers/presets": {
       "get": {
         "tags": [
@@ -1110,7 +1141,7 @@
           "Browsers"
         ],
         "summary": "Terminate all running browser processes",
-        "description": "Forcefully shuts down all managed browser processes, child workers, and zombie processes across all profiles.",
+        "description": "Gracefully closes managed browser sessions so cookies/storage flush cleanly, archives their directories, and sweeps any remaining zombie processes.",
         "operationId": "kill_all_browsers",
         "responses": {
           "200": {
@@ -1844,6 +1875,50 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ImportCookiesResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/browsers/{id}/export-zip": {
+      "get": {
+        "tags": [
+          "Browsers"
+        ],
+        "summary": "Export portable profile bundle (.zip) with manifest, storage, and CDP plaintext cookies",
+        "operationId": "export_browser_bundle",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Browser profile ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "includeProxy",
+            "in": "query",
+            "description": "Include unsealed proxy credentials in bundle manifest (default false)",
+            "required": false,
+            "schema": {
+              "type": [
+                "boolean",
+                "null"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Portable profile ZIP encoded in response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExportBundleResponse"
                 }
               }
             }
@@ -5137,6 +5212,13 @@
             ],
             "description": "Logical group/folder name"
           },
+          "hasCookiesDb": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "True if a Chromium Cookies SQLite file (or non-empty archive) exists on disk"
+          },
           "id": {
             "type": "string",
             "description": "Unique browser profile identifier"
@@ -5213,6 +5295,13 @@
             },
             "description": "Initial URLs opened on profile launch"
           },
+          "storageMode": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "On-disk persistence mode (`dir`, `zip`, or `missing`)"
+          },
           "tabCount": {
             "type": [
               "integer",
@@ -5245,6 +5334,13 @@
               "null"
             ],
             "description": "Custom User-Agent header string"
+          },
+          "userDataDir": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Local Chromium `--user-data-dir` path for this profile"
           },
           "workspaceId": {
             "type": "string",
@@ -6711,6 +6807,39 @@
           }
         }
       },
+      "ExportBundleResponse": {
+        "type": "object",
+        "required": [
+          "filename",
+          "sha256",
+          "sizeBytes",
+          "cookieCount",
+          "storageIncluded",
+          "zipBase64"
+        ],
+        "properties": {
+          "cookieCount": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "filename": {
+            "type": "string"
+          },
+          "sha256": {
+            "type": "string"
+          },
+          "sizeBytes": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "storageIncluded": {
+            "type": "boolean"
+          },
+          "zipBase64": {
+            "type": "string"
+          }
+        }
+      },
       "ExportCookiesResponse": {
         "type": "object",
         "required": [
@@ -7010,6 +7139,62 @@
           "message": "Daemon is running",
           "status": "ok",
           "version": "1.0.0"
+        }
+      },
+      "ImportBundleRequest": {
+        "type": "object",
+        "required": [
+          "zipBase64"
+        ],
+        "properties": {
+          "includeProxy": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "workspaceId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "zipBase64": {
+            "type": "string"
+          }
+        }
+      },
+      "ImportBundleResponse": {
+        "type": "object",
+        "required": [
+          "success",
+          "browser",
+          "importedCookies",
+          "warnings"
+        ],
+        "properties": {
+          "browser": {
+            "$ref": "#/components/schemas/BrowserResponse"
+          },
+          "importedCookies": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "success": {
+            "type": "boolean"
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
         }
       },
       "ImportCookiesRequest": {

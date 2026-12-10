@@ -124,7 +124,7 @@ where
         .map_err(|e| ApiError::Internal(format!("Ephemeral headless CDP launch failed: {}", e)))?;
 
     let result = op(ws_url).await;
-    let _ = launcher.close().await;
+    let _ = launcher.close_gracefully(3000).await;
     crate::core::browser::manager::sanitize_browser_profile(&sandbox_dir, false).await;
     if rezip_after
         && let Err(err) =
@@ -665,6 +665,291 @@ pub async fn inspect_browser_stealth(
     }))
 }
 
+use base64::Engine as _;
+
+#[derive(Deserialize, IntoParams, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct ExportBundleQuery {
+    /// Include unsealed proxy credentials in bundle manifest (default false)
+    pub include_proxy: Option<bool>,
+}
+
+#[derive(Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ExportBundleResponse {
+    pub filename: String,
+    pub sha256: String,
+    pub size_bytes: usize,
+    pub cookie_count: usize,
+    pub storage_included: bool,
+    pub zip_base64: String,
+}
+
+#[derive(Deserialize, ToSchema, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct ImportBundleRequest {
+    pub zip_base64: String,
+    pub workspace_id: Option<String>,
+    pub name: Option<String>,
+    pub include_proxy: Option<bool>,
+}
+
+#[derive(Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ImportBundleResponse {
+    pub success: bool,
+    pub browser: BrowserResponse,
+    pub imported_cookies: usize,
+    pub warnings: Vec<String>,
+}
+
+#[utoipa::path(
+    tag = "Browsers",
+    get,
+    path = "/api/v1/browsers/{id}/export-zip",
+    operation_id = "export_browser_bundle",
+    summary = "Export portable profile bundle (.zip) with manifest, storage, and CDP plaintext cookies",
+    params(
+        ("id" = String, Path, description = "Browser profile ID"),
+        ExportBundleQuery
+    ),
+    responses((status = 200, description = "Portable profile ZIP encoded in response", body = ExportBundleResponse))
+)]
+pub async fn export_browser_bundle(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    Query(query): Query<ExportBundleQuery>,
+) -> Result<Json<ExportBundleResponse>, ApiError> {
+    if !is_valid_id(&id) {
+        return Err(ApiError::BadRequest("Invalid browser ID".to_string()));
+    }
+    let id_clone = id.clone();
+    let profile = state
+        .db
+        .read(move |db| {
+            db.browsers()
+                .get_browser(&id_clone)
+                .map_err(|e| ApiError::DatabaseError(e.to_string()))?
+                .ok_or_else(|| ApiError::NotFound(format!("Browser '{}' not found", id_clone)))
+        })
+        .await?;
+
+    let is_running = {
+        let reg = crate::core::browser::manager::browser_registry()
+            .read()
+            .await;
+        let conn = browser::connected_browsers().read().await;
+        reg.contains_key(&id) || conn.contains(&id)
+    };
+    let (_, _, has_cookies_db) =
+        crate::core::browser::archive::inspect_profile_storage(&id, &state.config.data_dir);
+
+    let cookies = if is_running || has_cookies_db {
+        match with_cdp_cookie_ws(
+            &state,
+            &id,
+            profile.runtime_version.clone(),
+            |ws_url| async move {
+                browser::export_cookies_via_cdp(&ws_url)
+                    .await
+                    .map_err(|e| ApiError::Internal(format!("CDP cookie export failed: {e}")))
+            },
+        )
+        .await
+        {
+            Ok(list) => list,
+            Err(err) => {
+                tracing::warn!(browser_id = %id, error = %err, "Portable cookie extraction skipped; packing profile directory only");
+                Vec::new()
+            }
+        }
+    } else {
+        Vec::new()
+    };
+
+    let rezip_after = if !is_running {
+        prepare_cookie_profile_archive(&id, &state.config.data_dir).await?
+    } else {
+        false
+    };
+    let profile_dir =
+        crate::core::browser::portable_bundle::resolve_profile_dir_sync(&id, &state.config.data_dir);
+
+    let data_dir = state.config.data_dir.clone();
+    let include_proxy = query.include_proxy.unwrap_or(false);
+    let packed = tokio::task::spawn_blocking(move || {
+        crate::core::browser::portable_bundle::pack_portable_bundle(
+            &profile,
+            &data_dir,
+            profile_dir.as_deref(),
+            &cookies,
+            include_proxy,
+        )
+    })
+    .await
+    .map_err(|e| ApiError::Internal(format!("Bundle pack task failed: {e}")))??;
+
+    if rezip_after
+        && let Err(err) =
+            crate::core::browser::archive::zip_browser_folder(&id, &state.config.data_dir).await
+    {
+        tracing::warn!(browser_id = %id, error = %err, "Failed to re-zip profile after export");
+    }
+
+    let size_bytes = packed.zip_bytes.len();
+    let zip_base64 = base64::engine::general_purpose::STANDARD.encode(&packed.zip_bytes);
+
+    Ok(Json(ExportBundleResponse {
+        filename: packed.filename,
+        sha256: packed.sha256,
+        size_bytes,
+        cookie_count: packed.cookie_count,
+        storage_included: packed.storage_included,
+        zip_base64,
+    }))
+}
+
+#[utoipa::path(
+    tag = "Browsers",
+    post,
+    path = "/api/v1/browsers/import-zip",
+    operation_id = "import_browser_bundle",
+    summary = "Import a portable profile ZIP and re-encrypt cookies via local Chromium CDP",
+    request_body = ImportBundleRequest,
+    responses((status = 200, description = "Imported portable browser profile", body = ImportBundleResponse))
+)]
+pub async fn import_browser_bundle(
+    State(state): State<AppState>,
+    Json(req): Json<ImportBundleRequest>,
+) -> Result<Json<ImportBundleResponse>, ApiError> {
+    let zip_bytes = base64::engine::general_purpose::STANDARD
+        .decode(req.zip_base64.trim())
+        .map_err(|e| ApiError::BadRequest(format!("Invalid base64 zip payload: {e}")))?;
+    let requested_ws =
+        crate::core::browser::profile_config::validate_optional_workspace_id(req.workspace_id.as_deref())?;
+    let name_override = req
+        .name
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(crate::core::browser::profile_config::validate_name)
+        .transpose()?;
+
+    let new_id = format!("prf_{}", &uuid::Uuid::new_v4().simple().to_string()[..12]);
+    let base_rel = get_browsers_base_path(&state.config.data_dir).await;
+    let target_dir = PathBuf::from(&state.config.data_dir)
+        .join(&base_rel)
+        .join(&new_id);
+
+    let target_dir_clone = target_dir.clone();
+    let unpacked = tokio::task::spawn_blocking(move || {
+        crate::core::browser::portable_bundle::unpack_portable_bundle(&zip_bytes, &target_dir_clone)
+    })
+    .await
+    .map_err(|e| ApiError::Internal(format!("Bundle unpack task failed: {e}")))??;
+
+    let mut warnings = unpacked.warnings;
+    let include_proxy = req.include_proxy.unwrap_or(true);
+    let raw_proxy = if include_proxy {
+        unpacked.manifest.profile.proxy.clone()
+    } else {
+        None
+    };
+    let sealed_proxy = match raw_proxy {
+        Some(raw) => crate::core::browser::profile_config::validate_proxy_uri(Some(&raw))?
+            .map(|valid| {
+                crate::core::secrets::SecretStore::for_data_dir(&state.config.data_dir)
+                    .seal_proxy_uri(&valid)
+            })
+            .transpose()
+            .map_err(|e| ApiError::Internal(format!("Failed sealing imported proxy: {e}")))?,
+        None => None,
+    };
+
+    let final_name = name_override.unwrap_or(unpacked.manifest.profile.name.clone());
+    let runtime_version = unpacked.manifest.profile.runtime_version.clone();
+    let id_for_db = new_id.clone();
+
+    let (created_row, settings, ws_id) = state
+        .db
+        .write(move |db| {
+            let ws_id = crate::core::browser::profile_config::resolve_workspace_id_in_db(
+                db,
+                requested_ws.as_deref(),
+            )?;
+            db.browsers()
+                .create_browser_record(&crate::infrastructure::db::CreateBrowserRecord {
+                    id: &id_for_db,
+                    workspace_id: &ws_id,
+                    name: &final_name,
+                    group_name: unpacked.manifest.profile.group_name.as_deref(),
+                    tags: Some(&unpacked.manifest.profile.tags),
+                    user_agent: unpacked.manifest.profile.user_agent.as_deref(),
+                    timezone: unpacked.manifest.profile.timezone.as_deref(),
+                    proxy: sealed_proxy.as_deref(),
+                    proxy_id: None,
+                    extensions: Some(&unpacked.manifest.profile.extensions),
+                    fingerprint_config: Some(&unpacked.manifest.profile.fingerprint_config),
+                    startup_flags: Some(&unpacked.manifest.profile.startup_flags),
+                    startup_urls: Some(&unpacked.manifest.profile.startup_urls),
+                    runtime_version: runtime_version.as_deref(),
+                })
+                .map_err(|e| ApiError::DatabaseError(e.to_string()))?;
+            let row = db
+                .browsers()
+                .get_browser(&id_for_db)
+                .map_err(|e| ApiError::DatabaseError(e.to_string()))?
+                .ok_or_else(|| ApiError::DatabaseError("Imported browser row missing".to_string()))?;
+            let settings = db.settings().get_settings().unwrap_or_default();
+            Ok((row, settings, ws_id))
+        })
+        .await?;
+
+    let mut imported_cookies = 0usize;
+    if !unpacked.cookies.is_empty() {
+        let cookies_to_inject = unpacked.cookies;
+        match with_cdp_cookie_ws(
+            &state,
+            &new_id,
+            created_row.runtime_version.clone(),
+            move |ws_url| async move {
+                browser::import_cookies_via_cdp(&ws_url, &cookies_to_inject)
+                    .await
+                    .map_err(|e| ApiError::Internal(format!("CDP cookie import failed: {e}")))
+            },
+        )
+        .await
+        {
+            Ok(count) => imported_cookies = count,
+            Err(err) => warnings.push(format!(
+                "Profile imported, but cookie re-encryption deferred: {err}"
+            )),
+        }
+    }
+
+    if unpacked.storage_restored || imported_cookies > 0 {
+        let _ = crate::core::browser::archive::zip_browser_folder(&new_id, &state.config.data_dir)
+            .await;
+    }
+
+    emit_browser_event(&state, "create", &new_id, &ws_id, None);
+    let response = build_browser_response(
+        created_row,
+        &settings,
+        false,
+        None,
+        None,
+        &state.config.data_dir,
+    );
+
+    Ok(Json(ImportBundleResponse {
+        success: true,
+        browser: response,
+        imported_cookies,
+        warnings,
+    }))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -744,5 +1029,96 @@ mod tests {
 
         let no_tz = build_expected_stealth_payload(&fp, Some("   "), true);
         assert!(no_tz.get("timezone").is_none());
+    }
+
+    #[tokio::test]
+    async fn export_and_import_browser_bundle_roundtrips_db_and_storage() {
+        let dir = std::env::temp_dir().join(format!(
+            "operon_bundle_api_{}",
+            uuid::Uuid::new_v4().simple()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let data_dir = dir.to_string_lossy().to_string();
+        let mut config = crate::config::AppConfig::load();
+        config.data_dir = data_dir.clone();
+        let db = crate::infrastructure::db::OperonDbPool::new_in_memory().unwrap();
+        let ws_id = db
+            .read(|conn| Ok(conn.workspaces().get_active_workspace_id().unwrap()))
+            .await
+            .unwrap();
+        let profile_id = "prf_api_bundle_src";
+        let fp = crate::infrastructure::db::FingerprintConfig {
+            seed: Some(4_445_556),
+            os_platform: Some("windows".to_string()),
+            brand: Some("Chrome".to_string()),
+            ..Default::default()
+        };
+        db.write({
+            let ws_id = ws_id.clone();
+            move |conn| {
+                conn.browsers()
+                    .create_browser_record(&crate::infrastructure::db::CreateBrowserRecord {
+                        id: profile_id,
+                        workspace_id: &ws_id,
+                        name: "Hồ sơ 0a36-1",
+                        group_name: Some("fb"),
+                        tags: Some(&["logged-in".to_string()]),
+                        fingerprint_config: Some(&fp),
+                        ..Default::default()
+                    })
+                    .unwrap();
+                Ok(())
+            }
+        })
+        .await
+        .unwrap();
+
+        let local_storage = dir
+            .join("browsers")
+            .join(profile_id)
+            .join("Default")
+            .join("Local Storage");
+        std::fs::create_dir_all(&local_storage).unwrap();
+        std::fs::write(local_storage.join("LOCK"), b"").unwrap();
+        std::fs::write(local_storage.join("000001.log"), b"fb-token").unwrap();
+
+        let (tx, _) = tokio::sync::broadcast::channel(16);
+        let state = AppState {
+            db,
+            config: std::sync::Arc::new(config),
+            tx,
+            daemon_token: None,
+        };
+
+        let exported = export_browser_bundle(
+            State(state.clone()),
+            Path(profile_id.to_string()),
+            Query(ExportBundleQuery {
+                include_proxy: Some(false),
+            }),
+        )
+        .await
+        .unwrap();
+        assert!(exported.0.storage_included);
+        assert!(exported.0.filename.ends_with(".zip"));
+
+        let imported = import_browser_bundle(
+            State(state),
+            Json(ImportBundleRequest {
+                zip_base64: exported.0.zip_base64,
+                workspace_id: Some(ws_id),
+                name: Some("Imported Copy".to_string()),
+                include_proxy: Some(false),
+            }),
+        )
+        .await
+        .unwrap();
+        assert!(imported.0.success);
+        assert_eq!(imported.0.browser.name, "Imported Copy");
+        assert_ne!(imported.0.browser.id, profile_id);
+        assert_eq!(imported.0.browser.fingerprint_config.seed, Some(4_445_556));
+        assert_eq!(imported.0.browser.storage_mode.as_deref(), Some("zip"));
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

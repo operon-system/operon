@@ -406,6 +406,17 @@ pub(crate) async fn launch_browser_session(
     if db_fp.webrtc_mode.is_none() {
         db_fp.webrtc_mode = Some(app_settings.network.webrtc_mode.clone());
     }
+    if has_proxy
+        && db_fp.lang.is_none()
+        && let Some(ref tz) = db_timezone
+        && let Some((auto_lang, auto_accept_lang)) =
+            crate::core::browser::randomizer::infer_locale_for_timezone(tz)
+    {
+        db_fp.lang = Some(auto_lang.to_string());
+        if db_fp.accept_lang.is_none() {
+            db_fp.accept_lang = Some(auto_accept_lang.to_string());
+        }
+    }
 
     push_antidetect_args_for_driver(
         &mut custom_args,

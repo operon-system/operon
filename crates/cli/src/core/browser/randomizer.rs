@@ -167,10 +167,28 @@ pub fn build_user_agent(os_platform: &str, brand: &str, major_ver: &str) -> Stri
     }
 }
 
-fn infer_locale_for_timezone(tz: &str) -> Option<&'static LocaleProfile> {
-    LOCALE_POOL
+pub fn infer_locale_for_timezone(tz: &str) -> Option<(&'static str, &'static str)> {
+    let clean = tz.trim();
+    if let Some(lp) = LOCALE_POOL
         .iter()
-        .find(|lp| lp.timezones.iter().any(|candidate| candidate == &tz))
+        .find(|lp| lp.timezones.iter().any(|candidate| candidate == &clean))
+    {
+        return Some((lp.lang, lp.accept_lang));
+    }
+    match clean {
+        "Asia/Saigon" => Some(("vi-VN", "vi-VN,vi;q=0.9,en-US;q=0.8,en;q=0.7")),
+        "Asia/Seoul" => Some(("ko-KR", "ko-KR,ko;q=0.9,en-US;q=0.8,en;q=0.7")),
+        "Asia/Shanghai" => Some(("zh-CN", "zh-CN,zh;q=0.9,en-US;q=0.8,en;q=0.7")),
+        "Asia/Singapore" | "America/Toronto" | "Australia/Sydney" => {
+            Some(("en-US", "en-US,en;q=0.9"))
+        }
+        "Europe/Paris" => Some(("fr-FR", "fr-FR,fr;q=0.9,en-US;q=0.8,en;q=0.7")),
+        "Europe/Madrid" => Some(("es-ES", "es-ES,es;q=0.9,en-US;q=0.8,en;q=0.7")),
+        "America/Sao_Paulo" => Some(("pt-BR", "pt-BR,pt;q=0.9,en-US;q=0.8,en;q=0.7")),
+        _ if clean.starts_with("America/") => Some(("en-US", "en-US,en;q=0.9")),
+        _ if clean.starts_with("Australia/") => Some(("en-US", "en-US,en;q=0.9")),
+        _ => None,
+    }
 }
 
 fn infer_locale_for_lang(lang: &str) -> Option<&'static LocaleProfile> {
@@ -260,22 +278,25 @@ pub fn randomize_profile(input: RandomizeInput) -> Result<RandomizedProfile, Api
         .filter(|s| !s.is_empty());
 
     let random_locale = &LOCALE_POOL[rng.gen_range(0..LOCALE_POOL.len())];
-    let matched_by_tz = explicit_tz.as_deref().and_then(infer_locale_for_timezone);
     let matched_by_lang = explicit_lang.as_deref().and_then(infer_locale_for_lang);
 
-    let lang = explicit_lang
-        .or_else(|| matched_by_tz.map(|lp| lp.lang.to_string()))
-        .unwrap_or_else(|| random_locale.lang.to_string());
+    // Keep auto language as None unless explicitly specified; launcher infers from proxy timezone.
+    let lang = explicit_lang;
 
     let accept_lang = overrides
         .accept_lang
         .clone()
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty())
-        .or_else(|| infer_locale_for_lang(&lang).map(|lp| lp.accept_lang.to_string()))
-        .unwrap_or_else(|| {
-            let primary = lang.split('-').next().unwrap_or("en");
-            format!("{lang},{primary};q=0.9,en-US;q=0.8,en;q=0.7")
+        .or_else(|| {
+            lang.as_deref().map(|code| {
+                infer_locale_for_lang(code)
+                    .map(|lp| lp.accept_lang.to_string())
+                    .unwrap_or_else(|| {
+                        let primary = code.split('-').next().unwrap_or("en");
+                        format!("{code},{primary};q=0.9,en-US;q=0.8,en;q=0.7")
+                    })
+            })
         });
 
     let timezone = explicit_tz
@@ -313,8 +334,8 @@ pub fn randomize_profile(input: RandomizeInput) -> Result<RandomizedProfile, Api
             device_pixel_ratio: Some(device_pixel_ratio),
             webrtc_mode: Some(webrtc_mode),
             noise_level: Some(noise_level),
-            lang: Some(lang),
-            accept_lang: Some(accept_lang),
+            lang,
+            accept_lang,
             brand: Some(brand),
             brand_version: Some(brand_version),
             disable_spoofing,
@@ -341,11 +362,21 @@ mod tests {
             let fp = &generated.fingerprint;
             assert_eq!(fp.os_platform.as_deref(), Some("macos"));
             assert_eq!(fp.device_pixel_ratio, Some(2.0));
+            assert_eq!(fp.lang, None);
+            assert_eq!(fp.accept_lang, None);
             assert!(generated.user_agent.contains("Macintosh"));
             assert!(!generated.timezone.is_empty());
             seeds.insert(fp.seed.unwrap());
         }
         assert!(seeds.len() >= 10, "expected unique CSPRNG seeds");
+        assert_eq!(
+            infer_locale_for_timezone("Asia/Tokyo"),
+            Some(("ja-JP", "ja-JP,ja;q=0.9,en-US;q=0.8,en;q=0.7"))
+        );
+        assert_eq!(
+            infer_locale_for_timezone("Asia/Ho_Chi_Minh"),
+            Some(("vi-VN", "vi-VN,vi;q=0.9,en-US;q=0.8,en;q=0.7"))
+        );
     }
 
     #[test]

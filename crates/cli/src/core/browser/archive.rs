@@ -1,5 +1,17 @@
 use std::path::{Path, PathBuf};
 
+/// Synchronous lookup of the relative base folder where browser profiles are saved.
+pub fn get_browsers_base_path_sync(data_dir: &str) -> String {
+    let settings_path = Path::new(data_dir).join("settings.json");
+    if let Ok(content) = std::fs::read_to_string(&settings_path)
+        && let Ok(json) = serde_json::from_str::<serde_json::Value>(&content)
+        && let Some(path) = json.get("browsersPath").and_then(|p| p.as_str())
+    {
+        return path.to_string();
+    }
+    "browsers".to_string()
+}
+
 /// Get relative base folder where browser profiles are saved
 pub async fn get_browsers_base_path(data_dir: &str) -> String {
     let settings_path = Path::new(data_dir).join("settings.json");
@@ -10,6 +22,47 @@ pub async fn get_browsers_base_path(data_dir: &str) -> String {
         return path.to_string();
     }
     "browsers".to_string()
+}
+
+/// Resolves the storage directory path, persistence mode (`"dir" | "zip" | "missing"`),
+/// and whether a Chromium Cookies database or non-empty archive exists on disk.
+pub fn inspect_profile_storage(id: &str, data_dir: &str) -> (String, String, bool) {
+    let base_rel = get_browsers_base_path_sync(data_dir);
+    let root = PathBuf::from(data_dir).join(&base_rel);
+    let data_profile_dir = root.join(id);
+    let zip_path = root.join(format!("{}.zip", id));
+    let ssot_dir = browser::BrowserProfile::default_profiles_dir().join(id);
+
+    let (resolved_dir, mode, has_cookies) = if data_profile_dir.is_dir() {
+        let cookies_present = data_profile_dir
+            .join("Default")
+            .join("Network")
+            .join("Cookies")
+            .is_file()
+            || data_profile_dir.join("Default").join("Cookies").is_file();
+        (data_profile_dir, "dir".to_string(), cookies_present)
+    } else if zip_path.is_file() {
+        let non_empty_zip = std::fs::metadata(&zip_path)
+            .map(|m| m.len() > 22)
+            .unwrap_or(false);
+        (data_profile_dir, "zip".to_string(), non_empty_zip)
+    } else if ssot_dir.is_dir() {
+        let cookies_present = ssot_dir
+            .join("Default")
+            .join("Network")
+            .join("Cookies")
+            .is_file()
+            || ssot_dir.join("Default").join("Cookies").is_file();
+        (ssot_dir, "dir".to_string(), cookies_present)
+    } else {
+        (data_profile_dir, "missing".to_string(), false)
+    };
+
+    (
+        resolved_dir.to_string_lossy().to_string(),
+        mode,
+        has_cookies,
+    )
 }
 
 pub fn should_skip_zip_entry(name: &str, ignore_patterns: &[&str]) -> bool {

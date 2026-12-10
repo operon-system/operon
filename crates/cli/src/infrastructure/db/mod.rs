@@ -86,13 +86,27 @@ pub fn reconcile_orphan_browser_dirs(db: &OperonDb, data_dir: &str, browsers_rel
             {
                 continue;
             }
-            if let Ok(None) = db.browsers().get_browser_including_trashed(name)
-                && db
+            if let Ok(None) = db.browsers().get_browser_including_trashed(name) {
+                let fp = crate::core::browser::profile_config::generate_fingerprint_defaults(
+                    name, None, None, None,
+                );
+                let ws_id = crate::infrastructure::db::workspaces::resolve_fallback_workspace_id(
+                    db.raw_conn(),
+                )
+                .unwrap_or_default();
+                if db
                     .browsers()
-                    .create_browser(name, name, None, None, None, None)
+                    .create_browser_record(&CreateBrowserRecord {
+                        id: name,
+                        workspace_id: &ws_id,
+                        name,
+                        fingerprint_config: Some(&fp),
+                        ..Default::default()
+                    })
                     .is_ok()
-            {
-                recovered += 1;
+                {
+                    recovered += 1;
+                }
             }
         }
     }

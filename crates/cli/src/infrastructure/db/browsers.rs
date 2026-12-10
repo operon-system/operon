@@ -268,10 +268,10 @@ impl<'a> SqliteBrowserRepository<'a> {
         if let Some(s) = query.search.map(str::trim).filter(|s| !s.is_empty()) {
             let pat = format!("%{s}%");
             clauses.push(
-                "(name LIKE ? OR id LIKE ? OR COALESCE(group_name, '') LIKE ? OR COALESCE(proxy, '') LIKE ?)"
+                "(name LIKE ? OR id LIKE ? OR COALESCE(group_name, '') LIKE ? OR COALESCE(proxy, '') LIKE ? OR COALESCE(tags, '[]') LIKE ?)"
                     .to_string(),
             );
-            for _ in 0..4 {
+            for _ in 0..5 {
                 dyn_params.push(rusqlite::types::Value::Text(pat.clone()));
             }
         }
@@ -462,30 +462,6 @@ impl<'a> SqliteBrowserRepository<'a> {
             ],
         )?;
         Ok(affected)
-    }
-
-    pub fn update_browser(
-        &self,
-        id: &str,
-        name: &str,
-        user_agent: Option<&str>,
-        timezone: Option<&str>,
-        proxy: Option<&str>,
-        extensions: Option<&[String]>,
-    ) -> Result<()> {
-        if let Some(exts) = extensions {
-            let exts_json = serde_json::to_string(exts).unwrap_or_else(|_| "[]".to_string());
-            self.conn.execute(
-                "UPDATE browsers SET name = ?1, user_agent = ?2, timezone = ?3, proxy = ?4, extensions = ?5, updated_at = CURRENT_TIMESTAMP WHERE id = ?6",
-                params![name, user_agent, timezone, proxy, exts_json, id],
-            )?;
-        } else {
-            self.conn.execute(
-                "UPDATE browsers SET name = ?1, user_agent = ?2, timezone = ?3, proxy = ?4, updated_at = CURRENT_TIMESTAMP WHERE id = ?5",
-                params![name, user_agent, timezone, proxy, id],
-            )?;
-        }
-        Ok(())
     }
 
     pub fn move_browser_workspace(&self, id: &str, target_workspace_id: &str) -> Result<usize> {

@@ -564,9 +564,28 @@ async fn test_single_create_randomizes_with_coherent_ua_brand_and_locale() {
     assert!(browser.fingerprint_config.seed.unwrap_or(0) > 0);
     assert_eq!(browser.fingerprint_config.brand.as_deref(), Some("Chrome"));
     assert!(browser.fingerprint_config.brand_version.is_some());
-    assert!(browser.user_agent.is_some());
+    // Auto profiles do not pin static User-Agent strings unless explicitly requested.
+    assert_eq!(browser.user_agent, None);
     assert_eq!(browser.timezone, None);
-    assert!(browser.fingerprint_config.lang.is_some());
+    // Auto language by timezone stays None in DB so direct profiles don't get random locales like ja-JP.
+    assert_eq!(browser.fingerprint_config.lang, None);
+    assert_eq!(browser.fingerprint_config.accept_lang, None);
+
+    let custom_ua = create_browser(
+        State(state.clone()),
+        Json(CreateBrowserRequest {
+            workspace_id: Some("ws_rand".to_string()),
+            name: "Manual UA Profile".to_string(),
+            user_agent: Some("Mozilla/5.0 Custom/1.0".to_string()),
+            ..Default::default()
+        }),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        custom_ua.0.browser.unwrap().user_agent.as_deref(),
+        Some("Mozilla/5.0 Custom/1.0")
+    );
 
     let proxied = create_browser(
         State(state),
@@ -581,6 +600,8 @@ async fn test_single_create_randomizes_with_coherent_ua_brand_and_locale() {
     .unwrap();
     let proxied_browser = proxied.0.browser.expect("created proxied response");
     assert!(proxied_browser.timezone.is_some());
+    assert_eq!(proxied_browser.user_agent, None);
+    assert_eq!(proxied_browser.fingerprint_config.lang, None);
 }
 
 #[tokio::test]
@@ -644,7 +665,7 @@ async fn test_batch_create_browsers_enforces_bounds_and_diversity() {
             Some("macos")
         );
         assert_eq!(item.fingerprint_config.device_pixel_ratio, Some(2.0));
-        assert!(item.user_agent.as_deref().unwrap().contains("Macintosh"));
+        assert_eq!(item.user_agent, None);
         assert_eq!(item.group_name.as_deref(), Some("seeding"));
         assert_eq!(item.tags, vec!["q4", "vip"]);
         assert_eq!(item.extensions, vec!["ext_demo"]);
@@ -996,4 +1017,101 @@ async fn test_batch_patch_browsers_merges_language_tags_and_reports_skipped() {
         rm_res.0.updated[0].fingerprint_config.lang.as_deref(),
         Some("vi-VN")
     );
+}
+
+#[tokio::test]
+async fn test_stage_a_proxy_guards_tag_search_and_replace_clear_tags() {
+    let state = create_test_state();
+    seed_test_workspaces(&state, &["ws_iso_a", "ws_iso_b"]).await;
+
+    state
+        .db
+        .write(|db| {
+            // 1. CHECK constraint rejects proxy port == 0
+            assert!(
+                db.proxies()
+                    .create_proxy(&crate::infrastructure::db::CreateProxyRecord {
+                        id: "px_zero_port",
+                        workspace_id: "ws_iso_a",
+                        protocol: "socks5",
+                        host: "127.0.0.1",
+                        port: 0,
+                        ..Default::default()
+                    })
+                    .is_err()
+            );
+
+            db.proxies()
+                .create_proxy(&crate::infrastructure::db::CreateProxyRecord {
+                    id: "px_ws_a",
+                    workspace_id: "ws_iso_a",
+                    protocol: "socks5",
+                    host: "127.0.0.1",
+                    port: 1080,
+                    ..Default::default()
+                })
+                .unwrap();
+            Ok(())
+        })
+        .await
+        .unwrap();
+
+    // 2. Rejects cross-workspace proxy_id assignment
+    let cross_ws_err = create_browser(
+        State(state.clone()),
+        Json(CreateBrowserRequest {
+            id: Some("prf_cross_ws".to_string()),
+            workspace_id: Some("ws_iso_b".to_string()),
+            name: "Cross WS".to_string(),
+            proxy_id: Some("px_ws_a".to_string()),
+            ..Default::default()
+        }),
+    )
+    .await
+    .unwrap_err();
+    assert!(matches!(cross_ws_err, ApiError::BadRequest(_)));
+
+    // 3. Tag search returns profiles matched by tags
+    let _ = create_browser(
+        State(state.clone()),
+        Json(CreateBrowserRequest {
+            id: Some("prf_tag_hit".to_string()),
+            workspace_id: Some("ws_iso_a".to_string()),
+            name: "Opaque Profile".to_string(),
+            tags: Some(vec!["vip".to_string(), "checkout-vn".to_string()]),
+            ..Default::default()
+        }),
+    )
+    .await
+    .unwrap();
+
+    let searched = get_browsers(
+        State(state.clone()),
+        Query(GetBrowsersQuery {
+            workspace_id: Some("ws_iso_a".to_string()),
+            search: Some("checkout-vn".to_string()),
+            ..Default::default()
+        }),
+    )
+    .await
+    .unwrap();
+    assert_eq!(searched.len(), 1);
+    assert_eq!(searched[0].id, "prf_tag_hit");
+
+    // 4. Replace mode with empty tags clears all tags
+    let clear_patch: PatchBrowserRequest = serde_json::from_value(json!({
+        "tags": []
+    }))
+    .unwrap();
+    let cleared = batch_patch_browsers(
+        State(state.clone()),
+        Json(BatchPatchBrowsersRequest {
+            ids: vec!["prf_tag_hit".to_string()],
+            tags_mode: BatchTagsMode::Replace,
+            patch: clear_patch,
+        }),
+    )
+    .await
+    .unwrap();
+    assert!(cleared.0.updated[0].tags.is_empty());
 }

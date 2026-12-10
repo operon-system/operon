@@ -253,35 +253,56 @@ pub async fn handle_profile(
             level,
             json,
         }) => {
-            let profile = match crate::core::browser::BrowserProfile::load(&id, &base_dir) {
-                Ok(p) => p,
-                Err(e) => {
+            let legacy_profile = crate::core::browser::BrowserProfile::load(&id, &base_dir).ok();
+            let (profile_id, profile_name, target_dir) = if let Some(p) = legacy_profile {
+                let dir = p.get_sandbox_dir(&base_dir);
+                (p.id, p.name, dir)
+            } else {
+                let cfg = crate::config::AppConfig::load();
+                let rel = crate::core::browser::archive::get_browsers_base_path(&cfg.data_dir).await;
+                let daemon_dir = std::path::PathBuf::from(&cfg.data_dir)
+                    .join(&rel)
+                    .join(&id);
+                if !daemon_dir.exists() {
+                    let _ = crate::core::browser::archive::unzip_browser_folder(&id, &cfg.data_dir)
+                        .await;
+                }
+                if daemon_dir.is_dir() {
+                    (id.clone(), id.clone(), daemon_dir)
+                } else {
+                    let err = format!(
+                        "Browser profile '{}' not found in {} or {}",
+                        id,
+                        base_dir.display(),
+                        cfg.data_dir
+                    );
                     if json {
                         println!(
                             "{}",
-                            serde_json::json!({ "success": false, "error": e.to_string() })
+                            serde_json::json!({ "success": false, "error": err })
                         );
                     } else {
-                        crate::ui::Notify::error(&e);
+                        crate::ui::Notify::error(&err);
                     }
-                    return Err(e.into());
+                    return Err(err.into());
                 }
             };
 
             let default_out = base_dir
                 .join("profiles")
-                .join(format!("{}.tar.zst", profile.id));
+                .join(format!("{}.tar.zst", profile_id));
             let target_out = output.as_deref().unwrap_or(&default_out);
 
-            let report = profile.pack(&base_dir, Some(target_out))?;
+            let report =
+                crate::core::browser::ProfilePacker::pack(&target_dir, target_out, Some(level))?;
 
             if json {
                 println!(
                     "{}",
                     serde_json::json!({
                         "success": true,
-                        "profile_id": profile.id,
-                        "profile_name": profile.name,
+                        "profile_id": profile_id,
+                        "profile_name": profile_name,
                         "archive_path": report.archive_path.display().to_string(),
                         "file_count": report.file_count,
                         "uncompressed_bytes": report.uncompressed_bytes,
@@ -296,8 +317,8 @@ pub async fn handle_profile(
             let mut card = Card::new("PROFILE SNAPSHOT PACKED (ZSTD)");
             card.with_badge(badge_ready("COMPRESSED"));
             card.with_min_width(74);
-            card.add_kv("Profile ID", &profile.id);
-            card.add_kv("Profile Name", &profile.name);
+            card.add_kv("Profile ID", &profile_id);
+            card.add_kv("Profile Name", &profile_name);
             card.add_kv("Archive File", report.archive_path.display().to_string());
             card.add_kv(
                 "Archived Files",

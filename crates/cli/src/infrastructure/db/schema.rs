@@ -38,7 +38,7 @@ pub fn init_db(conn: &Connection) -> Result<()> {
             name TEXT,
             protocol TEXT NOT NULL DEFAULT 'socks5',
             host TEXT NOT NULL,
-            port INTEGER NOT NULL,
+            port INTEGER NOT NULL CHECK (port >= 1 AND port <= 65535),
             username TEXT,
             password TEXT,
             country_code TEXT,
@@ -62,6 +62,7 @@ pub fn init_db(conn: &Connection) -> Result<()> {
             timezone TEXT,
             proxy TEXT,
             proxy_id TEXT REFERENCES proxies(id) ON DELETE SET NULL,
+            -- Legacy column kept for DDL backward compatibility; active brand lives in fingerprint_config.brand
             browser_type TEXT DEFAULT 'Chromium',
             extensions TEXT DEFAULT '[]',
             fingerprint_config TEXT DEFAULT '{}',
@@ -245,6 +246,18 @@ pub fn init_db(conn: &Connection) -> Result<()> {
     )?;
     conn.execute(
         "CREATE INDEX IF NOT EXISTS idx_browsers_deleted ON browsers(workspace_id, deleted_at)",
+        [],
+    )?;
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_browsers_proxy_id ON browsers(proxy_id) WHERE proxy_id IS NOT NULL",
+        [],
+    )?;
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_browsers_workspace_group ON browsers(workspace_id, deleted_at, LOWER(COALESCE(NULLIF(TRIM(group_name), ''), 'default')))",
+        [],
+    )?;
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_browser_activity_latest ON browser_activity_logs(browser_id, event_type, id DESC)",
         [],
     )?;
 

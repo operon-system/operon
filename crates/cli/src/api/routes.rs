@@ -2,8 +2,8 @@ use crate::api::handlers::access_tokens::{
     create_access_token, delete_access_token, list_access_tokens, revoke_access_token,
 };
 use crate::api::handlers::browser_ops::{
-    export_browser_cookies, import_browser_cookies, inspect_browser_stealth, list_browser_presets,
-    list_trashed_browsers, restore_browser,
+    export_browser_bundle, export_browser_cookies, import_browser_bundle, import_browser_cookies,
+    inspect_browser_stealth, list_browser_presets, list_trashed_browsers, restore_browser,
 };
 use crate::api::handlers::browsers::{
     auto_detect_browsers, batch_create_browsers, batch_delete_browser_activity,
@@ -121,6 +121,8 @@ use utoipa_swagger_ui::SwaggerUi;
         crate::api::handlers::browser_ops::list_browser_presets,
         crate::api::handlers::browser_ops::list_trashed_browsers,
         crate::api::handlers::browser_ops::restore_browser,
+        crate::api::handlers::browser_ops::export_browser_bundle,
+        crate::api::handlers::browser_ops::import_browser_bundle,
         crate::api::handlers::browser_ops::export_browser_cookies,
         crate::api::handlers::browser_ops::import_browser_cookies,
         crate::api::handlers::browser_ops::inspect_browser_stealth,
@@ -240,6 +242,9 @@ use utoipa_swagger_ui::SwaggerUi;
             crate::api::handlers::browsers::SideloadExtensionPayload,
             crate::api::handlers::browsers::SideloadExtensionResponse,
             crate::api::handlers::browser_ops::BrowserPresetItem,
+            crate::api::handlers::browser_ops::ExportBundleResponse,
+            crate::api::handlers::browser_ops::ImportBundleRequest,
+            crate::api::handlers::browser_ops::ImportBundleResponse,
             crate::api::handlers::browser_ops::ExportCookiesResponse,
             crate::api::handlers::browser_ops::ImportCookiesRequest,
             crate::api::handlers::browser_ops::ImportCookiesResponse,
@@ -416,6 +421,8 @@ pub fn create_router(state: crate::AppState) -> Router {
         )
         .route("/browsers/{id}/start", post(start_browser))
         .route("/browsers/{id}/inspect", post(inspect_browser_stealth))
+        .route("/browsers/import-zip", post(import_browser_bundle))
+        .route("/browsers/{id}/export-zip", get(export_browser_bundle))
         .route("/browsers/{id}/cookies", get(export_browser_cookies))
         .route(
             "/browsers/{id}/cookies/import",

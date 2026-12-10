@@ -237,6 +237,16 @@ fn merge_non_empty_str(patch: Option<String>, existing: &Option<String>) -> Opti
         .or_else(|| existing.clone())
 }
 
+fn merge_clearable_str(patch: Option<String>, existing: &Option<String>) -> Option<String> {
+    match patch {
+        None => existing.clone(),
+        Some(raw) => {
+            let clean = raw.trim().to_string();
+            if clean.is_empty() { None } else { Some(clean) }
+        }
+    }
+}
+
 /// Losslessly merges a partial `FingerprintConfig` patch onto an existing DB configuration.
 pub fn merge_fingerprint_config(
     existing: &FingerprintConfig,
@@ -280,8 +290,8 @@ pub fn merge_fingerprint_config(
             .or(existing.device_pixel_ratio),
         webrtc_mode: merge_non_empty_str(patch.webrtc_mode, &existing.webrtc_mode),
         noise_level: merge_non_empty_str(patch.noise_level, &existing.noise_level),
-        lang: merge_non_empty_str(patch.lang, &existing.lang),
-        accept_lang: merge_non_empty_str(patch.accept_lang, &existing.accept_lang),
+        lang: merge_clearable_str(patch.lang, &existing.lang),
+        accept_lang: merge_clearable_str(patch.accept_lang, &existing.accept_lang),
         brand,
         brand_version: merge_non_empty_str(patch.brand_version, &existing.brand_version),
         disable_spoofing,
@@ -472,16 +482,20 @@ mod tests {
         assert_eq!(merged.webrtc_mode.as_deref(), Some("disabled"));
         assert_eq!(merged.disable_spoofing, Some(vec!["gpu".to_string()]));
 
-        // Explicit empty disableSpoofing clears previous targets
+        // Explicit empty disableSpoofing clears previous targets; explicit empty lang resets to auto
         let cleared = merge_fingerprint_config(
             &merged,
             FingerprintConfig {
                 disable_spoofing: Some(vec![]),
+                lang: Some("".to_string()),
+                accept_lang: Some("".to_string()),
                 ..Default::default()
             },
         )
         .unwrap();
         assert_eq!(cleared.disable_spoofing, None);
+        assert_eq!(cleared.lang, None);
+        assert_eq!(cleared.accept_lang, None);
 
         // Invalid brand fails fast
         assert!(

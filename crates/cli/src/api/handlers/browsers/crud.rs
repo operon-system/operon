@@ -56,6 +56,33 @@ fn validate_optional_proxy_id(raw: Option<&str>) -> Result<Option<String>, ApiEr
     Ok(proxy_id)
 }
 
+fn validate_proxy_in_workspace(
+    db: &crate::infrastructure::db::OperonDb,
+    proxy_id: Option<&str>,
+    workspace_id: &str,
+) -> Result<(), ApiError> {
+    let Some(pid) = proxy_id.map(str::trim).filter(|s| !s.is_empty()) else {
+        return Ok(());
+    };
+    let Some(proxy) = db
+        .proxies()
+        .get_proxy(pid)
+        .map_err(|e| ApiError::DatabaseError(e.to_string()))?
+    else {
+        return Err(ApiError::BadRequest(format!(
+            "Proxy '{}' not found in pool",
+            pid
+        )));
+    };
+    if proxy.workspace_id != workspace_id {
+        return Err(ApiError::BadRequest(format!(
+            "Proxy '{}' belongs to another workspace",
+            pid
+        )));
+    }
+    Ok(())
+}
+
 fn seal_validated_proxy(
     data_dir: &str,
     raw: Option<&str>,
@@ -320,6 +347,7 @@ pub async fn create_browser(
                     id_clone
                 )));
             }
+            validate_proxy_in_workspace(db, proxy_id.as_deref(), &ws_clone)?;
 
             db.browsers()
                 .create_browser_record(&CreateBrowserRecord {
@@ -390,13 +418,13 @@ fn resolve_profile_fingerprint_and_locale(
         }
         let generated = randomize_profile(RandomizeInput {
             os_platform: overrides.os_platform.clone(),
-            user_agent: preset_ua,
+            user_agent: preset_ua.clone(),
             timezone: explicit_tz,
             webrtc_mode: overrides.webrtc_mode.clone(),
             overrides: Some(overrides),
         })?;
         return Ok((
-            Some(generated.user_agent),
+            preset_ua,
             if has_proxy {
                 Some(generated.timezone)
             } else {
@@ -410,13 +438,13 @@ fn resolve_profile_fingerprint_and_locale(
         let webrtc_mode = fp_override.as_ref().and_then(|fp| fp.webrtc_mode.clone());
         let generated = randomize_profile(RandomizeInput {
             os_platform,
-            user_agent,
+            user_agent: user_agent.clone(),
             timezone: explicit_tz,
             webrtc_mode,
             overrides: fp_override,
         })?;
         return Ok((
-            Some(generated.user_agent),
+            user_agent,
             if has_proxy {
                 Some(generated.timezone)
             } else {
@@ -522,6 +550,7 @@ pub async fn batch_create_browsers(
         .db
         .write(move |db| {
             let ws_id = resolve_workspace_id_in_db(db, requested_ws.as_deref())?;
+            validate_proxy_in_workspace(db, proxy_id.as_deref(), &ws_id)?;
             let empty_vec: Vec<String> = Vec::new();
             let mut inserted = Vec::with_capacity(planned.len());
 
@@ -626,17 +655,17 @@ pub async fn update_browser(
     let (updated, settings) = state
         .db
         .write(move |db| {
-            if db
+            let Some(existing) = db
                 .browsers()
                 .get_browser(&id_clone)
                 .map_err(|e| ApiError::DatabaseError(e.to_string()))?
-                .is_none()
-            {
+            else {
                 return Err(ApiError::NotFound(format!(
                     "Browser '{}' not found",
                     id_clone
                 )));
-            }
+            };
+            validate_proxy_in_workspace(db, proxy_id.as_deref(), &existing.workspace_id)?;
 
             db.browsers()
                 .patch_browser(
@@ -788,6 +817,10 @@ fn apply_prepared_patch_in_db(
     else {
         return Ok(None);
     };
+
+    if let Some(Some(ref pid)) = prepared.proxy_id {
+        validate_proxy_in_workspace(db, Some(pid), &existing.workspace_id)?;
+    }
 
     let merged_fp = match prepared.preset_fp.as_ref() {
         Some(incoming) => Some(merge_fingerprint_config(

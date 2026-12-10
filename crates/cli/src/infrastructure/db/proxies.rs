@@ -126,6 +126,16 @@ const PROXY_SELECT_COLS: &str = "id, workspace_id, name, protocol, host, port, u
 
 fn map_proxy_row(row: &rusqlite::Row<'_>) -> Result<ProxyRecord> {
     let port_i: i64 = row.get(5)?;
+    let port = u16::try_from(port_i)
+        .ok()
+        .filter(|&p| p >= 1)
+        .ok_or_else(|| {
+            rusqlite::Error::FromSqlConversionFailure(
+                5,
+                rusqlite::types::Type::Integer,
+                format!("Invalid stored proxy port: {port_i}").into(),
+            )
+        })?;
     let is_active_i: i64 = row.get(11)?;
     let tags_raw: Option<String> = row.get(12)?;
     let tags: Vec<String> = tags_raw
@@ -139,7 +149,7 @@ fn map_proxy_row(row: &rusqlite::Row<'_>) -> Result<ProxyRecord> {
         name: row.get(2)?,
         protocol: row.get(3)?,
         host: row.get(4)?,
-        port: u16::try_from(port_i).unwrap_or(1080),
+        port,
         username: row.get(6)?,
         password: row.get(7)?,
         country_code: row.get(8)?,
