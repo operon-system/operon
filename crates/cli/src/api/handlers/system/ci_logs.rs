@@ -14,13 +14,7 @@ use std::path::{Path, PathBuf};
 use utoipa::{IntoParams, ToSchema};
 
 const ALLOWED_CI_SUITES: &[&str] = &[
-    "all",
-    "secrets",
-    "glossary",
-    "core",
-    "console",
-    "vscode",
-    "docker",
+    "all", "secrets", "glossary", "core", "console", "vscode", "docker",
 ];
 
 #[derive(Debug, Default, Deserialize, IntoParams)]
