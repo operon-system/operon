@@ -614,6 +614,98 @@ pub enum BrowserCommands {
         #[arg(short = 's', long)]
         show: bool,
     },
+
+    /// Restore and bring a running browser window to the front
+    #[command(name = "focus")]
+    Focus {
+        /// Target profile ID or name
+        #[arg(value_name = "PROFILE")]
+        profile: String,
+    },
+
+    /// Arrange running browser windows across screen grid cells (or minimize them)
+    #[command(name = "tile")]
+    Tile {
+        /// Optional comma-separated profile IDs or names to tile
+        #[arg(long, value_delimiter = ',')]
+        ids: Vec<String>,
+
+        /// Minimize selected/running windows instead of tiling
+        #[arg(long)]
+        minimize: bool,
+
+        /// Fixed grid column count override
+        #[arg(long)]
+        columns: Option<u32>,
+
+        /// Fixed grid row count override
+        #[arg(long)]
+        rows: Option<u32>,
+    },
+
+    /// List open tabs in a running browser session
+    #[command(name = "tabs")]
+    Tabs {
+        /// Target profile ID or name
+        #[arg(value_name = "PROFILE")]
+        profile: String,
+    },
+
+    /// Navigate, reload, or move back/forward inside a running browser session
+    #[command(name = "nav", aliases = ["navigate"])]
+    Nav {
+        /// Target profile ID or name
+        #[arg(value_name = "PROFILE")]
+        profile: String,
+
+        /// Target URL to navigate to
+        #[arg(value_name = "URL")]
+        url: Option<String>,
+
+        /// Open URL in a new tab
+        #[arg(long)]
+        new_tab: bool,
+
+        /// Reload active tab
+        #[arg(long)]
+        reload: bool,
+
+        /// Navigate backward in history
+        #[arg(long)]
+        back: bool,
+
+        /// Navigate forward in history
+        #[arg(long)]
+        forward: bool,
+
+        /// Optional explicit CDP tab target ID
+        #[arg(long)]
+        target_id: Option<String>,
+    },
+
+    /// Capture an on-demand screenshot of a running browser tab
+    #[command(name = "screenshot")]
+    Screenshot {
+        /// Target profile ID or name
+        #[arg(value_name = "PROFILE")]
+        profile: String,
+
+        /// Destination file path (defaults to ~/.operon/logs/)
+        #[arg(short = 'o', long)]
+        output: Option<PathBuf>,
+
+        /// Image format: jpeg or png
+        #[arg(long, default_value = "jpeg")]
+        format: String,
+
+        /// Capture beyond the current viewport
+        #[arg(long)]
+        full_page: bool,
+
+        /// Optional explicit CDP tab target ID
+        #[arg(long)]
+        target_id: Option<String>,
+    },
 }
 
 #[derive(Subcommand, Debug, Clone)]

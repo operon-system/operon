@@ -3,17 +3,24 @@ pub mod element;
 pub mod interaction;
 pub mod stealth;
 pub mod stealth_audit;
+pub mod synchronizer;
+pub mod window_ops;
 
-pub use connection::{
-    CdpConnection, WindowTeleportTarget, teleport_browser_window, teleport_browser_window_with_pid,
-    teleport_browser_windows_batch, teleport_browser_windows_targets,
-};
+pub use connection::{CdpConnection, PageTabInfo, ScreenshotCapture};
 pub use element::{ElementBoundingBox, ElementEngine};
 pub use interaction::HumanInteractionEngine;
 pub use stealth::StealthEngine;
 pub use stealth_audit::{
     RawStealthAuditOutput, StealthAuditCheck, build_offline_stealth_audit_expression,
     run_offline_stealth_audit,
+};
+pub use synchronizer::{
+    InputSyncManager, InputSyncOptions, InputSyncStateSnapshot, InputSyncTarget, SyncStopCallback,
+};
+pub use window_ops::{
+    WindowTeleportTarget, focus_browser_window, minimize_browser_window, teleport_browser_window,
+    teleport_browser_window_with_pid, teleport_browser_windows_batch,
+    teleport_browser_windows_targets,
 };
 
 use serde_json::{Value, json};

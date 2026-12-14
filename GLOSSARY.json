@@ -432,6 +432,42 @@
         "sql": "deleted_at"
       },
       "definition": "Soft-delete holding bin that keeps deleted browser profile folders on disk until restored or deleted forever."
+    },
+    {
+      "id": "browser_tab",
+      "term": "browser tab",
+      "codeIdentifier": {
+        "ts": "tabId",
+        "rust": "target_id"
+      },
+      "definition": "Open page inside a running browser session identified by its CDP target ID."
+    },
+    {
+      "id": "window_focus",
+      "term": "window focus",
+      "codeIdentifier": {
+        "ts": "focus",
+        "rust": "focus_browser_window"
+      },
+      "definition": "Action that restores and brings a running browser session window to the front on the host screen."
+    },
+    {
+      "id": "live_snapshot",
+      "term": "live snapshot",
+      "codeIdentifier": {
+        "ts": "screenshot",
+        "rust": "capture_screenshot"
+      },
+      "definition": "On-demand image capture of a running browser tab taken over CDP."
+    },
+    {
+      "id": "input_sync",
+      "term": "input sync",
+      "codeIdentifier": {
+        "ts": "browserSync",
+        "rust": "InputSyncManager"
+      },
+      "definition": "Local mode that mirrors mouse, keyboard, scroll, and page navigation from one leader session to selected follower sessions over CDP."
     }
   ],
   "viWritingRules": {

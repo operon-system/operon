@@ -448,10 +448,7 @@ mod tests {
             executable_path: "chrome.exe".to_string(),
             user_data_dir: "data_dir".to_string(),
             debugging_port: 9222,
-            custom_args: vec![
-                "--headless=new".to_string(),
-                "about:blank".to_string(),
-            ],
+            custom_args: vec!["--headless=new".to_string(), "about:blank".to_string()],
             ..Default::default()
         };
         let args = BrowserLauncher::new(options).build_args();
@@ -470,10 +467,7 @@ mod tests {
             ..Default::default()
         };
         let multi_args = BrowserLauncher::new(multi_opts).build_args();
-        let targets: Vec<&String> = multi_args
-            .iter()
-            .filter(|a| is_target_url_arg(a))
-            .collect();
+        let targets: Vec<&String> = multi_args.iter().filter(|a| is_target_url_arg(a)).collect();
         assert_eq!(targets, vec!["https://example.com"]);
     }
 }

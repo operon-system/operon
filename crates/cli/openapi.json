@@ -709,6 +709,47 @@
         }
       }
     },
+    "/api/v1/browsers/batch/navigate": {
+      "post": {
+        "tags": [
+          "Browsers"
+        ],
+        "summary": "Navigate or reload pages across multiple running browser sessions concurrently",
+        "operationId": "batch_navigate_browsers",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BatchNavigateBrowsersRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Batch navigation finished",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BatchNavigateBrowsersResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid browser IDs, action, or URL",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/browsers/batch/patch": {
       "post": {
         "tags": [
@@ -980,7 +1021,7 @@
         "tags": [
           "Browsers"
         ],
-        "summary": "Arrange all running browser windows across screen grid cells via CDP",
+        "summary": "Arrange running browser windows across screen grid cells via CDP",
         "operationId": "tile_browser_windows",
         "requestBody": {
           "content": {
@@ -994,11 +1035,21 @@
         },
         "responses": {
           "200": {
-            "description": "Running windows teleported cleanly into grid",
+            "description": "Running windows arranged inside window grid",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/TileBrowserWindowsResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid browser IDs or window state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
                 }
               }
             }
@@ -1282,6 +1333,99 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/browsers/sync": {
+      "get": {
+        "tags": [
+          "Browsers"
+        ],
+        "summary": "Get active local multi-session input sync status",
+        "operationId": "get_browser_sync_status",
+        "responses": {
+          "200": {
+            "description": "Current input sync state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserSyncStatusResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/browsers/sync/start": {
+      "post": {
+        "tags": [
+          "Browsers"
+        ],
+        "summary": "Start mirroring pointer, scroll, keyboard, and navigation events from one leader session to followers",
+        "operationId": "start_browser_sync",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StartBrowserSyncRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Input sync started",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserSyncStatusResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid master or slave IDs",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Leader or follower sessions are not running with CDP",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/browsers/sync/stop": {
+      "post": {
+        "tags": [
+          "Browsers"
+        ],
+        "summary": "Stop active local multi-session input sync",
+        "operationId": "stop_browser_sync",
+        "responses": {
+          "200": {
+            "description": "Input sync stopped",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserSyncStatusResponse"
                 }
               }
             }
@@ -1882,6 +2026,68 @@
         }
       }
     },
+    "/api/v1/browsers/{id}/evaluate": {
+      "post": {
+        "tags": [
+          "Browsers"
+        ],
+        "summary": "Run bounded JavaScript inside the CDP Isolated World for a running session tab",
+        "operationId": "evaluate_browser_js",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Unique browser profile identifier",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EvaluateBrowserScriptRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "JavaScript evaluation completed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EvaluateBrowserScriptResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Empty script or invalid target tab",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Browser session is not running with CDP",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/browsers/{id}/export-zip": {
       "get": {
         "tags": [
@@ -2050,6 +2256,68 @@
         }
       }
     },
+    "/api/v1/browsers/{id}/focus": {
+      "post": {
+        "tags": [
+          "Browsers"
+        ],
+        "summary": "Restore and bring a running browser session window to the front",
+        "operationId": "focus_browser",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Unique browser profile identifier",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Browser window focused",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FocusBrowserResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid browser ID",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Browser profile not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Browser session is not running",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/browsers/{id}/inspect": {
       "post": {
         "tags": [
@@ -2196,6 +2464,94 @@
           },
           "404": {
             "description": "Not found in Trash",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/browsers/{id}/screenshot": {
+      "get": {
+        "tags": [
+          "Browsers"
+        ],
+        "summary": "Capture an on-demand in-memory screenshot of a running browser tab over CDP",
+        "operationId": "capture_browser_screenshot",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Unique browser profile identifier",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "targetId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "format",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "quality",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "fullPage",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "boolean",
+                "null"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Screenshot captured",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserScreenshotResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Browser session is not running with CDP",
             "content": {
               "application/json": {
                 "schema": {
@@ -2395,6 +2751,282 @@
           },
           "404": {
             "description": "Browser profile not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/browsers/{id}/storage/clear": {
+      "post": {
+        "tags": [
+          "Browsers"
+        ],
+        "summary": "Clear site cache and web storage for the active tab origin while keeping cookies by default",
+        "operationId": "clear_browser_storage",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Unique browser profile identifier",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ClearBrowserStorageRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Site storage cleared",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClearBrowserStorageResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid storage type or origin",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Browser session is not running with CDP",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/browsers/{id}/tabs": {
+      "get": {
+        "tags": [
+          "Browsers"
+        ],
+        "summary": "List open tabs in a running browser session over CDP",
+        "operationId": "list_browser_tabs",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Unique browser profile identifier",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Open browser tabs",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserTabsResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Browser profile not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Browser session is not running with CDP",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Browsers"
+        ],
+        "summary": "Open a new tab or navigate, reload, go back, or go forward on a running session tab",
+        "operationId": "operate_browser_tab",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Unique browser profile identifier",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BrowserTabActionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Tab action completed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserTabActionResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid action or URL",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Browser session is not running with CDP",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/browsers/{id}/tabs/{target_id}": {
+      "delete": {
+        "tags": [
+          "Browsers"
+        ],
+        "summary": "Close an open tab inside a running browser session",
+        "operationId": "close_browser_tab",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Unique browser profile identifier",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "target_id",
+            "in": "path",
+            "description": "CDP page target identifier",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Tab closed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserTabActionResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Browser session is not running with CDP",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/browsers/{id}/tabs/{target_id}/activate": {
+      "post": {
+        "tags": [
+          "Browsers"
+        ],
+        "summary": "Switch focus to an open tab inside a running browser session",
+        "operationId": "activate_browser_tab",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Unique browser profile identifier",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "target_id",
+            "in": "path",
+            "description": "CDP page target identifier",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Tab activated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserTabActionResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Browser session is not running with CDP",
             "content": {
               "application/json": {
                 "schema": {
@@ -4924,6 +5556,89 @@
           }
         }
       },
+      "BatchNavigateBrowsersRequest": {
+        "type": "object",
+        "required": [
+          "browserIds"
+        ],
+        "properties": {
+          "action": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "browserIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "newTab": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "url": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "BatchNavigateBrowsersResponse": {
+        "type": "object",
+        "required": [
+          "succeeded",
+          "failed",
+          "results"
+        ],
+        "properties": {
+          "failed": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "results": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BatchNavigateItemResult"
+            }
+          },
+          "succeeded": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
+      "BatchNavigateItemResult": {
+        "type": "object",
+        "required": [
+          "browserId",
+          "ok"
+        ],
+        "properties": {
+          "browserId": {
+            "type": "string"
+          },
+          "error": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "ok": {
+            "type": "boolean"
+          },
+          "targetId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
       "BatchPatchBrowsersRequest": {
         "type": "object",
         "required": [
@@ -5374,6 +6089,207 @@
           "workspaceId": "550e8400-e29b-41d4-a716-446655440000"
         }
       },
+      "BrowserScreenshotResponse": {
+        "type": "object",
+        "required": [
+          "browserId",
+          "targetId",
+          "format",
+          "dataUrl",
+          "capturedAt"
+        ],
+        "properties": {
+          "browserId": {
+            "type": "string"
+          },
+          "capturedAt": {
+            "type": "string"
+          },
+          "dataUrl": {
+            "type": "string"
+          },
+          "format": {
+            "type": "string"
+          },
+          "height": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 0
+          },
+          "targetId": {
+            "type": "string"
+          },
+          "width": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 0
+          }
+        }
+      },
+      "BrowserSyncOptionsDto": {
+        "type": "object",
+        "properties": {
+          "mirrorKeyboard": {
+            "type": "boolean"
+          },
+          "mirrorMouse": {
+            "type": "boolean"
+          },
+          "mirrorNavigation": {
+            "type": "boolean"
+          },
+          "mirrorScroll": {
+            "type": "boolean"
+          }
+        }
+      },
+      "BrowserSyncStatusResponse": {
+        "type": "object",
+        "required": [
+          "active",
+          "slaveIds",
+          "options",
+          "tabMode"
+        ],
+        "properties": {
+          "active": {
+            "type": "boolean"
+          },
+          "masterId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "multiTabWarning": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "options": {
+            "$ref": "#/components/schemas/BrowserSyncOptionsDto"
+          },
+          "slaveIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "startedAt": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "tabMode": {
+            "type": "string"
+          }
+        }
+      },
+      "BrowserTabActionRequest": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "targetId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "url": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "BrowserTabActionResponse": {
+        "type": "object",
+        "required": [
+          "status",
+          "message",
+          "browserId"
+        ],
+        "properties": {
+          "browserId": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "targetId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "url": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "BrowserTabItem": {
+        "type": "object",
+        "required": [
+          "id",
+          "title",
+          "url"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          },
+          "wsDebuggerUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "BrowserTabsResponse": {
+        "type": "object",
+        "required": [
+          "browserId",
+          "tabs"
+        ],
+        "properties": {
+          "browserId": {
+            "type": "string"
+          },
+          "tabs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BrowserTabItem"
+            }
+          }
+        }
+      },
       "BrowsersSettings": {
         "type": "object",
         "properties": {
@@ -5457,7 +6373,7 @@
               "disableDevShmUsage": true,
               "disableGpu": false,
               "diskCacheSizeMb": 0,
-              "muteAudio": true
+              "muteAudio": false
             }
           },
           "resources": {
@@ -5532,7 +6448,7 @@
             "disableDevShmUsage": true,
             "disableGpu": false,
             "diskCacheSizeMb": 0,
-            "muteAudio": true
+            "muteAudio": false
           },
           "resources": {
             "cpuThreads": 0,
@@ -5922,6 +6838,68 @@
           },
           "success": {
             "type": "boolean"
+          }
+        }
+      },
+      "ClearBrowserStorageRequest": {
+        "type": "object",
+        "properties": {
+          "includeCookies": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "origin": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "targetId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "types": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "ClearBrowserStorageResponse": {
+        "type": "object",
+        "required": [
+          "status",
+          "message",
+          "browserId",
+          "origin",
+          "storageTypes"
+        ],
+        "properties": {
+          "browserId": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "origin": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "storageTypes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           }
         }
       },
@@ -6807,6 +7785,52 @@
           }
         }
       },
+      "EvaluateBrowserScriptRequest": {
+        "type": "object",
+        "required": [
+          "script"
+        ],
+        "properties": {
+          "script": {
+            "type": "string"
+          },
+          "targetId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "timeoutMs": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "minimum": 0
+          }
+        }
+      },
+      "EvaluateBrowserScriptResponse": {
+        "type": "object",
+        "required": [
+          "status",
+          "browserId",
+          "targetId",
+          "result"
+        ],
+        "properties": {
+          "browserId": {
+            "type": "string"
+          },
+          "result": {},
+          "status": {
+            "type": "string"
+          },
+          "targetId": {
+            "type": "string"
+          }
+        }
+      },
       "ExportBundleResponse": {
         "type": "object",
         "required": [
@@ -6983,6 +8007,31 @@
             "minimum": 0
           },
           "webrtcMode": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "FocusBrowserResponse": {
+        "type": "object",
+        "required": [
+          "status",
+          "message",
+          "browserId"
+        ],
+        "properties": {
+          "browserId": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "targetId": {
             "type": [
               "string",
               "null"
@@ -7544,7 +8593,7 @@
           "muteAudio": {
             "type": "boolean",
             "description": "Safe antidetect flag: mute audio output (--mute-audio)",
-            "default": true
+            "default": false
           }
         }
       },
@@ -8525,6 +9574,40 @@
           }
         }
       },
+      "StartBrowserSyncRequest": {
+        "type": "object",
+        "required": [
+          "masterId",
+          "slaveIds"
+        ],
+        "properties": {
+          "leaderTargetId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "masterId": {
+            "type": "string"
+          },
+          "options": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/BrowserSyncOptionsDto"
+              }
+            ]
+          },
+          "slaveIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
       "StealthAuditCheckDto": {
         "type": "object",
         "required": [
@@ -8894,6 +9977,15 @@
       "TileBrowserWindowsRequest": {
         "type": "object",
         "properties": {
+          "browserIds": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            }
+          },
           "columns": {
             "type": [
               "integer",
@@ -8950,6 +10042,12 @@
               "null"
             ],
             "format": "double"
+          },
+          "windowState": {
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "workArea": {
             "oneOf": [

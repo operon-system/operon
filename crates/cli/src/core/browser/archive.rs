@@ -24,44 +24,92 @@ pub async fn get_browsers_base_path(data_dir: &str) -> String {
     "browsers".to_string()
 }
 
-/// Resolves the storage directory path, persistence mode (`"dir" | "zip" | "missing"`),
-/// and whether a Chromium Cookies database or non-empty archive exists on disk.
-pub fn inspect_profile_storage(id: &str, data_dir: &str) -> (String, String, bool) {
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ProfileStorageMode {
+    Dir,
+    Zip,
+    Missing,
+}
+
+impl ProfileStorageMode {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Dir => "dir",
+            Self::Zip => "zip",
+            Self::Missing => "missing",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProfileStorageLocation {
+    pub dir: PathBuf,
+    pub zip_path: PathBuf,
+    pub mode: ProfileStorageMode,
+    pub has_cookies_db: bool,
+}
+
+fn has_cookies_db_in_dir(profile_dir: &Path) -> bool {
+    profile_dir
+        .join("Default")
+        .join("Network")
+        .join("Cookies")
+        .is_file()
+        || profile_dir.join("Default").join("Cookies").is_file()
+}
+
+/// Single source of truth for locating a browser profile's on-disk storage folder or `.zip` archive.
+pub fn resolve_profile_storage(id: &str, data_dir: &str) -> ProfileStorageLocation {
     let base_rel = get_browsers_base_path_sync(data_dir);
     let root = PathBuf::from(data_dir).join(&base_rel);
     let data_profile_dir = root.join(id);
     let zip_path = root.join(format!("{}.zip", id));
     let ssot_dir = browser::BrowserProfile::default_profiles_dir().join(id);
 
-    let (resolved_dir, mode, has_cookies) = if data_profile_dir.is_dir() {
-        let cookies_present = data_profile_dir
-            .join("Default")
-            .join("Network")
-            .join("Cookies")
-            .is_file()
-            || data_profile_dir.join("Default").join("Cookies").is_file();
-        (data_profile_dir, "dir".to_string(), cookies_present)
+    if data_profile_dir.is_dir() {
+        let has_cookies_db = has_cookies_db_in_dir(&data_profile_dir);
+        ProfileStorageLocation {
+            dir: data_profile_dir,
+            zip_path,
+            mode: ProfileStorageMode::Dir,
+            has_cookies_db,
+        }
     } else if zip_path.is_file() {
         let non_empty_zip = std::fs::metadata(&zip_path)
             .map(|m| m.len() > 22)
             .unwrap_or(false);
-        (data_profile_dir, "zip".to_string(), non_empty_zip)
+        ProfileStorageLocation {
+            dir: data_profile_dir,
+            zip_path,
+            mode: ProfileStorageMode::Zip,
+            has_cookies_db: non_empty_zip,
+        }
     } else if ssot_dir.is_dir() {
-        let cookies_present = ssot_dir
-            .join("Default")
-            .join("Network")
-            .join("Cookies")
-            .is_file()
-            || ssot_dir.join("Default").join("Cookies").is_file();
-        (ssot_dir, "dir".to_string(), cookies_present)
+        let has_cookies_db = has_cookies_db_in_dir(&ssot_dir);
+        ProfileStorageLocation {
+            dir: ssot_dir,
+            zip_path,
+            mode: ProfileStorageMode::Dir,
+            has_cookies_db,
+        }
     } else {
-        (data_profile_dir, "missing".to_string(), false)
-    };
+        ProfileStorageLocation {
+            dir: data_profile_dir,
+            zip_path,
+            mode: ProfileStorageMode::Missing,
+            has_cookies_db: false,
+        }
+    }
+}
 
+/// Resolves the storage directory path, persistence mode (`"dir" | "zip" | "missing"`),
+/// and whether a Chromium Cookies database or non-empty archive exists on disk.
+pub fn inspect_profile_storage(id: &str, data_dir: &str) -> (String, String, bool) {
+    let loc = resolve_profile_storage(id, data_dir);
     (
-        resolved_dir.to_string_lossy().to_string(),
-        mode,
-        has_cookies,
+        loc.dir.to_string_lossy().to_string(),
+        loc.mode.as_str().to_string(),
+        loc.has_cookies_db,
     )
 }
 

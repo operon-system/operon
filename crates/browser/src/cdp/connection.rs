@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
-use tokio::sync::{Mutex, mpsc, oneshot};
+use tokio::sync::{Mutex, broadcast, mpsc, oneshot};
 use tokio_tungstenite::connect_async;
 use tokio_tungstenite::tungstenite::Message;
 use tracing::{debug, error, warn};
@@ -28,6 +28,24 @@ struct CdpResponse {
     params: Option<Value>,
 }
 
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PageTabInfo {
+    pub id: String,
+    pub title: String,
+    pub url: String,
+    pub ws_debugger_url: Option<String>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ScreenshotCapture {
+    pub format: String,
+    pub base64: String,
+    pub width: Option<u32>,
+    pub height: Option<u32>,
+}
+
 #[derive(Clone, Debug, Deserialize)]
 pub struct TargetInfo {
     pub id: Option<String>,
@@ -45,9 +63,14 @@ pub struct CdpConnection {
     next_id: AtomicU64,
     outbound_tx: mpsc::UnboundedSender<Message>,
     pending_requests: PendingRequestMap,
+    event_tx: broadcast::Sender<(String, Value)>,
 }
 
 impl CdpConnection {
+    /// Subscribes to asynchronous CDP events emitted over this WebSocket connection.
+    pub fn subscribe_events(&self) -> broadcast::Receiver<(String, Value)> {
+        self.event_tx.subscribe()
+    }
     /// Checks if a local TCP port is available for binding
     pub fn is_port_available(port: u16) -> bool {
         std::net::TcpListener::bind(("127.0.0.1", port)).is_ok()
@@ -139,6 +162,300 @@ impl CdpConnection {
             .collect())
     }
 
+    /// Lists open Chromium page tabs in normalized form.
+    pub async fn list_tabs(port: u16) -> Result<Vec<PageTabInfo>, String> {
+        let targets = Self::list_page_targets(port).await?;
+        Ok(targets
+            .into_iter()
+            .filter_map(|t| {
+                let id = t.id?;
+                Some(PageTabInfo {
+                    id,
+                    title: t.title.unwrap_or_default(),
+                    url: t.url.unwrap_or_default(),
+                    ws_debugger_url: t.ws_debugger_url,
+                })
+            })
+            .collect())
+    }
+
+    /// Resolves the page WebSocket debugger URL for an explicit `target_id` or the primary page tab.
+    pub async fn resolve_page_ws_url(
+        port: u16,
+        target_id: Option<&str>,
+    ) -> Result<(String, String), String> {
+        let tabs = Self::list_tabs(port).await?;
+        let picked = match target_id.filter(|s| !s.trim().is_empty()) {
+            Some(tid) => tabs
+                .into_iter()
+                .find(|t| t.id == tid)
+                .ok_or_else(|| format!("Tab target '{tid}' not found"))?,
+            None => tabs
+                .into_iter()
+                .find(|t| t.ws_debugger_url.is_some())
+                .ok_or_else(|| "No active page tab found".to_string())?,
+        };
+        let ws = picked
+            .ws_debugger_url
+            .ok_or_else(|| format!("Tab '{}' has no WebSocket debugger URL", picked.id))?;
+        Ok((picked.id, ws))
+    }
+
+    /// Opens a new tab in a running Chromium session via browser CDP.
+    pub async fn create_tab(browser_ws_url: &str, url: &str) -> Result<String, String> {
+        let conn = Self::connect(browser_ws_url).await?;
+        let target = if url.trim().is_empty() {
+            "about:blank"
+        } else {
+            url
+        };
+        let res = conn
+            .send_command("Target.createTarget", serde_json::json!({ "url": target }))
+            .await;
+        conn.close();
+        let val = res?;
+        val.get("targetId")
+            .and_then(|v| v.as_str())
+            .map(ToString::to_string)
+            .ok_or_else(|| "CDP Target.createTarget missing targetId".to_string())
+    }
+
+    /// Activates an open tab in a running Chromium session.
+    pub async fn activate_tab(browser_ws_url: &str, target_id: &str) -> Result<(), String> {
+        let conn = Self::connect(browser_ws_url).await?;
+        let res = conn
+            .send_command(
+                "Target.activateTarget",
+                serde_json::json!({ "targetId": target_id }),
+            )
+            .await;
+        conn.close();
+        res.map(|_| ())
+    }
+
+    /// Closes an open tab in a running Chromium session.
+    pub async fn close_tab(browser_ws_url: &str, target_id: &str) -> Result<bool, String> {
+        let conn = Self::connect(browser_ws_url).await?;
+        let res = conn
+            .send_command(
+                "Target.closeTarget",
+                serde_json::json!({ "targetId": target_id }),
+            )
+            .await;
+        conn.close();
+        let val = res?;
+        Ok(val.get("success").and_then(|v| v.as_bool()).unwrap_or(true))
+    }
+
+    /// Runs a navigation action (`goto`, `reload`, `back`, `forward`) on a target page tab.
+    pub async fn navigate_page_tab(
+        page_ws_url: &str,
+        action: &str,
+        url: Option<&str>,
+    ) -> Result<String, String> {
+        let conn = Self::connect(page_ws_url).await?;
+        let _ = conn
+            .send_command("Page.enable", serde_json::json!({}))
+            .await;
+        let outcome = match action {
+            "goto" => {
+                let target_url = url
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .ok_or_else(|| "URL is required for navigation".to_string())?;
+                conn.send_command("Page.navigate", serde_json::json!({ "url": target_url }))
+                    .await
+                    .map(|_| target_url.to_string())
+            }
+            "reload" => {
+                let res = conn
+                    .send_command("Page.reload", serde_json::json!({}))
+                    .await
+                    .map(|_| "reloaded".to_string());
+                if res.is_ok() {
+                    let deadline = std::time::Instant::now() + Duration::from_millis(2_000);
+                    tokio::time::sleep(Duration::from_millis(120)).await;
+                    while std::time::Instant::now() < deadline {
+                        if let Ok(state) = conn
+                            .send_command(
+                                "Runtime.evaluate",
+                                serde_json::json!({
+                                    "expression": "document.readyState",
+                                    "returnByValue": true
+                                }),
+                            )
+                            .await
+                            && state.pointer("/result/value").and_then(|v| v.as_str())
+                                == Some("complete")
+                        {
+                            break;
+                        }
+                        tokio::time::sleep(Duration::from_millis(80)).await;
+                    }
+                }
+                res
+            }
+            "back" => conn
+                .send_command(
+                    "Runtime.evaluate",
+                    serde_json::json!({ "expression": "window.history.back()" }),
+                )
+                .await
+                .map(|_| "back".to_string()),
+            "forward" => conn
+                .send_command(
+                    "Runtime.evaluate",
+                    serde_json::json!({ "expression": "window.history.forward()" }),
+                )
+                .await
+                .map(|_| "forward".to_string()),
+            other => Err(format!("Unsupported navigation action '{other}'")),
+        };
+        conn.close();
+        outcome
+    }
+
+    /// Captures a live screenshot (`jpeg` or `png`) of a target page tab over CDP.
+    pub async fn capture_page_screenshot(
+        page_ws_url: &str,
+        format: &str,
+        quality: Option<u8>,
+        full_page: bool,
+    ) -> Result<ScreenshotCapture, String> {
+        let fmt = if format.eq_ignore_ascii_case("png") {
+            "png"
+        } else {
+            "jpeg"
+        };
+        let conn = Self::connect(page_ws_url).await?;
+        let _ = conn.send_command("Page.enable", Value::Null).await;
+        let _ = conn.send_command("Page.bringToFront", Value::Null).await;
+        let mut width = None;
+        let mut height = None;
+
+        let mut params = serde_json::json!({
+            "format": fmt,
+            "fromSurface": true,
+            "optimizeForSpeed": false,
+        });
+        if fmt == "jpeg" {
+            params["quality"] = serde_json::json!(quality.unwrap_or(75).clamp(10, 100));
+        }
+        if let Ok(metrics) = conn
+            .send_command("Page.getLayoutMetrics", Value::Null)
+            .await
+        {
+            let size = if full_page {
+                metrics
+                    .get("contentSize")
+                    .or_else(|| metrics.get("cssContentSize"))
+            } else {
+                metrics
+                    .get("layoutViewport")
+                    .or_else(|| metrics.get("cssLayoutViewport"))
+            };
+            width = size
+                .and_then(|s| s.get("width").or_else(|| s.get("clientWidth")))
+                .and_then(|v| v.as_f64())
+                .map(|v| v.round().max(1.0) as u32);
+            height = size
+                .and_then(|s| s.get("height").or_else(|| s.get("clientHeight")))
+                .and_then(|v| v.as_f64())
+                .map(|v| v.round().max(1.0) as u32);
+        }
+        if full_page {
+            params["captureBeyondViewport"] = serde_json::json!(true);
+        }
+
+        let res = conn.send_command("Page.captureScreenshot", params).await;
+        conn.close();
+        let payload = res?;
+        let base64 = payload
+            .get("data")
+            .and_then(|v| v.as_str())
+            .filter(|s| !s.is_empty())
+            .ok_or_else(|| "CDP Page.captureScreenshot returned empty image data".to_string())?
+            .to_string();
+
+        Ok(ScreenshotCapture {
+            format: fmt.to_string(),
+            base64,
+            width,
+            height,
+        })
+    }
+
+    /// Clears origin cache and web storage (`storageTypes`) via CDP `Storage.clearDataForOrigin`.
+    pub async fn clear_page_storage(
+        page_ws_url: &str,
+        origin_override: Option<&str>,
+        storage_types: &str,
+    ) -> Result<String, String> {
+        let conn = Self::connect(page_ws_url).await?;
+        let origin =
+            if let Some(explicit) = origin_override.map(str::trim).filter(|s| !s.is_empty()) {
+                explicit.to_string()
+            } else {
+                let eval = conn
+                    .send_command(
+                        "Runtime.evaluate",
+                        serde_json::json!({
+                            "expression": "window.location.origin",
+                            "returnByValue": true
+                        }),
+                    )
+                    .await;
+                match eval {
+                    Ok(v) => v
+                        .pointer("/result/value")
+                        .and_then(|val| val.as_str())
+                        .unwrap_or_default()
+                        .to_string(),
+                    Err(err) => {
+                        conn.close();
+                        return Err(err);
+                    }
+                }
+            };
+
+        if !origin.starts_with("http://") && !origin.starts_with("https://") {
+            conn.close();
+            return Err("Active tab does not have an HTTP(S) origin to clear".to_string());
+        }
+
+        let res = conn
+            .send_command(
+                "Storage.clearDataForOrigin",
+                serde_json::json!({
+                    "origin": origin,
+                    "storageTypes": storage_types,
+                }),
+            )
+            .await;
+        conn.close();
+        res.map(|_| origin)
+    }
+
+    /// Evaluates JavaScript strictly inside a CDP Isolated World with a hard timeout.
+    pub async fn evaluate_page_isolated(
+        page_ws_url: &str,
+        script: &str,
+        timeout_ms: u64,
+    ) -> Result<Value, String> {
+        let conn = Self::connect(page_ws_url).await?;
+        let stealth = crate::cdp::stealth::StealthEngine::new(Arc::clone(&conn));
+        let bounded = tokio::time::timeout(
+            Duration::from_millis(timeout_ms.clamp(250, 30_000)),
+            stealth.evaluate_isolated(script),
+        )
+        .await;
+        conn.close();
+        match bounded {
+            Ok(inner) => inner,
+            Err(_) => Err(format!("Script evaluation timed out after {timeout_ms}ms")),
+        }
+    }
+
     /// Discovers active page targets from Chromium debugging port HTTP API
     pub async fn discover_page_target(port: u16) -> Result<TargetInfo, String> {
         Self::list_page_targets(port)
@@ -156,6 +473,7 @@ impl CdpConnection {
 
         let (mut write, mut read) = ws_stream.split();
         let (outbound_tx, mut outbound_rx) = mpsc::unbounded_channel::<Message>();
+        let (event_tx, _) = broadcast::channel::<(String, Value)>(256);
         let pending = Arc::new(Mutex::new(HashMap::<
             u64,
             oneshot::Sender<Result<Value, String>>,
@@ -173,6 +491,7 @@ impl CdpConnection {
 
         // Inbound pump
         let pending_reader = Arc::clone(&pending);
+        let event_tx_reader = event_tx.clone();
         tokio::spawn(async move {
             while let Some(msg_res) = read.next().await {
                 match msg_res {
@@ -188,8 +507,10 @@ impl CdpConnection {
                                         let _ = sender.send(Ok(res));
                                     }
                                 }
-                            } else {
-                                debug!("CDP Event received: {:?}", resp.method);
+                            } else if let Some(method) = resp.method {
+                                debug!("CDP Event received: {}", method);
+                                let _ = event_tx_reader
+                                    .send((method, resp.params.unwrap_or(Value::Null)));
                             }
                         }
                     }
@@ -218,12 +539,25 @@ impl CdpConnection {
             next_id: AtomicU64::new(1),
             outbound_tx,
             pending_requests: pending,
+            event_tx,
         }))
     }
 
     /// Sends a graceful WebSocket Close frame to the remote Chromium target.
     pub fn close(&self) {
         let _ = self.outbound_tx.send(Message::Close(None));
+    }
+
+    #[cfg(test)]
+    pub(crate) fn dummy_for_test() -> Arc<Self> {
+        let (outbound_tx, _outbound_rx) = mpsc::unbounded_channel();
+        let (event_tx, _) = broadcast::channel(8);
+        Arc::new(Self {
+            next_id: AtomicU64::new(1),
+            outbound_tx,
+            pending_requests: Arc::new(Mutex::new(HashMap::new())),
+            event_tx,
+        })
     }
 
     /// Sends a raw CDP command and waits for its matched JSON-RPC response
@@ -335,7 +669,8 @@ impl CdpConnection {
     ) -> (i32, i32, u32, u32) {
         #[cfg(target_os = "windows")]
         {
-            let (phys_insets, os_scale) = win_frame::query_frame_insets_and_scale(pid);
+            let (phys_insets, os_scale) =
+                super::window_ops::win_frame::query_frame_insets_and_scale(pid);
             let effective_scale = cdp_scale_override
                 .filter(|v| v.is_finite() && *v > 0.1)
                 .unwrap_or(os_scale);
@@ -397,17 +732,9 @@ impl CdpConnection {
             .await
     }
 
-    /// Variant of [`Self::set_browser_window_bounds`] that also compensates for platform-specific
-    /// invisible resize borders (e.g. Windows DWM drop-shadow insets) using the owning `pid`.
-    pub async fn set_browser_window_bounds_with_pid(
+    pub(crate) async fn resolve_window_id_for_target(
         &self,
-        left: i32,
-        top: i32,
-        width: u32,
-        height: u32,
-        pid: Option<u32>,
-        cdp_scale_override: Option<f64>,
-    ) -> Result<(), String> {
+    ) -> Result<(Option<String>, i64), String> {
         let mut target_id = None;
         for attempt in 0..3 {
             if let Ok(targets_res) = self.send_command("Target.getTargets", Value::Null).await {
@@ -445,6 +772,10 @@ impl CdpConnection {
             .and_then(|v| v.as_i64())
             .ok_or_else(|| "CDP Browser.getWindowForTarget missing windowId".to_string())?;
 
+        Ok((target_id, window_id))
+    }
+
+    pub(crate) async fn ensure_normal_window_state(&self, window_id: i64) {
         if let Ok(current) = self
             .send_command(
                 "Browser.getWindowBounds",
@@ -469,6 +800,21 @@ impl CdpConnection {
                 tokio::time::sleep(Duration::from_millis(120)).await;
             }
         }
+    }
+
+    /// Variant of [`Self::set_browser_window_bounds`] that also compensates for platform-specific
+    /// invisible resize borders (e.g. Windows DWM drop-shadow insets) using the owning `pid`.
+    pub async fn set_browser_window_bounds_with_pid(
+        &self,
+        left: i32,
+        top: i32,
+        width: u32,
+        height: u32,
+        pid: Option<u32>,
+        cdp_scale_override: Option<f64>,
+    ) -> Result<(), String> {
+        let (_, window_id) = self.resolve_window_id_for_target().await?;
+        self.ensure_normal_window_state(window_id).await;
 
         let (left, top, width, height) = Self::compensate_platform_frame_bounds(
             left,
@@ -522,229 +868,6 @@ impl CdpConnection {
         }
 
         Ok(())
-    }
-}
-
-/// Target window geometry & optional host PID/scale context for CDP teleportation.
-#[derive(Debug, Clone)]
-pub struct WindowTeleportTarget {
-    pub ws_url: String,
-    pub left: i32,
-    pub top: i32,
-    pub width: u32,
-    pub height: u32,
-    pub pid: Option<u32>,
-    pub cdp_scale_override: Option<f64>,
-}
-
-/// Connects to `ws_url` and teleports that Chromium window to exact bounds.
-pub async fn teleport_browser_window(
-    ws_url: &str,
-    left: i32,
-    top: i32,
-    width: u32,
-    height: u32,
-) -> Result<(), String> {
-    teleport_browser_window_with_pid(ws_url, left, top, width, height, None, None).await
-}
-
-/// Connects to `ws_url` and teleports that Chromium window, compensating platform DWM insets.
-pub async fn teleport_browser_window_with_pid(
-    ws_url: &str,
-    left: i32,
-    top: i32,
-    width: u32,
-    height: u32,
-    pid: Option<u32>,
-    cdp_scale_override: Option<f64>,
-) -> Result<(), String> {
-    if ws_url.trim().is_empty() || ws_url.starts_with("zero-port") {
-        return Ok(());
-    }
-    let conn = CdpConnection::connect(ws_url).await?;
-    conn.set_browser_window_bounds_with_pid(left, top, width, height, pid, cdp_scale_override)
-        .await
-}
-
-/// Teleports multiple running Chromium sessions into assigned screen cells concurrently.
-pub async fn teleport_browser_windows_batch(
-    targets: Vec<(String, i32, i32, u32, u32)>,
-) -> Vec<(String, Result<(), String>)> {
-    let items = targets
-        .into_iter()
-        .map(|(ws_url, left, top, width, height)| WindowTeleportTarget {
-            ws_url,
-            left,
-            top,
-            width,
-            height,
-            pid: None,
-            cdp_scale_override: None,
-        })
-        .collect();
-    teleport_browser_windows_targets(items).await
-}
-
-/// Teleports multiple running Chromium sessions using per-window PID and DPR metadata.
-pub async fn teleport_browser_windows_targets(
-    targets: Vec<WindowTeleportTarget>,
-) -> Vec<(String, Result<(), String>)> {
-    let mut join_set = tokio::task::JoinSet::new();
-    for target in targets {
-        join_set.spawn(async move {
-            let res = teleport_browser_window_with_pid(
-                &target.ws_url,
-                target.left,
-                target.top,
-                target.width,
-                target.height,
-                target.pid,
-                target.cdp_scale_override,
-            )
-            .await;
-            (target.ws_url, res)
-        });
-    }
-    let mut results = Vec::new();
-    while let Some(joined) = join_set.join_next().await {
-        if let Ok(item) = joined {
-            results.push(item);
-        }
-    }
-    results
-}
-
-#[cfg(target_os = "windows")]
-mod win_frame {
-    use std::ffi::c_void;
-    use std::mem::size_of;
-    use windows_sys::Win32::Foundation::{HWND, LPARAM, RECT};
-    use windows_sys::Win32::Graphics::Dwm::{DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAttribute};
-    use windows_sys::Win32::UI::HiDpi::{
-        DPI_AWARENESS_CONTEXT, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, GetDpiForWindow,
-        SetThreadDpiAwarenessContext,
-    };
-    use windows_sys::Win32::UI::WindowsAndMessaging::{
-        EnumWindows, GetSystemMetrics, GetWindowRect, GetWindowThreadProcessId, IsIconic,
-        IsWindowVisible, SM_CXPADDEDBORDER, SM_CXSIZEFRAME,
-    };
-    use windows_sys::core::BOOL;
-
-    struct DpiScope(DPI_AWARENESS_CONTEXT);
-
-    impl Drop for DpiScope {
-        fn drop(&mut self) {
-            if !self.0.is_null() {
-                unsafe {
-                    SetThreadDpiAwarenessContext(self.0);
-                }
-            }
-        }
-    }
-
-    struct FindWindowCtx {
-        pid: u32,
-        best_hwnd: HWND,
-        best_area: i64,
-        best_rect: RECT,
-    }
-
-    unsafe extern "system" fn enum_cb(hwnd: HWND, l_param: LPARAM) -> BOOL {
-        let ctx = unsafe { &mut *(l_param as *mut FindWindowCtx) };
-        if unsafe { IsWindowVisible(hwnd) == 0 || IsIconic(hwnd) != 0 } {
-            return 1;
-        }
-        let mut wpid: u32 = 0;
-        unsafe { GetWindowThreadProcessId(hwnd, &mut wpid) };
-        if wpid != ctx.pid {
-            return 1;
-        }
-        let mut rect = RECT {
-            left: 0,
-            top: 0,
-            right: 0,
-            bottom: 0,
-        };
-        if unsafe { GetWindowRect(hwnd, &mut rect) } == 0 {
-            return 1;
-        }
-        let w = i64::from(rect.right - rect.left);
-        let h = i64::from(rect.bottom - rect.top);
-        if w > 100 && h > 100 {
-            let area = w.saturating_mul(h);
-            if area > ctx.best_area {
-                ctx.best_area = area;
-                ctx.best_hwnd = hwnd;
-                ctx.best_rect = rect;
-            }
-        }
-        1
-    }
-
-    pub fn query_frame_insets_and_scale(pid: Option<u32>) -> ((i32, i32, i32, i32), f64) {
-        let prev_ctx =
-            unsafe { SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
-        let _guard = DpiScope(prev_ctx);
-
-        let fallback_border = unsafe {
-            (GetSystemMetrics(SM_CXSIZEFRAME) + GetSystemMetrics(SM_CXPADDEDBORDER)).clamp(0, 16)
-        };
-        let fallback_insets = (fallback_border, 0, fallback_border, fallback_border);
-
-        let Some(target_pid) = pid.filter(|&p| p > 0) else {
-            return (fallback_insets, 1.0);
-        };
-
-        let mut ctx = FindWindowCtx {
-            pid: target_pid,
-            best_hwnd: std::ptr::null_mut(),
-            best_area: 0,
-            best_rect: RECT {
-                left: 0,
-                top: 0,
-                right: 0,
-                bottom: 0,
-            },
-        };
-        unsafe {
-            EnumWindows(Some(enum_cb), &mut ctx as *mut FindWindowCtx as LPARAM);
-        }
-        if ctx.best_hwnd.is_null() {
-            return (fallback_insets, 1.0);
-        }
-
-        let dpi = unsafe { GetDpiForWindow(ctx.best_hwnd) };
-        let os_scale = if dpi >= 72 {
-            f64::from(dpi) / 96.0
-        } else {
-            1.0
-        };
-
-        let mut ext = RECT {
-            left: 0,
-            top: 0,
-            right: 0,
-            bottom: 0,
-        };
-        let hr = unsafe {
-            DwmGetWindowAttribute(
-                ctx.best_hwnd,
-                DWMWA_EXTENDED_FRAME_BOUNDS as u32,
-                &mut ext as *mut RECT as *mut c_void,
-                size_of::<RECT>() as u32,
-            )
-        };
-        let dwm_insets = if hr == 0 {
-            let l = (ext.left - ctx.best_rect.left).clamp(0, 32);
-            let t = (ext.top - ctx.best_rect.top).clamp(0, 32);
-            let r = (ctx.best_rect.right - ext.right).clamp(0, 32);
-            let b = (ctx.best_rect.bottom - ext.bottom).clamp(0, 32);
-            (l > 0 || t > 0 || r > 0 || b > 0).then_some((l, t, r, b))
-        } else {
-            None
-        };
-
-        (dwm_insets.unwrap_or(fallback_insets), os_scale)
     }
 }
 

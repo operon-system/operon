@@ -1,7 +1,10 @@
 pub mod admission;
 pub mod archive;
 pub mod driver_schema;
+pub mod engine_args;
+pub mod grid_bounds;
 pub mod importer;
+pub mod lifecycle;
 pub mod pid_tracker;
 pub mod portable_bundle;
 pub mod profile_config;

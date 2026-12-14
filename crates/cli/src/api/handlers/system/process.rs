@@ -33,7 +33,8 @@ pub async fn kill_browsers(State(state): State<crate::AppState>) -> impl IntoRes
         let stops = active_ids.into_iter().map(|id| {
             let st = state.clone();
             async move {
-                let _ = crate::api::handlers::browsers::stop_browser_session(&st, &id, false).await;
+                let _ =
+                    crate::core::browser::lifecycle::stop_browser_session(&st, &id, false).await;
             }
         });
         futures::future::join_all(stops).await;

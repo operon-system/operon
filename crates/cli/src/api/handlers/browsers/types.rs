@@ -1,10 +1,8 @@
 use crate::AppState;
-use crate::core::browser::archive::get_browsers_base_path;
-use crate::core::browser::manager::browser_registry;
+pub(crate) use crate::core::browser::lifecycle::{cleanup_profile_disk, is_browser_running};
 use crate::core::browser::profile_config::deterministic_seed_for_profile;
 use crate::core::models::settings::BrowsersSettings;
 use crate::infrastructure::db::{Browser, BrowserActivityLog, FingerprintConfig};
-use browser::connected_browsers;
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::json;
 use utoipa::ToSchema;
@@ -15,19 +13,6 @@ where
     D: Deserializer<'de>,
 {
     Deserialize::deserialize(deserializer).map(Some)
-}
-
-pub(crate) async fn is_browser_running(id: &str) -> bool {
-    if connected_browsers().read().await.contains(id) {
-        return true;
-    }
-    let pid_opt = { browser_registry().read().await.get(id).copied() };
-    let Some(pid) = pid_opt else {
-        return false;
-    };
-    let mut sys = sysinfo::System::new();
-    sys.refresh_processes(sysinfo::ProcessesToUpdate::All, false);
-    sys.process(sysinfo::Pid::from_u32(pid)).is_some()
 }
 
 pub(crate) fn dir_size_bytes(path: &std::path::Path) -> u64 {
@@ -49,28 +34,6 @@ pub(crate) fn dir_size_bytes(path: &std::path::Path) -> u64 {
         }
     }
     total
-}
-
-pub(crate) async fn cleanup_profile_disk(id: &str, data_dir: &str) {
-    let base_rel = get_browsers_base_path(data_dir).await;
-    let legacy_dir = std::path::PathBuf::from(data_dir).join(&base_rel).join(id);
-    let legacy_zip = std::path::PathBuf::from(data_dir)
-        .join(&base_rel)
-        .join(format!("{}.zip", id));
-    let ssot_root = browser::BrowserProfile::default_profiles_dir();
-    let ssot_dir = ssot_root.join(id);
-    let ssot_snap = ssot_root.join(format!("{}.tar.zst", id));
-
-    for dir in [legacy_dir, ssot_dir] {
-        if dir.exists() {
-            let _ = tokio::fs::remove_dir_all(&dir).await;
-        }
-    }
-    for file in [legacy_zip, ssot_snap] {
-        if file.exists() {
-            let _ = tokio::fs::remove_file(&file).await;
-        }
-    }
 }
 
 pub(crate) fn seal_opt_proxy_uri(

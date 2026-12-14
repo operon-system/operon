@@ -259,16 +259,16 @@ pub async fn handle_profile(
                 (p.id, p.name, dir)
             } else {
                 let cfg = crate::config::AppConfig::load();
-                let rel = crate::core::browser::archive::get_browsers_base_path(&cfg.data_dir).await;
-                let daemon_dir = std::path::PathBuf::from(&cfg.data_dir)
-                    .join(&rel)
-                    .join(&id);
-                if !daemon_dir.exists() {
+                let mut storage =
+                    crate::core::browser::archive::resolve_profile_storage(&id, &cfg.data_dir);
+                if storage.mode == crate::core::browser::archive::ProfileStorageMode::Zip {
                     let _ = crate::core::browser::archive::unzip_browser_folder(&id, &cfg.data_dir)
                         .await;
+                    storage =
+                        crate::core::browser::archive::resolve_profile_storage(&id, &cfg.data_dir);
                 }
-                if daemon_dir.is_dir() {
-                    (id.clone(), id.clone(), daemon_dir)
+                if storage.mode == crate::core::browser::archive::ProfileStorageMode::Dir {
+                    (id.clone(), id.clone(), storage.dir)
                 } else {
                     let err = format!(
                         "Browser profile '{}' not found in {} or {}",
@@ -277,10 +277,7 @@ pub async fn handle_profile(
                         cfg.data_dir
                     );
                     if json {
-                        println!(
-                            "{}",
-                            serde_json::json!({ "success": false, "error": err })
-                        );
+                        println!("{}", serde_json::json!({ "success": false, "error": err }));
                     } else {
                         crate::ui::Notify::error(&err);
                     }

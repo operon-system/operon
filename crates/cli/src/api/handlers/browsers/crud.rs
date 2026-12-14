@@ -1,3 +1,4 @@
+use super::batch::BatchTagsMode;
 use super::types::{
     BatchCreateBrowsersRequest, BatchCreateBrowsersResponse, BrowserResponse, CreateBrowserRequest,
     CreateBrowserResponse, DeleteBrowserResponse, PatchBrowserRequest, UpdateBrowserRequest,
@@ -18,10 +19,7 @@ use crate::core::browser::randomizer::{
     normalize_os_platform, randomize_profile,
 };
 use crate::core::error::ApiError;
-use crate::infrastructure::db::{
-    BrowserActivityLog, BrowserListQuery, CreateBrowserRecord,
-    MAX_BROWSER_ACTIVITY_LOGS_PER_PROFILE, PatchBrowserRecord,
-};
+use crate::infrastructure::db::{BrowserListQuery, CreateBrowserRecord, PatchBrowserRecord};
 use axum::extract::{Json, Path, Query, State};
 use browser::connected_browsers;
 use serde::{Deserialize, Serialize};
@@ -713,7 +711,7 @@ pub async fn update_browser(
     }))
 }
 
-struct PreparedBrowserPatch {
+pub(super) struct PreparedBrowserPatch {
     name: Option<String>,
     group_name: Option<Option<String>>,
     tags: Option<Vec<String>>,
@@ -729,7 +727,7 @@ struct PreparedBrowserPatch {
 }
 
 impl PreparedBrowserPatch {
-    fn from_request(data_dir: &str, req: PatchBrowserRequest) -> Result<Self, ApiError> {
+    pub(super) fn from_request(data_dir: &str, req: PatchBrowserRequest) -> Result<Self, ApiError> {
         let name = match req.name {
             Some(ref raw) => Some(validate_name(raw)?),
             None => None,
@@ -804,11 +802,11 @@ fn merge_batch_tags(
     Some(merged)
 }
 
-fn apply_prepared_patch_in_db(
+pub(super) fn apply_prepared_patch_in_db(
     db: &crate::infrastructure::db::OperonDb,
     id: &str,
     prepared: &PreparedBrowserPatch,
-    tags_mode: BatchTagsMode,
+    tags_mode: super::batch::BatchTagsMode,
 ) -> Result<Option<crate::infrastructure::db::Browser>, ApiError> {
     let Some(existing) = db
         .browsers()
@@ -925,7 +923,7 @@ pub struct DeleteBrowserQuery {
     pub permanent: Option<bool>,
 }
 
-async fn perform_delete_browser(
+pub(super) async fn perform_delete_browser(
     state: &AppState,
     id: &str,
     force: bool,
@@ -962,6 +960,7 @@ async fn perform_delete_browser(
             .remove(id);
         connected_browsers().write().await.remove(id);
         crate::core::browser::admission::release_grid_slot(id).await;
+        super::session::yield_input_sync_for_profiles(state, &[id.to_string()]).await;
         let _ = state
             .tx
             .send(json!({ "type": "browser_stopped", "id": id }).to_string());
@@ -1612,559 +1611,5 @@ pub async fn set_default_browser(
         message: format!("Profile '{}' set as default browser", id),
         workspace_id,
         default_profile_id: id,
-    }))
-}
-
-#[derive(Deserialize, ToSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct BatchDeleteBrowsersRequest {
-    pub ids: Vec<String>,
-    #[serde(default)]
-    pub force: Option<bool>,
-    #[serde(default)]
-    pub permanent: Option<bool>,
-}
-
-#[derive(Serialize, Deserialize, ToSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct BatchDeleteFailure {
-    pub id: String,
-    pub reason: String,
-}
-
-#[derive(Serialize, Deserialize, ToSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct BatchDeleteBrowsersResponse {
-    pub deleted: Vec<String>,
-    pub skipped: Vec<BatchDeleteFailure>,
-    pub errors: Vec<BatchDeleteFailure>,
-}
-
-#[utoipa::path(
-    tag = "Browsers",
-    post,
-    path = "/api/v1/browsers/batch/delete",
-    operation_id = "batch_delete_browsers",
-    summary = "Batch delete multiple browser profiles",
-    description = "Deletes multiple profiles with per-ID result reporting (skipping running profiles unless force=true).",
-    request_body = BatchDeleteBrowsersRequest,
-    responses(
-        (status = 200, description = "Batch delete summary", body = BatchDeleteBrowsersResponse)
-    )
-)]
-pub async fn batch_delete_browsers(
-    State(state): State<AppState>,
-    Json(req): Json<BatchDeleteBrowsersRequest>,
-) -> Json<BatchDeleteBrowsersResponse> {
-    let force = req.force.unwrap_or(false);
-    let permanent = req.permanent.unwrap_or(false);
-    let mut deleted = Vec::new();
-    let mut skipped = Vec::new();
-    let mut errors = Vec::new();
-
-    for id in req.ids {
-        match perform_delete_browser(&state, &id, force, permanent).await {
-            Ok(_) => deleted.push(id),
-            Err(ApiError::Conflict(reason)) => skipped.push(BatchDeleteFailure { id, reason }),
-            Err(ApiError::NotFound(reason)) => skipped.push(BatchDeleteFailure { id, reason }),
-            Err(e) => errors.push(BatchDeleteFailure {
-                id,
-                reason: e.to_string(),
-            }),
-        }
-    }
-
-    Json(BatchDeleteBrowsersResponse {
-        deleted,
-        skipped,
-        errors,
-    })
-}
-
-const MAX_BATCH_PATCH_IDS: usize = 500;
-
-#[derive(Debug, Serialize, Deserialize, ToSchema, Clone, Copy, PartialEq, Eq, Default)]
-#[serde(rename_all = "snake_case")]
-pub enum BatchTagsMode {
-    #[default]
-    Replace,
-    Append,
-    Remove,
-}
-
-#[derive(Deserialize, ToSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct BatchPatchBrowsersRequest {
-    pub ids: Vec<String>,
-    #[serde(default)]
-    pub tags_mode: BatchTagsMode,
-    pub patch: PatchBrowserRequest,
-}
-
-#[derive(Serialize, Deserialize, ToSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct BatchPatchBrowsersResponse {
-    pub updated: Vec<BrowserResponse>,
-    pub skipped: Vec<BatchDeleteFailure>,
-    pub errors: Vec<BatchDeleteFailure>,
-}
-
-#[utoipa::path(
-    tag = "Browsers",
-    post,
-    path = "/api/v1/browsers/batch/patch",
-    operation_id = "batch_patch_browsers",
-    summary = "Batch partially update multiple browser profiles",
-    description = "Applies a validated partial patch to multiple profiles inside one SQLite write transaction while preserving omitted fields.",
-    request_body = BatchPatchBrowsersRequest,
-    responses(
-        (status = 200, description = "Batch patch summary", body = BatchPatchBrowsersResponse),
-        (status = 400, description = "Invalid batch size or patch fields", body = crate::core::error::ApiErrorResponse)
-    )
-)]
-pub async fn batch_patch_browsers(
-    State(state): State<AppState>,
-    Json(req): Json<BatchPatchBrowsersRequest>,
-) -> Result<Json<BatchPatchBrowsersResponse>, ApiError> {
-    if req.ids.is_empty() || req.ids.len() > MAX_BATCH_PATCH_IDS {
-        return Err(ApiError::BadRequest(format!(
-            "Batch patch requires between 1 and {} profile IDs",
-            MAX_BATCH_PATCH_IDS
-        )));
-    }
-
-    let prepared = PreparedBrowserPatch::from_request(&state.config.data_dir, req.patch)?;
-    let tags_mode = req.tags_mode;
-
-    let mut seen = std::collections::HashSet::new();
-    let mut unique_ids = Vec::with_capacity(req.ids.len());
-    for raw_id in req.ids {
-        if seen.insert(raw_id.clone()) {
-            unique_ids.push(raw_id);
-        }
-    }
-
-    let (records, mut skipped, errors, settings) = state
-        .db
-        .write(move |db| {
-            let mut updated_records = Vec::new();
-            let mut skipped_list = Vec::new();
-            let mut error_list = Vec::new();
-            let settings = db.settings().get_settings().unwrap_or_default();
-
-            for id in unique_ids {
-                if !is_valid_id(&id) {
-                    skipped_list.push(BatchDeleteFailure {
-                        id,
-                        reason: "Invalid browser ID".to_string(),
-                    });
-                    continue;
-                }
-                match apply_prepared_patch_in_db(db, &id, &prepared, tags_mode) {
-                    Ok(Some(rec)) => updated_records.push(rec),
-                    Ok(None) => skipped_list.push(BatchDeleteFailure {
-                        reason: format!("Browser '{}' not found", id),
-                        id,
-                    }),
-                    Err(e) => error_list.push(BatchDeleteFailure {
-                        id,
-                        reason: e.to_string(),
-                    }),
-                }
-            }
-            Ok((updated_records, skipped_list, error_list, settings))
-        })
-        .await?;
-
-    let registry_snapshot = browser_registry().read().await.clone();
-    let connected_snapshot = connected_browsers().read().await.clone();
-    let sessions_snapshot = crate::core::browser::manager::browser_sessions()
-        .read()
-        .await
-        .clone();
-
-    let mut sys = sysinfo::System::new();
-    sys.refresh_processes(sysinfo::ProcessesToUpdate::All, false);
-
-    let mut updated = Vec::with_capacity(records.len());
-    for rec in records {
-        emit_browser_event(&state, "update", &rec.id, &rec.workspace_id, None);
-        let is_running = registry_snapshot
-            .get(&rec.id)
-            .is_some_and(|&pid| sys.process(sysinfo::Pid::from_u32(pid)).is_some())
-            || connected_snapshot.contains(&rec.id);
-        let sess = sessions_snapshot.get(&rec.id);
-        updated.push(build_browser_response(
-            rec,
-            &settings,
-            is_running,
-            sess,
-            None,
-            &state.config.data_dir,
-        ));
-    }
-
-    skipped.shrink_to_fit();
-    Ok(Json(BatchPatchBrowsersResponse {
-        updated,
-        skipped,
-        errors,
-    }))
-}
-
-#[derive(Deserialize, IntoParams, Default)]
-#[serde(rename_all = "camelCase")]
-pub struct GetBrowserActivityQuery {
-    #[param(example = 50)]
-    pub limit: Option<usize>,
-}
-
-#[derive(Deserialize, IntoParams, Default)]
-#[serde(rename_all = "camelCase")]
-pub struct ListWorkspaceBrowserActivityQuery {
-    pub workspace_id: Option<String>,
-    pub browser_id: Option<String>,
-    pub event_type: Option<String>,
-    #[param(example = 500)]
-    pub limit: Option<usize>,
-}
-
-#[derive(Deserialize, IntoParams, Default)]
-#[serde(rename_all = "camelCase")]
-pub struct ClearWorkspaceBrowserActivityQuery {
-    pub workspace_id: Option<String>,
-    pub browser_id: Option<String>,
-}
-
-#[derive(Debug, Deserialize, ToSchema, Default)]
-#[serde(rename_all = "camelCase")]
-pub struct BatchDeleteBrowserActivityRequest {
-    pub ids: Vec<i64>,
-}
-
-async fn refresh_live_page_activity_for_profile(state: &AppState, browser_id: &str) {
-    if !is_browser_running(browser_id).await {
-        return;
-    }
-    let sess = crate::core::browser::manager::browser_sessions()
-        .read()
-        .await
-        .get(browser_id)
-        .cloned();
-    if let Some(port) = sess.map(|s| s.debugging_port).filter(|&p| p > 0)
-        && let Ok(targets) = browser::CdpConnection::list_page_targets(port).await
-    {
-        let preferred = targets
-            .iter()
-            .find(|t| {
-                t.url
-                    .as_deref()
-                    .is_some_and(|u| u.starts_with("http://") || u.starts_with("https://"))
-            })
-            .or_else(|| {
-                targets.iter().find(|t| {
-                    t.url
-                        .as_deref()
-                        .is_some_and(|u| !u.starts_with("devtools://"))
-                })
-            })
-            .or_else(|| targets.first());
-        if let Some(target) = preferred {
-            let bid = browser_id.to_string();
-            let url_clone = target.url.clone();
-            let title_clone = target.title.clone();
-            let tabs = Some(targets.len());
-            let _ = state
-                .db
-                .write(move |db| {
-                    let _ = db.browsers().record_live_page_activity(
-                        &bid,
-                        url_clone.as_deref(),
-                        title_clone.as_deref(),
-                        tabs,
-                    );
-                    Ok(())
-                })
-                .await;
-        }
-    }
-}
-
-#[derive(Serialize, Deserialize, ToSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct BrowserActivityListResponse {
-    pub items: Vec<BrowserActivityLog>,
-    pub total: usize,
-}
-
-#[derive(Serialize, Deserialize, ToSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct ClearBrowserActivityResponse {
-    pub success: bool,
-    pub deleted: usize,
-}
-
-#[utoipa::path(
-    tag = "Browsers",
-    get,
-    path = "/api/v1/browsers/{id}/activity",
-    operation_id = "list_browser_activity",
-    summary = "List collected activity logs for a browser profile",
-    description = "Returns collected page visits, session start/stop lifecycle events, and inspection logs for the browser profile (newest first).",
-    params(
-        ("id" = String, Path, description = "Unique browser profile identifier"),
-        GetBrowserActivityQuery
-    ),
-    responses(
-        (status = 200, description = "Collected browser activity logs", body = BrowserActivityListResponse),
-        (status = 400, description = "Invalid browser ID", body = crate::core::error::ApiErrorResponse),
-        (status = 404, description = "Browser profile not found", body = crate::core::error::ApiErrorResponse)
-    )
-)]
-pub async fn list_browser_activity(
-    State(state): State<AppState>,
-    Path(id): Path<String>,
-    Query(query): Query<GetBrowserActivityQuery>,
-) -> Result<Json<BrowserActivityListResponse>, ApiError> {
-    if !is_valid_id(&id) {
-        return Err(ApiError::BadRequest("Invalid browser ID".to_string()));
-    }
-
-    let id_clone = id.clone();
-    let profile_opt = state
-        .db
-        .read(move |db| {
-            db.browsers()
-                .get_browser(&id_clone)
-                .map_err(|e| ApiError::DatabaseError(e.to_string()))
-        })
-        .await?;
-    let Some(profile) = profile_opt else {
-        return Err(ApiError::NotFound(format!("Browser '{id}' not found")));
-    };
-
-    refresh_live_page_activity_for_profile(&state, &profile.id).await;
-
-    let limit = query
-        .limit
-        .unwrap_or(MAX_BROWSER_ACTIVITY_LOGS_PER_PROFILE)
-        .clamp(1, MAX_BROWSER_ACTIVITY_LOGS_PER_PROFILE);
-    let id_for_list = id.clone();
-    let items = state
-        .db
-        .read(move |db| {
-            db.browsers()
-                .list_browser_activity(&id_for_list, limit)
-                .map_err(|e| ApiError::DatabaseError(e.to_string()))
-        })
-        .await?;
-    let total = items.len();
-    Ok(Json(BrowserActivityListResponse { items, total }))
-}
-
-#[utoipa::path(
-    tag = "Browsers",
-    get,
-    path = "/api/v1/browsers/activity",
-    operation_id = "list_workspace_browser_activity",
-    summary = "List collected activity logs across browser profiles in a workspace",
-    description = "Returns collected page visits, session start/stop lifecycle events, and stealth check logs across matching profiles (newest first).",
-    params(ListWorkspaceBrowserActivityQuery),
-    responses(
-        (status = 200, description = "Workspace browser activity logs", body = BrowserActivityListResponse),
-        (status = 400, description = "Invalid filter ID", body = crate::core::error::ApiErrorResponse)
-    )
-)]
-pub async fn list_workspace_browser_activity(
-    State(state): State<AppState>,
-    Query(query): Query<ListWorkspaceBrowserActivityQuery>,
-) -> Result<Json<BrowserActivityListResponse>, ApiError> {
-    if let Some(ws) = query
-        .workspace_id
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        && !is_valid_id(ws)
-    {
-        return Err(ApiError::BadRequest("Invalid workspace ID".to_string()));
-    }
-    if let Some(bid) = query
-        .browser_id
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        && !is_valid_id(bid)
-    {
-        return Err(ApiError::BadRequest("Invalid browser ID".to_string()));
-    }
-
-    // Refresh live CDP page targets for active sessions so opening/refreshing Activity tab stays current.
-    let active_ids: Vec<String> = {
-        let sessions = crate::core::browser::manager::browser_sessions()
-            .read()
-            .await;
-        sessions.keys().cloned().collect()
-    };
-    for bid in active_ids {
-        if let Some(filter_bid) = query
-            .browser_id
-            .as_deref()
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            && bid != filter_bid
-        {
-            continue;
-        }
-        refresh_live_page_activity_for_profile(&state, &bid).await;
-    }
-
-    let limit = query.limit.unwrap_or(500).clamp(1, 2000);
-    let ws = query.workspace_id;
-    let bid = query.browser_id;
-    let et = query.event_type;
-    let items = state
-        .db
-        .read(move |db| {
-            db.browsers()
-                .list_workspace_browser_activity(
-                    ws.as_deref(),
-                    bid.as_deref(),
-                    et.as_deref(),
-                    limit,
-                )
-                .map_err(|e| ApiError::DatabaseError(e.to_string()))
-        })
-        .await?;
-    let total = items.len();
-    Ok(Json(BrowserActivityListResponse { items, total }))
-}
-
-#[utoipa::path(
-    tag = "Browsers",
-    delete,
-    path = "/api/v1/browsers/activity",
-    operation_id = "clear_workspace_browser_activity",
-    summary = "Clear collected activity logs across a workspace or profile",
-    params(ClearWorkspaceBrowserActivityQuery),
-    responses(
-        (status = 200, description = "Cleared browser activity logs", body = ClearBrowserActivityResponse),
-        (status = 400, description = "Invalid workspace or browser ID", body = crate::core::error::ApiErrorResponse)
-    )
-)]
-pub async fn clear_workspace_browser_activity(
-    State(state): State<AppState>,
-    Query(query): Query<ClearWorkspaceBrowserActivityQuery>,
-) -> Result<Json<ClearBrowserActivityResponse>, ApiError> {
-    if let Some(ws) = query
-        .workspace_id
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        && !is_valid_id(ws)
-    {
-        return Err(ApiError::BadRequest("Invalid workspace ID".to_string()));
-    }
-    if let Some(bid) = query
-        .browser_id
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-    {
-        if !is_valid_id(bid) {
-            return Err(ApiError::BadRequest("Invalid browser ID".to_string()));
-        }
-        let bid_owned = bid.to_string();
-        let deleted = state
-            .db
-            .write(move |db| {
-                db.browsers()
-                    .clear_browser_activity(&bid_owned)
-                    .map_err(|e| ApiError::DatabaseError(e.to_string()))
-            })
-            .await?;
-        return Ok(Json(ClearBrowserActivityResponse {
-            success: true,
-            deleted,
-        }));
-    }
-
-    let ws_owned = query.workspace_id;
-    let deleted = state
-        .db
-        .write(move |db| {
-            db.browsers()
-                .clear_workspace_browser_activity(ws_owned.as_deref())
-                .map_err(|e| ApiError::DatabaseError(e.to_string()))
-        })
-        .await?;
-    Ok(Json(ClearBrowserActivityResponse {
-        success: true,
-        deleted,
-    }))
-}
-
-#[utoipa::path(
-    tag = "Browsers",
-    post,
-    path = "/api/v1/browsers/activity/batch/delete",
-    operation_id = "batch_delete_browser_activity",
-    summary = "Delete selected browser activity log rows by ID",
-    request_body = BatchDeleteBrowserActivityRequest,
-    responses(
-        (status = 200, description = "Deleted selected activity logs", body = ClearBrowserActivityResponse)
-    )
-)]
-pub async fn batch_delete_browser_activity(
-    State(state): State<AppState>,
-    Json(req): Json<BatchDeleteBrowserActivityRequest>,
-) -> Result<Json<ClearBrowserActivityResponse>, ApiError> {
-    let ids = req.ids;
-    let deleted = state
-        .db
-        .write(move |db| {
-            db.browsers()
-                .delete_browser_activity_logs(&ids)
-                .map_err(|e| ApiError::DatabaseError(e.to_string()))
-        })
-        .await?;
-    Ok(Json(ClearBrowserActivityResponse {
-        success: true,
-        deleted,
-    }))
-}
-
-#[utoipa::path(
-    tag = "Browsers",
-    delete,
-    path = "/api/v1/browsers/{id}/activity",
-    operation_id = "clear_browser_activity",
-    summary = "Clear collected activity logs for a browser profile",
-    params(
-        ("id" = String, Path, description = "Unique browser profile identifier")
-    ),
-    responses(
-        (status = 200, description = "Cleared browser activity logs", body = ClearBrowserActivityResponse),
-        (status = 400, description = "Invalid browser ID", body = crate::core::error::ApiErrorResponse)
-    )
-)]
-pub async fn clear_browser_activity(
-    State(state): State<AppState>,
-    Path(id): Path<String>,
-) -> Result<Json<ClearBrowserActivityResponse>, ApiError> {
-    if !is_valid_id(&id) {
-        return Err(ApiError::BadRequest("Invalid browser ID".to_string()));
-    }
-    let id_clone = id.clone();
-    let deleted = state
-        .db
-        .write(move |db| {
-            db.browsers()
-                .clear_browser_activity(&id_clone)
-                .map_err(|e| ApiError::DatabaseError(e.to_string()))
-        })
-        .await?;
-    Ok(Json(ClearBrowserActivityResponse {
-        success: true,
-        deleted,
     }))
 }

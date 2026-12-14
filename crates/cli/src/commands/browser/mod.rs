@@ -1,3 +1,4 @@
+pub mod control;
 pub mod cookies;
 pub mod extension;
 pub mod launcher;
@@ -50,6 +51,48 @@ pub(crate) fn daemon_http_client(timeout_secs: u64) -> Result<reqwest::Client, r
         .default_headers(headers)
         .timeout(std::time::Duration::from_secs(timeout_secs))
         .build()
+}
+
+pub(crate) fn encode_query_component(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    for byte in raw.as_bytes() {
+        let ch = *byte as char;
+        if ch.is_ascii_alphanumeric() || matches!(ch, '-' | '_' | '.' | '~') {
+            out.push(ch);
+        } else {
+            out.push_str(&format!("%{:02X}", byte));
+        }
+    }
+    out
+}
+
+pub(crate) async fn daemon_request_json(
+    base_url: &str,
+    timeout_secs: u64,
+    method: reqwest::Method,
+    path: &str,
+    body: Option<serde_json::Value>,
+) -> Result<serde_json::Value, String> {
+    let client = daemon_http_client(timeout_secs).map_err(|e| e.to_string())?;
+    let url = format!("{base_url}{path}");
+    let mut req = client.request(method, &url);
+    if let Some(payload) = body {
+        req = req.json(&payload);
+    }
+    let resp = req
+        .send()
+        .await
+        .map_err(|e| format!("Daemon request failed: {e}"))?;
+    let status = resp.status();
+    let text = resp.text().await.unwrap_or_default();
+    if !status.is_success() {
+        return Err(format!("HTTP {}: {}", status.as_u16(), text));
+    }
+    if text.trim().is_empty() {
+        return Ok(serde_json::json!({ "status": "success" }));
+    }
+    serde_json::from_str::<serde_json::Value>(&text)
+        .map_err(|e| format!("Invalid JSON response from daemon: {e}"))
 }
 
 pub(super) async fn fetch_daemon_browsers(
@@ -148,6 +191,32 @@ pub async fn handle(command: BrowserCommands) -> Result<(), Box<dyn std::error::
             timeout,
         } => verify_stealth_presentation(url, headless, timeout).await,
         BrowserCommands::Profile { command } => handle_profile(command).await,
+        BrowserCommands::Focus { profile } => Ok(control::handle_focus(profile).await?),
+        BrowserCommands::Tile {
+            ids,
+            minimize,
+            columns,
+            rows,
+        } => Ok(control::handle_tile(ids, minimize, columns, rows).await?),
+        BrowserCommands::Tabs { profile } => Ok(control::handle_tabs(profile).await?),
+        BrowserCommands::Nav {
+            profile,
+            url,
+            new_tab,
+            reload,
+            back,
+            forward,
+            target_id,
+        } => Ok(
+            control::handle_nav(profile, url, new_tab, reload, back, forward, target_id).await?,
+        ),
+        BrowserCommands::Screenshot {
+            profile,
+            output,
+            format,
+            full_page,
+            target_id,
+        } => Ok(control::handle_screenshot(profile, output, format, full_page, target_id).await?),
         cmd => runtime::handle_runtime(cmd).await,
     }
 }

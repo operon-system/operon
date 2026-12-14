@@ -1,5 +1,5 @@
 use crate::AppState;
-use crate::api::handlers::browsers::{cleanup_profile_disk, is_browser_running};
+use crate::core::browser::lifecycle::{cleanup_profile_disk, is_browser_running};
 use crate::core::browser::profile_config::is_valid_id;
 use crate::core::error::ApiError;
 use crate::infrastructure::db::{

@@ -28,7 +28,7 @@ use utoipa::ToSchema;
         "behavior": { "autoRecycleSlots": true, "enforceCdpBounds": true, "scaleFactor": 1.0 }
     },
     "optimization": {
-        "muteAudio": true,
+        "muteAudio": false,
         "disableDevShmUsage": true,
         "diskCacheSizeMb": 0,
         "blockImages": false,
@@ -379,7 +379,7 @@ pub struct OptimizationSettings {
 impl Default for OptimizationSettings {
     fn default() -> Self {
         Self {
-            mute_audio: true,
+            mute_audio: false,
             disable_dev_shm_usage: true,
             disk_cache_size_mb: 0,
             block_images: false,

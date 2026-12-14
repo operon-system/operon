@@ -1,4 +1,4 @@
-use super::archive::{get_browsers_base_path_sync, should_skip_zip_entry};
+use super::archive::{ProfileStorageMode, resolve_profile_storage, should_skip_zip_entry};
 use super::profile_config::validate_name;
 use crate::core::error::ApiError;
 use crate::core::secrets::SecretStore;
@@ -81,16 +81,8 @@ fn sanitize_filename_slug(raw: &str) -> String {
 }
 
 pub fn resolve_profile_dir_sync(id: &str, data_dir: &str) -> Option<std::path::PathBuf> {
-    let rel = get_browsers_base_path_sync(data_dir);
-    let data_dir_path = std::path::PathBuf::from(data_dir).join(rel).join(id);
-    if data_dir_path.is_dir() {
-        return Some(data_dir_path);
-    }
-    let ssot_dir = browser::BrowserProfile::default_profiles_dir().join(id);
-    if ssot_dir.is_dir() {
-        return Some(ssot_dir);
-    }
-    None
+    let loc = resolve_profile_storage(id, data_dir);
+    (loc.mode == ProfileStorageMode::Dir).then_some(loc.dir)
 }
 
 pub fn pack_portable_bundle(
@@ -174,7 +166,9 @@ pub fn pack_portable_bundle(
                         .unwrap_or(path.as_path())
                         .to_string_lossy()
                         .replace('\\', "/");
-                    if rel.is_empty() || should_skip_zip_entry(&rel, browser::DEFAULT_PROFILE_IGNORE) {
+                    if rel.is_empty()
+                        || should_skip_zip_entry(&rel, browser::DEFAULT_PROFILE_IGNORE)
+                    {
                         continue;
                     }
                     let Ok(ft) = entry.file_type() else {
@@ -419,14 +413,19 @@ mod tests {
 
     #[test]
     fn pack_and_unpack_roundtrips_fingerprint_local_storage_and_portable_cookies() {
-        let base = std::env::temp_dir().join(format!("operon_bundle_test_{}", uuid::Uuid::new_v4()));
+        let base =
+            std::env::temp_dir().join(format!("operon_bundle_test_{}", uuid::Uuid::new_v4()));
         let data_dir = base.join("data");
         let src_profile = data_dir.join("browsers").join("prf_0a3611223344");
         std::fs::create_dir_all(src_profile.join("Default/Network")).unwrap();
         std::fs::create_dir_all(src_profile.join("Default/Local Storage/leveldb")).unwrap();
         std::fs::create_dir_all(src_profile.join("Default/Cache")).unwrap();
         std::fs::write(src_profile.join("Local State"), b"dpapi-key-machine-a").unwrap();
-        std::fs::write(src_profile.join("Default/Network/Cookies"), b"dpapi-cookies-a").unwrap();
+        std::fs::write(
+            src_profile.join("Default/Network/Cookies"),
+            b"dpapi-cookies-a",
+        )
+        .unwrap();
         std::fs::write(
             src_profile.join("Default/Local Storage/leveldb/000003.log"),
             b"fb-local-storage",
@@ -435,7 +434,9 @@ mod tests {
         std::fs::write(src_profile.join("Default/Cache/junk.bin"), b"skip-cache").unwrap();
 
         let store = SecretStore::for_data_dir(&data_dir.to_string_lossy());
-        let sealed_px = store.seal_proxy_uri("socks5://user:pass@1.2.3.4:1080").unwrap();
+        let sealed_px = store
+            .seal_proxy_uri("socks5://user:pass@1.2.3.4:1080")
+            .unwrap();
         let browser = sample_browser(Some(sealed_px));
         let cookies = vec![
             browser::PortableCookie {
@@ -476,7 +477,10 @@ mod tests {
         let unpacked_safe = unpack_portable_bundle(&safe_export.zip_bytes, &dst_safe).unwrap();
         assert_eq!(unpacked_safe.manifest.profile.proxy, None);
         assert!(!unpacked_safe.manifest.includes_proxy_credentials);
-        assert_eq!(unpacked_safe.manifest.profile.fingerprint_config.seed, Some(7_137_395));
+        assert_eq!(
+            unpacked_safe.manifest.profile.fingerprint_config.seed,
+            Some(7_137_395)
+        );
         assert_eq!(unpacked_safe.cookies.len(), 2);
         assert!(
             dst_safe

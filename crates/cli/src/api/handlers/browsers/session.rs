@@ -1,7 +1,9 @@
 use super::types::StopBrowserResponse;
 use crate::AppState;
-use crate::core::browser::archive::{
-    get_browsers_base_path, unzip_browser_folder, zip_browser_folder,
+use crate::core::browser::archive::{get_browsers_base_path, unzip_browser_folder};
+use crate::core::browser::lifecycle::{emit_browser_sync_sse, emit_browser_sync_sse_tx};
+pub(crate) use crate::core::browser::lifecycle::{
+    stop_browser_session, yield_input_sync_for_profiles,
 };
 use crate::core::browser::manager::{BrowserManager, BrowserManagerOptions, browser_registry};
 use crate::core::browser::profile_config::{
@@ -11,7 +13,6 @@ use crate::core::browser::profile_config::{
 use crate::core::error::ApiError;
 use axum::body::Bytes;
 use axum::extract::{Json, Path, Query, State};
-use browser::connected_browsers;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use utoipa::{IntoParams, ToSchema};
@@ -57,6 +58,17 @@ pub struct TileBrowserWindowsRequest {
     pub scale_factor: Option<f64>,
     pub monitor_index: Option<u32>,
     pub persist: Option<bool>,
+    pub browser_ids: Option<Vec<String>>,
+    pub window_state: Option<String>,
+}
+
+#[derive(Debug, Serialize, Deserialize, ToSchema, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct FocusBrowserResponse {
+    pub status: String,
+    pub message: String,
+    pub browser_id: String,
+    pub target_id: Option<String>,
 }
 
 #[derive(Debug, Serialize, Deserialize, ToSchema, Clone)]
@@ -624,9 +636,79 @@ pub async fn stop_browser(
     Path(browser_id): Path<String>,
     Query(query): Query<StopBrowserQuery>,
 ) -> Result<Json<StopBrowserResponse>, ApiError> {
-    stop_browser_session(&state, &browser_id, query.force.unwrap_or(false))
+    let outcome = stop_browser_session(&state, &browser_id, query.force.unwrap_or(false)).await?;
+    Ok(Json(StopBrowserResponse {
+        status: "success".to_string(),
+        message: outcome.message,
+    }))
+}
+
+#[utoipa::path(
+    tag = "Browsers",
+    post,
+    path = "/api/v1/browsers/{id}/focus",
+    operation_id = "focus_browser",
+    summary = "Restore and bring a running browser session window to the front",
+    params(
+        ("id" = String, Path, description = "Unique browser profile identifier")
+    ),
+    responses(
+        (status = 200, description = "Browser window focused", body = FocusBrowserResponse),
+        (status = 400, description = "Invalid browser ID", body = crate::core::error::ApiErrorResponse),
+        (status = 404, description = "Browser profile not found", body = crate::core::error::ApiErrorResponse),
+        (status = 409, description = "Browser session is not running", body = crate::core::error::ApiErrorResponse)
+    )
+)]
+pub async fn focus_browser(
+    State(state): State<AppState>,
+    Path(browser_id): Path<String>,
+) -> Result<Json<FocusBrowserResponse>, ApiError> {
+    if !is_valid_id(&browser_id) {
+        return Err(ApiError::BadRequest("Invalid browser ID".to_string()));
+    }
+
+    let id_for_db = browser_id.clone();
+    let exists = state
+        .db
+        .read(move |db| Ok(db.browsers().get_browser(&id_for_db)?))
+        .await?
+        .is_some();
+    if !exists {
+        return Err(ApiError::NotFound("Browser profile not found".to_string()));
+    }
+
+    let (pid_opt, ws_url_opt) = {
+        let reg = browser_registry().read().await;
+        let sessions = crate::core::browser::manager::browser_sessions()
+            .read()
+            .await;
+        let sess = sessions.get(&browser_id);
+        let pid = reg
+            .get(&browser_id)
+            .copied()
+            .or_else(|| sess.map(|s| s.pid));
+        let ws_url = sess.map(|s| s.ws_url.clone());
+        (pid, ws_url)
+    };
+
+    if pid_opt.is_none() && ws_url_opt.is_none() {
+        return Err(ApiError::Conflict(
+            "Browser session is not running".to_string(),
+        ));
+    }
+
+    let target_id = browser::focus_browser_window(ws_url_opt.as_deref(), pid_opt)
         .await
-        .map(Json)
+        .map_err(ApiError::Internal)?;
+
+    browser::touch_session_activity(&browser_id).await;
+
+    Ok(Json(FocusBrowserResponse {
+        status: "success".to_string(),
+        message: "Browser window focused".to_string(),
+        browser_id,
+        target_id,
+    }))
 }
 
 #[utoipa::path(
@@ -634,10 +716,11 @@ pub async fn stop_browser(
     post,
     path = "/api/v1/browsers/grid/tile",
     operation_id = "tile_browser_windows",
-    summary = "Arrange all running browser windows across screen grid cells via CDP",
+    summary = "Arrange running browser windows across screen grid cells via CDP",
     request_body = TileBrowserWindowsRequest,
     responses(
-        (status = 200, description = "Running windows teleported cleanly into grid", body = TileBrowserWindowsResponse)
+        (status = 200, description = "Running windows arranged inside window grid", body = TileBrowserWindowsResponse),
+        (status = 400, description = "Invalid browser IDs or window state", body = crate::core::error::ApiErrorResponse)
     )
 )]
 pub async fn tile_browser_windows(
@@ -649,6 +732,30 @@ pub async fn tile_browser_windows(
     } else {
         serde_json::from_slice::<TileBrowserWindowsRequest>(&body)
             .map_err(|e| ApiError::BadRequest(format!("Invalid JSON payload: {e}")))?
+    };
+
+    let normalized_state = match req.window_state.as_deref().map(str::trim) {
+        None | Some("") | Some("normal") => "normal",
+        Some("minimized") => "minimized",
+        Some(other) => {
+            return Err(ApiError::BadRequest(format!(
+                "Unsupported windowState '{other}'; expected 'normal' or 'minimized'"
+            )));
+        }
+    };
+
+    let filter_ids = match req.browser_ids.as_ref() {
+        Some(ids) => {
+            let mut set = std::collections::HashSet::with_capacity(ids.len());
+            for id in ids {
+                if !is_valid_id(id) {
+                    return Err(ApiError::BadRequest(format!("Invalid browser ID '{id}'")));
+                }
+                set.insert(id.clone());
+            }
+            Some(set)
+        }
+        None => None,
     };
 
     let mut settings = state
@@ -674,7 +781,15 @@ pub async fn tile_browser_windows(
             .send(serde_json::json!({ "type": "settings_updated" }).to_string());
     }
 
-    let outcome = crate::core::browser::admission::teleport_live_grid_windows(&settings.grid).await;
+    let outcome = if normalized_state == "minimized" {
+        crate::core::browser::admission::minimize_live_grid_windows(filter_ids.as_ref()).await
+    } else {
+        crate::core::browser::admission::teleport_live_grid_windows_filtered(
+            &settings.grid,
+            filter_ids.as_ref(),
+        )
+        .await
+    };
 
     Ok(Json(TileBrowserWindowsResponse {
         tiled: outcome.tiled,
@@ -682,124 +797,214 @@ pub async fn tile_browser_windows(
         skipped_no_cdp: outcome.skipped_no_cdp,
         columns: outcome.dimensions.0,
         rows: outcome.dimensions.1,
-        mode: settings.grid.mode,
+        mode: if normalized_state == "minimized" {
+            "minimized".to_string()
+        } else {
+            settings.grid.mode
+        },
     }))
 }
 
-pub(crate) async fn finalize_stopped_browser_profile(
-    state: &crate::AppState,
-    browser_id: &str,
-    stop_detail: &str,
-    is_force: bool,
-    skip_zip: bool,
-) {
-    let browsers_base_path = get_browsers_base_path(&state.config.data_dir).await;
-    let target_dir = std::path::Path::new(&state.config.data_dir)
-        .join(&browsers_base_path)
-        .join(browser_id);
+#[derive(Debug, Serialize, Deserialize, ToSchema, Default, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct BrowserSyncOptionsDto {
+    #[serde(default = "sync_default_true")]
+    pub mirror_mouse: bool,
+    #[serde(default = "sync_default_true")]
+    pub mirror_keyboard: bool,
+    #[serde(default = "sync_default_true")]
+    pub mirror_scroll: bool,
+    #[serde(default)]
+    pub mirror_navigation: bool,
+}
 
-    let auto_clear_cache = state
-        .db
-        .read(|db| {
-            Ok(db
-                .settings()
-                .get_settings()
-                .unwrap_or_default()
-                .lifecycle
-                .auto_clear_cache_on_stop)
-        })
-        .await
-        .unwrap_or(true);
+fn sync_default_true() -> bool {
+    true
+}
 
-    crate::core::browser::manager::sanitize_browser_profile(
-        &target_dir,
-        is_force || !auto_clear_cache,
-    )
-    .await;
-
-    {
-        browser_registry().write().await.remove(browser_id);
-        crate::core::browser::manager::browser_sessions()
-            .write()
-            .await
-            .remove(browser_id);
-        connected_browsers().write().await.remove(browser_id);
-        crate::core::browser::admission::release_grid_slot(browser_id).await;
-    }
-
-    let bid_for_stop_log = browser_id.to_string();
-    let detail_owned = stop_detail.to_string();
-    let _ = state
-        .db
-        .write(move |db| {
-            let _ = db.browsers().append_browser_activity(
-                &bid_for_stop_log,
-                "session_stop",
-                Some("Session stopped"),
-                None,
-                Some(detail_owned.as_str()),
-                None,
-            );
-            Ok(())
-        })
-        .await;
-
-    let _ = state
-        .tx
-        .send(json!({ "type": "browser_stopped", "id": browser_id }).to_string());
-
-    if !is_force
-        && !skip_zip
-        && let Err(e) = zip_browser_folder(browser_id, &state.config.data_dir).await
-    {
-        tracing::warn!("Browser folder zip skipped or error: {}", e);
+impl From<browser::InputSyncOptions> for BrowserSyncOptionsDto {
+    fn from(v: browser::InputSyncOptions) -> Self {
+        Self {
+            mirror_mouse: v.mirror_mouse,
+            mirror_keyboard: v.mirror_keyboard,
+            mirror_scroll: v.mirror_scroll,
+            mirror_navigation: v.mirror_navigation,
+        }
     }
 }
 
-pub(crate) async fn stop_browser_session(
-    state: &crate::AppState,
-    browser_id: &str,
-    is_force: bool,
-) -> Result<StopBrowserResponse, ApiError> {
-    if !is_valid_id(browser_id) {
-        return Err(ApiError::BadRequest("Invalid browser ID".to_string()));
+impl From<BrowserSyncOptionsDto> for browser::InputSyncOptions {
+    fn from(v: BrowserSyncOptionsDto) -> Self {
+        Self {
+            mirror_mouse: v.mirror_mouse,
+            mirror_keyboard: v.mirror_keyboard,
+            mirror_scroll: v.mirror_scroll,
+            mirror_navigation: v.mirror_navigation,
+        }
     }
-    let browser_id = browser_id.to_string();
+}
 
-    let pid = { browser_registry().read().await.get(&browser_id).copied() };
+#[derive(Debug, Deserialize, ToSchema, Default, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct StartBrowserSyncRequest {
+    pub master_id: String,
+    pub slave_ids: Vec<String>,
+    pub leader_target_id: Option<String>,
+    pub options: Option<BrowserSyncOptionsDto>,
+}
 
-    let graceful_timeout_ms = state
-        .db
-        .read(|db| {
-            let lifecycle = db.settings().get_settings().unwrap_or_default().lifecycle;
-            Ok(u64::from(lifecycle.graceful_shutdown_timeout_secs.clamp(1, 30)) * 1000)
-        })
+#[derive(Debug, Serialize, Deserialize, ToSchema, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct BrowserSyncStatusResponse {
+    pub active: bool,
+    pub master_id: Option<String>,
+    pub slave_ids: Vec<String>,
+    pub options: BrowserSyncOptionsDto,
+    pub started_at: Option<String>,
+    pub tab_mode: String,
+    pub multi_tab_warning: Option<String>,
+}
+
+impl From<browser::InputSyncStateSnapshot> for BrowserSyncStatusResponse {
+    fn from(snap: browser::InputSyncStateSnapshot) -> Self {
+        Self {
+            active: snap.active,
+            master_id: snap.master_id,
+            slave_ids: snap.slave_ids,
+            options: snap.options.into(),
+            started_at: snap.started_at,
+            tab_mode: snap.tab_mode,
+            multi_tab_warning: snap.multi_tab_warning,
+        }
+    }
+}
+
+#[utoipa::path(
+    tag = "Browsers",
+    get,
+    path = "/api/v1/browsers/sync",
+    operation_id = "get_browser_sync_status",
+    summary = "Get active local multi-session input sync status",
+    responses((status = 200, description = "Current input sync state", body = BrowserSyncStatusResponse))
+)]
+pub async fn get_browser_sync_status() -> Json<BrowserSyncStatusResponse> {
+    let snap = browser::InputSyncManager::global().status().await;
+    Json(snap.into())
+}
+
+#[utoipa::path(
+    tag = "Browsers",
+    post,
+    path = "/api/v1/browsers/sync/start",
+    operation_id = "start_browser_sync",
+    summary = "Start mirroring pointer, scroll, keyboard, and navigation events from one leader session to followers",
+    request_body = StartBrowserSyncRequest,
+    responses(
+        (status = 200, description = "Input sync started", body = BrowserSyncStatusResponse),
+        (status = 400, description = "Invalid master or slave IDs", body = crate::core::error::ApiErrorResponse),
+        (status = 409, description = "Leader or follower sessions are not running with CDP", body = crate::core::error::ApiErrorResponse)
+    )
+)]
+pub async fn start_browser_sync(
+    State(state): State<AppState>,
+    Json(req): Json<StartBrowserSyncRequest>,
+) -> Result<Json<BrowserSyncStatusResponse>, ApiError> {
+    if !is_valid_id(&req.master_id) {
+        return Err(ApiError::BadRequest(
+            "Invalid master browser ID".to_string(),
+        ));
+    }
+    let slave_ids: Vec<String> = req
+        .slave_ids
+        .iter()
+        .filter(|id| id.as_str() != req.master_id.as_str())
+        .cloned()
+        .collect();
+    if slave_ids.is_empty() {
+        return Err(ApiError::BadRequest(
+            "Select at least one follower session different from masterId".to_string(),
+        ));
+    }
+    for sid in &slave_ids {
+        if !is_valid_id(sid) {
+            return Err(ApiError::BadRequest(format!(
+                "Invalid follower browser ID '{sid}'"
+            )));
+        }
+    }
+
+    let (leader_target, follower_targets) = {
+        let guard = crate::core::browser::manager::browser_sessions()
+            .read()
+            .await;
+        let master_sess = guard.get(&req.master_id).ok_or_else(|| {
+            ApiError::Conflict("Leader browser session is not running".to_string())
+        })?;
+        if master_sess.debugging_port == 0 || master_sess.ws_url.starts_with("zero-port") {
+            return Err(ApiError::Conflict(
+                "Leader session does not have an active CDP port".to_string(),
+            ));
+        }
+        let leader = browser::InputSyncTarget {
+            browser_id: req.master_id.clone(),
+            port: master_sess.debugging_port,
+            target_id: req.leader_target_id.clone(),
+        };
+        let mut followers = Vec::new();
+        for sid in &slave_ids {
+            if let Some(sess) = guard.get(sid)
+                && sess.debugging_port > 0
+                && !sess.ws_url.starts_with("zero-port")
+            {
+                followers.push(browser::InputSyncTarget {
+                    browser_id: sid.clone(),
+                    port: sess.debugging_port,
+                    target_id: None,
+                });
+            }
+        }
+        if followers.is_empty() {
+            return Err(ApiError::Conflict(
+                "None of the selected follower sessions are running with CDP".to_string(),
+            ));
+        }
+        (leader, followers)
+    };
+
+    let options: browser::InputSyncOptions = req.options.unwrap_or_default().into();
+    let started_at = chrono::Utc::now().to_rfc3339();
+    let sse_tx = state.tx.clone();
+    let on_unexpected_stop: browser::SyncStopCallback = std::sync::Arc::new(move |snap| {
+        emit_browser_sync_sse_tx(&sse_tx, &snap);
+    });
+    let snap = browser::InputSyncManager::global()
+        .start(
+            leader_target,
+            follower_targets,
+            options,
+            started_at,
+            Some(on_unexpected_stop),
+        )
         .await
-        .unwrap_or(5000);
+        .map_err(ApiError::Internal)?;
 
-    if is_force {
-        crate::core::browser::manager::kill_browser_processes(&browser_id, pid).await;
-    } else {
-        browser::graceful_stop_browser_with_timeout(&browser_id, pid, graceful_timeout_ms).await;
-    }
+    emit_browser_sync_sse(&state, &snap);
 
-    let stop_detail = if is_force {
-        "Force stopped"
-    } else {
-        "Closed cleanly"
-    };
-    finalize_stopped_browser_profile(state, &browser_id, stop_detail, is_force, false).await;
+    Ok(Json(snap.into()))
+}
 
-    let msg = if is_force {
-        "Browser session forcefully terminated"
-    } else {
-        "Browser session closed and profile sanitized"
-    };
-
-    Ok(StopBrowserResponse {
-        status: "success".to_string(),
-        message: msg.to_string(),
-    })
+#[utoipa::path(
+    tag = "Browsers",
+    post,
+    path = "/api/v1/browsers/sync/stop",
+    operation_id = "stop_browser_sync",
+    summary = "Stop active local multi-session input sync",
+    responses((status = 200, description = "Input sync stopped", body = BrowserSyncStatusResponse))
+)]
+pub async fn stop_browser_sync(State(state): State<AppState>) -> Json<BrowserSyncStatusResponse> {
+    let snap = browser::InputSyncManager::global().stop().await;
+    emit_browser_sync_sse(&state, &snap);
+    Json(snap.into())
 }
 
 #[cfg(test)]
@@ -987,5 +1192,100 @@ mod tests {
         .unwrap_err();
         assert!(matches!(err, ApiError::NotFound(_)));
         assert_eq!(err.into_response().status(), StatusCode::NOT_FOUND);
+    }
+
+    #[tokio::test]
+    async fn focus_browser_validates_existence_and_running_state() {
+        let state = create_test_state();
+        let missing_err = focus_browser(State(state.clone()), Path("prf_missing".to_string()))
+            .await
+            .unwrap_err();
+        assert!(matches!(missing_err, ApiError::NotFound(_)));
+
+        state
+            .db
+            .write(|db| {
+                db.browsers()
+                    .create_browser_record(&crate::infrastructure::db::CreateBrowserRecord {
+                        id: "prf_stopped_focus",
+                        workspace_id: "local-default",
+                        name: "Stopped Profile",
+                        ..Default::default()
+                    })
+                    .unwrap();
+                Ok(())
+            })
+            .await
+            .unwrap();
+
+        let stopped_err = focus_browser(State(state), Path("prf_stopped_focus".to_string()))
+            .await
+            .unwrap_err();
+        assert!(matches!(stopped_err, ApiError::Conflict(_)));
+    }
+
+    #[tokio::test]
+    async fn tile_browser_windows_validates_filter_ids_and_window_state() {
+        let state = create_test_state();
+        let bad_state_err = tile_browser_windows(
+            State(state.clone()),
+            Bytes::from_static(br#"{"windowState":"invalid_state"}"#),
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(bad_state_err, ApiError::BadRequest(_)));
+
+        let bad_id_err = tile_browser_windows(
+            State(state.clone()),
+            Bytes::from_static(br#"{"browserIds":["../bad"]}"#),
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(bad_id_err, ApiError::BadRequest(_)));
+
+        let ok_res = tile_browser_windows(
+            State(state),
+            Bytes::from_static(br#"{"browserIds":["prf_none"],"windowState":"minimized"}"#),
+        )
+        .await
+        .unwrap();
+        assert_eq!(ok_res.0.tiled, 0);
+        assert_eq!(ok_res.0.mode, "minimized");
+    }
+
+    #[tokio::test]
+    async fn browser_sync_validates_master_and_follower_requirements() {
+        let state = create_test_state();
+        let initial = get_browser_sync_status().await;
+        assert!(!initial.0.active);
+        assert_eq!(initial.0.tab_mode, "single_tab");
+        assert!(!initial.0.options.mirror_navigation);
+
+        let same_target = start_browser_sync(
+            State(state.clone()),
+            Json(StartBrowserSyncRequest {
+                master_id: "prf_a".to_string(),
+                slave_ids: vec!["prf_a".to_string()],
+                ..Default::default()
+            }),
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(same_target, ApiError::BadRequest(_)));
+
+        let stopped_leader = start_browser_sync(
+            State(state.clone()),
+            Json(StartBrowserSyncRequest {
+                master_id: "prf_a".to_string(),
+                slave_ids: vec!["prf_b".to_string()],
+                ..Default::default()
+            }),
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(stopped_leader, ApiError::Conflict(_)));
+
+        let stopped = stop_browser_sync(State(state)).await;
+        assert!(!stopped.0.active);
     }
 }

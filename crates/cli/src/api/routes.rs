@@ -2,17 +2,21 @@ use crate::api::handlers::access_tokens::{
     create_access_token, delete_access_token, list_access_tokens, revoke_access_token,
 };
 use crate::api::handlers::browser_ops::{
-    export_browser_bundle, export_browser_cookies, import_browser_bundle, import_browser_cookies,
-    inspect_browser_stealth, list_browser_presets, list_trashed_browsers, restore_browser,
+    activate_browser_tab, batch_navigate_browsers, capture_browser_screenshot,
+    clear_browser_storage, close_browser_tab, evaluate_browser_js, export_browser_bundle,
+    export_browser_cookies, import_browser_bundle, import_browser_cookies, inspect_browser_stealth,
+    list_browser_presets, list_browser_tabs, list_trashed_browsers, operate_browser_tab,
+    restore_browser,
 };
 use crate::api::handlers::browsers::{
     auto_detect_browsers, batch_create_browsers, batch_delete_browser_activity,
     batch_delete_browsers, batch_patch_browsers, clear_browser_activity,
-    clear_workspace_browser_activity, clone_browser, create_browser, delete_browser,
-    get_browser_detail, get_browsers, import_csv, list_browser_activity,
+    clear_workspace_browser_activity, clone_browser, create_browser, delete_browser, focus_browser,
+    get_browser_detail, get_browser_sync_status, get_browsers, import_csv, list_browser_activity,
     list_workspace_browser_activity, move_browser, patch_browser, probe_browser_proxy,
-    set_default_browser, sideload_extension, start_browser, stop_browser, tile_browser_windows,
-    unbind_browser, update_browser, update_browser_extensions,
+    set_default_browser, sideload_extension, start_browser, start_browser_sync, stop_browser,
+    stop_browser_sync, tile_browser_windows, unbind_browser, update_browser,
+    update_browser_extensions,
 };
 use crate::api::handlers::chat::{
     add_chat_checkpoint, create_chat_thread, delete_chat_thread, get_chat_thread_state,
@@ -117,7 +121,11 @@ use utoipa_swagger_ui::SwaggerUi;
         crate::api::handlers::browsers::batch_patch_browsers,
         crate::api::handlers::browsers::start_browser,
         crate::api::handlers::browsers::stop_browser,
+        crate::api::handlers::browsers::focus_browser,
         crate::api::handlers::browsers::tile_browser_windows,
+        crate::api::handlers::browsers::get_browser_sync_status,
+        crate::api::handlers::browsers::start_browser_sync,
+        crate::api::handlers::browsers::stop_browser_sync,
         crate::api::handlers::browser_ops::list_browser_presets,
         crate::api::handlers::browser_ops::list_trashed_browsers,
         crate::api::handlers::browser_ops::restore_browser,
@@ -126,6 +134,14 @@ use utoipa_swagger_ui::SwaggerUi;
         crate::api::handlers::browser_ops::export_browser_cookies,
         crate::api::handlers::browser_ops::import_browser_cookies,
         crate::api::handlers::browser_ops::inspect_browser_stealth,
+        crate::api::handlers::browser_ops::list_browser_tabs,
+        crate::api::handlers::browser_ops::operate_browser_tab,
+        crate::api::handlers::browser_ops::activate_browser_tab,
+        crate::api::handlers::browser_ops::close_browser_tab,
+        crate::api::handlers::browser_ops::batch_navigate_browsers,
+        crate::api::handlers::browser_ops::capture_browser_screenshot,
+        crate::api::handlers::browser_ops::clear_browser_storage,
+        crate::api::handlers::browser_ops::evaluate_browser_js,
         crate::api::handlers::proxies::list_proxies,
         crate::api::handlers::proxies::create_proxy,
         crate::api::handlers::proxies::patch_proxy,
@@ -400,6 +416,22 @@ pub fn create_router(state: crate::AppState) -> Router {
         .route("/browsers/batch/patch", post(batch_patch_browsers))
         .route("/browsers/sessions", delete(kill_browsers))
         .route("/browsers/grid/tile", post(tile_browser_windows))
+        .route("/browsers/sync", get(get_browser_sync_status))
+        .route("/browsers/sync/start", post(start_browser_sync))
+        .route("/browsers/sync/stop", post(stop_browser_sync))
+        .route("/browsers/batch/navigate", post(batch_navigate_browsers))
+        .route(
+            "/browsers/{id}/tabs",
+            get(list_browser_tabs).post(operate_browser_tab),
+        )
+        .route(
+            "/browsers/{id}/tabs/{target_id}/activate",
+            post(activate_browser_tab),
+        )
+        .route("/browsers/{id}/tabs/{target_id}", delete(close_browser_tab))
+        .route("/browsers/{id}/screenshot", get(capture_browser_screenshot))
+        .route("/browsers/{id}/storage/clear", post(clear_browser_storage))
+        .route("/browsers/{id}/evaluate", post(evaluate_browser_js))
         .route(
             "/browsers/{id}",
             get(get_browser_detail)
@@ -419,6 +451,7 @@ pub fn create_router(state: crate::AppState) -> Router {
             "/browsers/{id}/session",
             post(start_browser).delete(stop_browser),
         )
+        .route("/browsers/{id}/focus", post(focus_browser))
         .route("/browsers/{id}/start", post(start_browser))
         .route("/browsers/{id}/inspect", post(inspect_browser_stealth))
         .route("/browsers/import-zip", post(import_browser_bundle))

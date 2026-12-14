@@ -101,7 +101,286 @@ pub fn handle_tools_list(id: Option<Value>) -> JsonRpcResponse {
                 }
             }
         },
+        {
+            "name": "browser_list",
+            "description": "List local browser profiles from the active daemon, optionally filtering by workspaceId, status, or search text.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "workspaceId": { "type": "string" },
+                    "status": { "type": "string", "enum": ["running", "stopped"] },
+                    "search": { "type": "string" },
+                    "scope": { "type": "string", "enum": ["workspace", "all"] },
+                    "group": { "type": "string" }
+                }
+            }
+        },
+        {
+            "name": "browser_get",
+            "description": "Get full details for one browser profile by ID.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "id": { "type": "string", "description": "Browser profile ID" }
+                },
+                "required": ["id"]
+            }
+        },
+        {
+            "name": "browser_create",
+            "description": "Create a new browser profile with optional proxy, fingerprint, driver version, group, and tags through the local daemon.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "name": { "type": "string" },
+                    "groupName": { "type": "string" },
+                    "tags": { "type": "array", "items": { "type": "string" } },
+                    "proxy": { "type": "string" },
+                    "proxyId": { "type": "string" },
+                    "runtimeVersion": { "type": "string" },
+                    "startupUrls": { "type": "array", "items": { "type": "string" } },
+                    "timezone": { "type": "string" },
+                    "workspaceId": { "type": "string" },
+                    "fingerprintConfig": { "type": "object" }
+                },
+                "required": ["name"]
+            }
+        },
+        {
+            "name": "browser_update",
+            "description": "Edit an existing browser profile by ID using a partial patch payload.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "id": { "type": "string" },
+                    "name": { "type": "string" },
+                    "groupName": { "type": "string" },
+                    "tags": { "type": "array", "items": { "type": "string" } },
+                    "proxy": { "type": "string" },
+                    "proxyId": { "type": "string" },
+                    "runtimeVersion": { "type": "string" },
+                    "startupUrls": { "type": "array", "items": { "type": "string" } },
+                    "timezone": { "type": "string" },
+                    "fingerprintConfig": { "type": "object" }
+                },
+                "required": ["id"]
+            }
+        },
+        {
+            "name": "browser_delete",
+            "description": "Delete a browser profile (moves to trash by default; pass permanent=true to remove forever).",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "id": { "type": "string" },
+                    "force": { "type": "boolean" },
+                    "permanent": { "type": "boolean" }
+                },
+                "required": ["id"]
+            }
+        },
+        {
+            "name": "browser_restore",
+            "description": "Restore a trashed browser profile back into its workspace.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "id": { "type": "string" }
+                },
+                "required": ["id"]
+            }
+        },
+        {
+            "name": "browser_launch",
+            "description": "Launch a browser session for a profile with optional headless mode, startUrl, or proxy override.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "id": { "type": "string" },
+                    "headless": { "type": "boolean" },
+                    "startUrl": { "type": "string" },
+                    "proxy": { "type": "string" }
+                },
+                "required": ["id"]
+            }
+        },
+        {
+            "name": "browser_stop",
+            "description": "Stop a running browser session.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "id": { "type": "string" },
+                    "force": { "type": "boolean" }
+                },
+                "required": ["id"]
+            }
+        },
+        {
+            "name": "browser_focus",
+            "description": "Restore and bring a running browser session window to the front.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "id": { "type": "string" }
+                },
+                "required": ["id"]
+            }
+        },
+        {
+            "name": "browser_tile",
+            "description": "Arrange running browser windows in the window grid (filter by browserIds or set windowState='minimized').",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "browserIds": { "type": "array", "items": { "type": "string" } },
+                    "columns": { "type": "integer" },
+                    "rows": { "type": "integer" },
+                    "mode": { "type": "string" },
+                    "windowState": { "type": "string", "enum": ["normal", "minimized"] }
+                }
+            }
+        },
+        {
+            "name": "browser_sync",
+            "description": "Inspect, start, or stop local multi-session input sync from one leader session to follower sessions.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "action": { "type": "string", "enum": ["status", "start", "stop"] },
+                    "masterId": { "type": "string" },
+                    "slaveIds": { "type": "array", "items": { "type": "string" } },
+                    "options": { "type": "object" }
+                },
+                "required": ["action"]
+            }
+        },
+        {
+            "name": "browser_tabs",
+            "description": "List all open page tabs inside a running browser session.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "id": { "type": "string" }
+                },
+                "required": ["id"]
+            }
+        },
+        {
+            "name": "browser_navigate",
+            "description": "Navigate, open a new tab, reload, go back/forward, activate, or close a tab in a running session.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "id": { "type": "string" },
+                    "action": { "type": "string", "enum": ["goto", "new_tab", "reload", "back", "forward", "activate", "close"] },
+                    "url": { "type": "string" },
+                    "targetId": { "type": "string" }
+                },
+                "required": ["id"]
+            }
+        },
+        {
+            "name": "browser_screenshot",
+            "description": "Capture an on-demand screenshot of a running browser tab and return it as an image content block.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "id": { "type": "string" },
+                    "targetId": { "type": "string" },
+                    "format": { "type": "string", "enum": ["jpeg", "png"] },
+                    "fullPage": { "type": "boolean" }
+                },
+                "required": ["id"]
+            }
+        },
+        {
+            "name": "browser_evaluate",
+            "description": "Run bounded JavaScript inside the CDP Isolated World for a running browser tab.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "id": { "type": "string" },
+                    "script": { "type": "string" },
+                    "targetId": { "type": "string" },
+                    "timeoutMs": { "type": "integer" }
+                },
+                "required": ["id", "script"]
+            }
+        },
+        {
+            "name": "browser_clear_storage",
+            "description": "Clear origin cache and web storage for a running browser tab while keeping cookies by default.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "id": { "type": "string" },
+                    "origin": { "type": "string" },
+                    "types": { "type": "array", "items": { "type": "string" } },
+                    "includeCookies": { "type": "boolean" }
+                },
+                "required": ["id"]
+            }
+        },
+        {
+            "name": "browser_cookies",
+            "description": "Export or import portable session cookies for a browser profile.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "id": { "type": "string" },
+                    "action": { "type": "string", "enum": ["export", "import"] },
+                    "format": { "type": "string", "enum": ["json", "netscape"] },
+                    "cookies": { "type": "array", "items": { "type": "object" } }
+                },
+                "required": ["id", "action"]
+            }
+        },
+        {
+            "name": "browser_interact",
+            "description": "Click a selector, type text, scroll, or press a key inside a running browser tab over humanized CDP.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "id": { "type": "string" },
+                    "action": { "type": "string", "enum": ["click", "type", "scroll", "press_key"] },
+                    "selector": { "type": "string" },
+                    "index": { "type": "integer" },
+                    "text": { "type": "string" },
+                    "clear": { "type": "boolean" },
+                    "key": { "type": "string" },
+                    "deltaX": { "type": "number" },
+                    "deltaY": { "type": "number" },
+                    "targetId": { "type": "string" }
+                },
+                "required": ["id", "action"]
+            }
+        },
     ]);
 
     JsonRpcResponse::ok(id, json!({ "tools": tools }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::HashSet;
+
+    #[test]
+    fn mcp_registry_exposes_unique_valid_tool_schemas() {
+        let resp = handle_tools_list(Some(json!(1)));
+        let list = resp
+            .result
+            .as_ref()
+            .and_then(|r| r.get("tools"))
+            .and_then(|v| v.as_array())
+            .expect("tools array");
+        assert_eq!(list.len(), 22);
+        let mut names = HashSet::new();
+        for tool in list {
+            let name = tool.get("name").and_then(|v| v.as_str()).unwrap();
+            assert!(names.insert(name), "duplicate MCP tool {name}");
+            assert!(tool.get("inputSchema").is_some());
+        }
+    }
 }

@@ -2,9 +2,7 @@ use std::path::Path;
 
 use serde_json::{Value, json};
 
-use crate::api::handlers::system::ci_logs::{
-    collect_ci_logs, resolve_ci_logs_dir, resolve_daemon_log_path,
-};
+use crate::core::system::ci_logs::{collect_ci_logs, resolve_ci_logs_dir, resolve_daemon_log_path};
 
 fn matches_error_line(line: &str) -> bool {
     let lower = line.to_ascii_lowercase();

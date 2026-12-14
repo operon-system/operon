@@ -2,7 +2,7 @@
 id: SPEC-0303
 title: Global Browser Settings & Host Protection
 status: implemented
-updated: 2026-12-10
+updated: 2026-12-14
 depends_on: [SPEC-0102, SPEC-0103, SPEC-0104, SPEC-0301]
 ---
 
@@ -17,7 +17,7 @@ Give operators machine-level controls for launch defaults, host crash protection
 - **In-Scope:**
   - **Before launch** settings: default headless mode, concurrency/RAM/CPU/stagger/timeout admission caps, CPU renderer threads, V8 memory cap, default WebRTC policy, fail-closed proxy enforcement toggle, fallback User-Agent, extra sanitized CLI flags, bypass list, disk cache cap, audio/shared-memory/image/GPU toggles.
   - **After launch** settings: idle auto-stop timeout, graceful cookie-flush shutdown wait, and stop cache cleanup toggle.
-  - **Window Grid & Monitor Region Picker (Profiles Toolbar):** toggle `Auto-Fit` or fixed grid layouts, inspect host monitors across mixed DPI scales and dynamic taskbars, visually draw or snap work areas (defaulting to borderless `0` spacing), and trigger live **`Tile Windows`** across open headful sessions.
+  - **Window Grid & Monitor Region Picker (Profiles Toolbar):** toggle `Auto-Fit` or fixed grid layouts, inspect host monitors across mixed DPI scales and dynamic taskbars, visually draw or snap work areas (defaulting to borderless `0` spacing), trigger live **`Tile Windows`** across all or selected `browserIds`, and minimize selected running sessions.
 - **Out-of-Scope:**
   - Selecting or overriding per-profile `browser driver` versions (`SPEC-0301`), manual pixel boxes, or launch-time download recovery flows (`SPEC-0304`).
 
@@ -25,7 +25,7 @@ Give operators machine-level controls for launch defaults, host crash protection
 
 - **BR-1 (Profile Driver Independence):** Settings govern operational limits and defaults only; saving launch or stop settings never alters a profile's chosen `browser driver` or saved `window grid` region.
 - **BR-2 (Admission Caps & Accurate Host Capacity):** Before spawning a session, Operon serializes launch admission under the configured stagger delay, clamps auto CPU threads safely to logical host threads reported by system info, checks live CPU and free RAM headroom, and rejects launches exceeding limits with `429 Too Many Requests`.
-- **BR-3 (Multi-Monitor Window Grid & Live Teleport):** Saved display regions serve as the single source of truth across multi-monitor DPI bounds (preserving disconnected monitor regions until reset); `Auto-Fit` adapts grid geometry to active windows, fixed grids spill via staggered cascade offsets, OS frame insets are compensated, final bounds are verified after resize, and **`Tile Windows`** repositions live sessions without restarts.
+- **BR-3 (Multi-Monitor Window Grid & Live Teleport):** Saved display regions serve as the single source of truth across multi-monitor DPI bounds (preserving disconnected monitor regions until reset); `Auto-Fit` adapts grid geometry to active windows, fixed grids spill via staggered cascade offsets, OS frame insets are compensated, final bounds are verified after resize, and **`Tile Windows`** supports filtering by `browserIds` or changing window state (`normal` / `minimized`) without restarts.
 - **BR-4 (Fail-Closed Policy Flag):** Enabling `proxy fail-closed` directs launch handlers to abort rather than leak host traffic directly (`SPEC-0304`).
 - **BR-5 (Unified Stop & Manual Window Close Hygiene):** Stopping via UI/CLI, idle auto-stop, or manual OS titlebar close (`X`) runs unified cleanup: frees grid slots, clears profile locks and volatile caches when enabled (preserving cookies), auto-tiles remaining windows in `Auto-Fit` mode, and updates status to `Stopped`.
 

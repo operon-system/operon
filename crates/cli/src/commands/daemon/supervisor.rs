@@ -601,7 +601,7 @@ pub async fn run_server(
             let exited = crate::core::browser::manager::reap_exited_browsers().await;
             if !exited.is_empty() {
                 for id in &exited {
-                    crate::api::handlers::browsers::finalize_stopped_browser_profile(
+                    crate::core::browser::lifecycle::finalize_stopped_browser_profile(
                         &exit_monitor_state,
                         id,
                         "Closed manually",
@@ -734,7 +734,7 @@ async fn reap_idle_browser_sessions(state: &AppState) {
             idle_id,
             timeout_secs
         );
-        let _ = crate::api::handlers::browsers::stop_browser_session(state, &idle_id, false).await;
+        let _ = crate::core::browser::lifecycle::stop_browser_session(state, &idle_id, false).await;
     }
 }
 

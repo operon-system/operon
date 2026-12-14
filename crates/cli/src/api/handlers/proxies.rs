@@ -213,14 +213,11 @@ pub async fn create_proxy(
                 )
             })?
             .to_string();
-        let port = req
-            .port
-            .filter(|&p| p >= 1)
-            .ok_or_else(|| {
-                ApiError::BadRequest(
-                    "Proxy port is required. Enter a port number from 1 to 65535.".to_string(),
-                )
-            })?;
+        let port = req.port.filter(|&p| p >= 1).ok_or_else(|| {
+            ApiError::BadRequest(
+                "Proxy port is required. Enter a port number from 1 to 65535.".to_string(),
+            )
+        })?;
         (proto, host, port, req.username, req.password)
     };
 
