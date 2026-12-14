@@ -1,7 +1,9 @@
 use super::types::{
-    BrowserResponse, build_browser_response, emit_browser_event, is_browser_running,
+    BrowserResponse, build_browser_response_async, build_browser_response_with_context,
+    emit_browser_event, is_browser_running,
 };
 use crate::AppState;
+use crate::core::browser::archive::get_browsers_base_path;
 use crate::core::browser::importer::CsvImportError;
 use crate::core::browser::manager::browser_registry;
 use crate::core::browser::profile_config::{
@@ -152,14 +154,17 @@ pub async fn update_browser_extensions(
 
     emit_browser_event(&state, "update", &updated.id, &updated.workspace_id, None);
     let is_running = is_browser_running(&id).await;
-    Ok(Json(build_browser_response(
-        updated,
-        &settings,
-        is_running,
-        None,
-        None,
-        &state.config.data_dir,
-    )))
+    Ok(Json(
+        build_browser_response_async(
+            updated,
+            settings,
+            is_running,
+            None,
+            None,
+            state.config.data_dir.clone(),
+        )
+        .await,
+    ))
 }
 
 #[derive(Deserialize, ToSchema)]
@@ -271,41 +276,48 @@ pub async fn sideload_extension(
         return Err(ApiError::BadRequest("Invalid browser ID".to_string()));
     }
 
-    let ext_path = std::path::Path::new(&payload.extension_path);
-    if !ext_path.exists() {
-        return Err(ApiError::BadRequest(format!(
-            "Extension directory does not exist: {}",
-            payload.extension_path
-        )));
-    }
+    let raw_ext_path = payload.extension_path.clone();
+    let (ext_name, canonical_path) = tokio::task::spawn_blocking(move || {
+        let ext_path = std::path::Path::new(&raw_ext_path);
+        if !ext_path.exists() {
+            return Err(ApiError::BadRequest(format!(
+                "Extension directory does not exist: {}",
+                raw_ext_path
+            )));
+        }
 
-    let manifest_path = ext_path.join("manifest.json");
-    if !manifest_path.exists() {
-        return Err(ApiError::BadRequest(format!(
-            "manifest.json not found in extension directory: {}",
-            payload.extension_path
-        )));
-    }
+        let manifest_path = ext_path.join("manifest.json");
+        if !manifest_path.exists() {
+            return Err(ApiError::BadRequest(format!(
+                "manifest.json not found in extension directory: {}",
+                raw_ext_path
+            )));
+        }
 
-    let ext_name = std::fs::read_to_string(&manifest_path)
-        .ok()
-        .and_then(|c| serde_json::from_str::<serde_json::Value>(&c).ok())
-        .and_then(|v| {
-            v.get("name")
-                .and_then(|n| n.as_str())
-                .map(|s| s.to_string())
-        })
-        .unwrap_or_else(|| {
-            ext_path
-                .file_name()
-                .map(|n| n.to_string_lossy().to_string())
-                .unwrap_or_else(|| "custom-extension".to_string())
-        });
+        let ext_name = std::fs::read_to_string(&manifest_path)
+            .ok()
+            .and_then(|c| serde_json::from_str::<serde_json::Value>(&c).ok())
+            .and_then(|v| {
+                v.get("name")
+                    .and_then(|n| n.as_str())
+                    .map(|s| s.to_string())
+            })
+            .unwrap_or_else(|| {
+                ext_path
+                    .file_name()
+                    .map(|n| n.to_string_lossy().to_string())
+                    .unwrap_or_else(|| "custom-extension".to_string())
+            });
 
-    let canonical_path = ext_path
-        .canonicalize()
-        .map(|p| p.to_string_lossy().to_string())
-        .unwrap_or_else(|_| payload.extension_path.clone());
+        let canonical_path = ext_path
+            .canonicalize()
+            .map(|p| p.to_string_lossy().to_string())
+            .unwrap_or(raw_ext_path);
+
+        Ok((ext_name, canonical_path))
+    })
+    .await
+    .map_err(|e| ApiError::Internal(format!("Extension inspection task failed: {e}")))??;
 
     let id_clone = id.clone();
     let workspace_id = state
@@ -462,15 +474,33 @@ pub async fn auto_detect_browsers(
             .await
             .clone();
 
-    let response = updated_browsers
-        .into_iter()
-        .map(|p| {
-            let is_running =
-                running_browsers.contains(&p.id) || running_registry.contains_key(&p.id);
-            let sess = running_sessions.get(&p.id);
-            build_browser_response(p, &settings, is_running, sess, None, &state.config.data_dir)
-        })
-        .collect();
+    let base_rel = get_browsers_base_path(&state.config.data_dir).await;
+    let data_dir = state.config.data_dir.clone();
+    let response = tokio::task::spawn_blocking(move || {
+        let ssot_profiles_dir = browser::BrowserProfile::default_profiles_dir();
+        let proxy_store = crate::core::secrets::SecretStore::for_data_dir(&data_dir);
+        updated_browsers
+            .into_iter()
+            .map(|p| {
+                let is_running =
+                    running_browsers.contains(&p.id) || running_registry.contains_key(&p.id);
+                let sess = running_sessions.get(&p.id);
+                build_browser_response_with_context(
+                    p,
+                    &settings,
+                    is_running,
+                    sess,
+                    None,
+                    &data_dir,
+                    &base_rel,
+                    &ssot_profiles_dir,
+                    &proxy_store,
+                )
+            })
+            .collect::<Vec<BrowserResponse>>()
+    })
+    .await
+    .map_err(|e| ApiError::Internal(format!("Auto-detect response assembly failed: {e}")))?;
 
     Ok(Json(response))
 }

@@ -52,6 +52,7 @@ pub use resolver::{
     ensure_stealth_runtime_single_flight, get_active_runtime_name, get_active_version,
     get_browser_config_path, get_download_url, get_platform_exe_rel_path, get_platform_key,
     get_runtime_dir, get_runtime_exe_path, get_runtime_status, list_installed_runtimes,
-    resolve_data_dir, resolve_installed_runtime_executable_path, resolve_runtime_executable_path,
-    set_active_runtime, set_active_version, subscribe_driver_downloads,
+    list_installed_runtimes_without_sizes, resolve_data_dir,
+    resolve_installed_runtime_executable_path, resolve_runtime_executable_path, set_active_runtime,
+    set_active_version, subscribe_driver_downloads,
 };

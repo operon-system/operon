@@ -459,12 +459,59 @@ async fn fetch_viewport_dimensions(conn: &CdpConnection) -> (f64, f64) {
     (1280.0, 800.0)
 }
 
+const SYNC_FOLLOWER_QUEUE_CAPACITY: usize = 64;
+const SYNC_FOLLOWER_CMD_TIMEOUT: std::time::Duration = std::time::Duration::from_millis(750);
+
+enum FollowerWork {
+    Input {
+        event: SyncCaptureEvent,
+        options: InputSyncOptions,
+    },
+    Navigate {
+        url: String,
+    },
+}
+
+fn spawn_follower_worker(follower: FollowerHandle) -> tokio::sync::mpsc::Sender<FollowerWork> {
+    let (tx, mut rx) = tokio::sync::mpsc::channel::<FollowerWork>(SYNC_FOLLOWER_QUEUE_CAPACITY);
+    tokio::spawn(async move {
+        while let Some(work) = rx.recv().await {
+            match work {
+                FollowerWork::Input { event, options } => {
+                    dispatch_to_follower(&follower, &event, &options).await;
+                }
+                FollowerWork::Navigate { url } => {
+                    let _ = tokio::time::timeout(
+                        SYNC_FOLLOWER_CMD_TIMEOUT,
+                        follower
+                            .conn
+                            .send_command("Page.navigate", json!({ "url": url })),
+                    )
+                    .await;
+                    if let Ok(next_vp) = tokio::time::timeout(
+                        SYNC_FOLLOWER_CMD_TIMEOUT,
+                        fetch_viewport_dimensions(&follower.conn),
+                    )
+                    .await
+                    {
+                        *follower.viewport.write().await = next_vp;
+                    }
+                }
+            }
+        }
+    });
+    tx
+}
+
 async fn run_sync_loop(
     mut events_rx: broadcast::Receiver<(String, Value)>,
     options: InputSyncOptions,
     followers: Vec<FollowerHandle>,
     state_ref: Arc<RwLock<Option<ActiveSyncSession>>>,
 ) {
+    let follower_queues: Vec<tokio::sync::mpsc::Sender<FollowerWork>> =
+        followers.into_iter().map(spawn_follower_worker).collect();
+
     loop {
         match events_rx.recv().await {
             Ok((method, params)) => {
@@ -473,7 +520,12 @@ async fn run_sync_loop(
                     && let Some(raw_payload) = params.get("payload").and_then(|v| v.as_str())
                     && let Ok(event) = serde_json::from_str::<SyncCaptureEvent>(raw_payload)
                 {
-                    dispatch_captured_event(&event, &options, &followers).await;
+                    for tx in &follower_queues {
+                        let _ = tx.try_send(FollowerWork::Input {
+                            event: event.clone(),
+                            options: options.clone(),
+                        });
+                    }
                 } else if method == "Page.frameNavigated"
                     && options.mirror_navigation
                     && params.pointer("/frame/parentId").is_none()
@@ -481,20 +533,11 @@ async fn run_sync_loop(
                     && (url.starts_with("http://") || url.starts_with("https://"))
                 {
                     let target_url = url.to_string();
-                    let mut join = tokio::task::JoinSet::new();
-                    for f in &followers {
-                        let conn = Arc::clone(&f.conn);
-                        let vp = Arc::clone(&f.viewport);
-                        let u = target_url.clone();
-                        join.spawn(async move {
-                            let _ = conn
-                                .send_command("Page.navigate", json!({ "url": u }))
-                                .await;
-                            let next_vp = fetch_viewport_dimensions(&conn).await;
-                            *vp.write().await = next_vp;
+                    for tx in &follower_queues {
+                        let _ = tx.try_send(FollowerWork::Navigate {
+                            url: target_url.clone(),
                         });
                     }
-                    while join.join_next().await.is_some() {}
                 }
             }
             Err(broadcast::error::RecvError::Lagged(skipped)) => {
@@ -507,6 +550,8 @@ async fn run_sync_loop(
         }
     }
 
+    drop(follower_queues);
+
     let mut guard = state_ref.write().await;
     if let Some(sess) = guard.take() {
         for f in sess.followers {
@@ -518,12 +563,11 @@ async fn run_sync_loop(
     }
 }
 
-async fn dispatch_captured_event(
+async fn dispatch_to_follower(
+    follower: &FollowerHandle,
     event: &SyncCaptureEvent,
     options: &InputSyncOptions,
-    followers: &[FollowerHandle],
 ) {
-    let mut join = tokio::task::JoinSet::new();
     match event {
         SyncCaptureEvent::Mouse {
             phase,
@@ -536,31 +580,23 @@ async fn dispatch_captured_event(
             } else {
                 "mousePressed"
             };
-            let btn = button.clone();
-            let rx_v = *rx;
-            let ry_v = *ry;
-            for f in followers {
-                let conn = Arc::clone(&f.conn);
-                let vp = Arc::clone(&f.viewport);
-                let btn_c = btn.clone();
-                join.spawn(async move {
-                    let (w, h) = *vp.read().await;
-                    let x = normalized_to_pixel(rx_v, w);
-                    let y = normalized_to_pixel(ry_v, h);
-                    let _ = conn
-                        .send_command(
-                            "Input.dispatchMouseEvent",
-                            json!({
-                                "type": event_type,
-                                "x": x,
-                                "y": y,
-                                "button": btn_c,
-                                "clickCount": 1,
-                            }),
-                        )
-                        .await;
-                });
-            }
+            let (w, h) = *follower.viewport.read().await;
+            let x = normalized_to_pixel(*rx, w);
+            let y = normalized_to_pixel(*ry, h);
+            let _ = tokio::time::timeout(
+                SYNC_FOLLOWER_CMD_TIMEOUT,
+                follower.conn.send_command(
+                    "Input.dispatchMouseEvent",
+                    json!({
+                        "type": event_type,
+                        "x": x,
+                        "y": y,
+                        "button": button,
+                        "clickCount": 1,
+                    }),
+                ),
+            )
+            .await;
         }
         SyncCaptureEvent::Wheel {
             rx,
@@ -568,31 +604,23 @@ async fn dispatch_captured_event(
             delta_x,
             delta_y,
         } if options.mirror_scroll => {
-            let rx_v = *rx;
-            let ry_v = *ry;
-            let dx = *delta_x;
-            let dy = *delta_y;
-            for f in followers {
-                let conn = Arc::clone(&f.conn);
-                let vp = Arc::clone(&f.viewport);
-                join.spawn(async move {
-                    let (w, h) = *vp.read().await;
-                    let x = normalized_to_pixel(rx_v, w);
-                    let y = normalized_to_pixel(ry_v, h);
-                    let _ = conn
-                        .send_command(
-                            "Input.dispatchMouseEvent",
-                            json!({
-                                "type": "mouseWheel",
-                                "x": x,
-                                "y": y,
-                                "deltaX": dx,
-                                "deltaY": dy,
-                            }),
-                        )
-                        .await;
-                });
-            }
+            let (w, h) = *follower.viewport.read().await;
+            let x = normalized_to_pixel(*rx, w);
+            let y = normalized_to_pixel(*ry, h);
+            let _ = tokio::time::timeout(
+                SYNC_FOLLOWER_CMD_TIMEOUT,
+                follower.conn.send_command(
+                    "Input.dispatchMouseEvent",
+                    json!({
+                        "type": "mouseWheel",
+                        "x": x,
+                        "y": y,
+                        "deltaX": delta_x,
+                        "deltaY": delta_y,
+                    }),
+                ),
+            )
+            .await;
         }
         SyncCaptureEvent::Key {
             key,
@@ -607,51 +635,47 @@ async fn dispatch_captured_event(
                 | (i32::from(*ctrl_key) << 1)
                 | (i32::from(*meta_key) << 2)
                 | (i32::from(*shift_key) << 3);
-            let key_c = key.clone();
-            let code_c = code.clone();
-            let text_c = text.clone();
-            for f in followers {
-                let conn = Arc::clone(&f.conn);
-                let k = key_c.clone();
-                let c = code_c.clone();
-                let t = text_c.clone();
-                join.spawn(async move {
-                    if let Some(txt) = t
-                        && modifiers & 0b0111 == 0
-                    {
-                        let _ = conn
-                            .send_command("Input.insertText", json!({ "text": txt }))
-                            .await;
-                    } else {
-                        let _ = conn
-                            .send_command(
-                                "Input.dispatchKeyEvent",
-                                json!({
-                                    "type": "keyDown",
-                                    "key": k,
-                                    "code": c,
-                                    "modifiers": modifiers,
-                                }),
-                            )
-                            .await;
-                        let _ = conn
-                            .send_command(
-                                "Input.dispatchKeyEvent",
-                                json!({
-                                    "type": "keyUp",
-                                    "key": k,
-                                    "code": c,
-                                    "modifiers": modifiers,
-                                }),
-                            )
-                            .await;
-                    }
-                });
+            if let Some(txt) = text
+                && modifiers & 0b0111 == 0
+            {
+                let _ = tokio::time::timeout(
+                    SYNC_FOLLOWER_CMD_TIMEOUT,
+                    follower
+                        .conn
+                        .send_command("Input.insertText", json!({ "text": txt })),
+                )
+                .await;
+            } else {
+                let _ = tokio::time::timeout(
+                    SYNC_FOLLOWER_CMD_TIMEOUT,
+                    follower.conn.send_command(
+                        "Input.dispatchKeyEvent",
+                        json!({
+                            "type": "keyDown",
+                            "key": key,
+                            "code": code,
+                            "modifiers": modifiers,
+                        }),
+                    ),
+                )
+                .await;
+                let _ = tokio::time::timeout(
+                    SYNC_FOLLOWER_CMD_TIMEOUT,
+                    follower.conn.send_command(
+                        "Input.dispatchKeyEvent",
+                        json!({
+                            "type": "keyUp",
+                            "key": key,
+                            "code": code,
+                            "modifiers": modifiers,
+                        }),
+                    ),
+                )
+                .await;
             }
         }
-        _ => return,
+        _ => {}
     }
-    while join.join_next().await.is_some() {}
 }
 
 #[cfg(test)]

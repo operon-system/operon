@@ -355,33 +355,39 @@ impl BrowserManager {
             pids_to_kill.insert(pid);
         }
 
-        // 2. Sysinfo sweeps orphaned leftover processes at startup or after crash
-        let mut sys = System::new_all();
-        sys.refresh_all();
-        for (pid, process) in sys.processes() {
-            let p_name = process.name().to_string_lossy().to_lowercase();
-            if p_name.contains("chrome")
-                || p_name.contains("chromium")
-                || p_name.contains("edge")
-                || p_name.contains("brave")
-            {
-                let cmd_line = process
-                    .cmd()
-                    .iter()
-                    .map(|s| s.to_string_lossy())
-                    .collect::<Vec<_>>()
-                    .join(" ");
-                let is_child_of_target = process
-                    .parent()
-                    .map(|ppid| pids_to_kill.contains(&ppid.as_u32()))
-                    .unwrap_or(false);
-                let is_operon_orphan = cmd_line.contains("--remote-debugging-port")
-                    && cmd_line.contains("operon_browser_");
-                if is_operon_orphan || pids_to_kill.contains(&pid.as_u32()) || is_child_of_target {
-                    let _ = process.kill();
+        // 2. Sysinfo sweeps orphaned leftover processes at startup or after crash on the blocking pool
+        let _ = tokio::task::spawn_blocking(move || {
+            let mut sys = System::new();
+            sys.refresh_processes(sysinfo::ProcessesToUpdate::All, true);
+            for (pid, process) in sys.processes() {
+                let p_name = process.name().to_string_lossy().to_lowercase();
+                if p_name.contains("chrome")
+                    || p_name.contains("chromium")
+                    || p_name.contains("edge")
+                    || p_name.contains("brave")
+                {
+                    let cmd_line = process
+                        .cmd()
+                        .iter()
+                        .map(|s| s.to_string_lossy())
+                        .collect::<Vec<_>>()
+                        .join(" ");
+                    let is_child_of_target = process
+                        .parent()
+                        .map(|ppid| pids_to_kill.contains(&ppid.as_u32()))
+                        .unwrap_or(false);
+                    let is_operon_orphan = cmd_line.contains("--remote-debugging-port")
+                        && cmd_line.contains("operon_browser_");
+                    if is_operon_orphan
+                        || pids_to_kill.contains(&pid.as_u32())
+                        || is_child_of_target
+                    {
+                        let _ = process.kill();
+                    }
                 }
             }
-        }
+        })
+        .await;
 
         browser_registry().write().await.clear();
         browser_sessions().write().await.clear();

@@ -64,25 +64,13 @@ pub fn validate_startup_url(raw: &str) -> Result<Option<String>, ApiError> {
 }
 
 async fn find_live_session(browser_id: &str) -> Option<LaunchSessionResult> {
-    let existing_session = {
-        let registry = browser_registry().read().await;
-        let pid_opt = registry.get(browser_id).copied();
-        if let Some(pid) = pid_opt {
-            let mut sys = sysinfo::System::new();
-            sys.refresh_processes(sysinfo::ProcessesToUpdate::All, false);
-            if sys.process(sysinfo::Pid::from_u32(pid)).is_some() {
-                crate::core::browser::manager::browser_sessions()
-                    .read()
-                    .await
-                    .get(browser_id)
-                    .cloned()
-            } else {
-                None
-            }
-        } else {
-            None
-        }
-    }?;
+    let pid = { browser_registry().read().await.get(browser_id).copied() }?;
+    crate::core::browser::pid_tracker::lookup_live_process_name_async(pid).await?;
+    let existing_session = crate::core::browser::manager::browser_sessions()
+        .read()
+        .await
+        .get(browser_id)
+        .cloned()?;
 
     browser::touch_session_activity(browser_id).await;
     Some(LaunchSessionResult {

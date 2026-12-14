@@ -60,8 +60,14 @@ pub async fn list_drivers() -> Json<ListDriversResponse> {
     let manifest = browser::fetch_manifest(false)
         .await
         .unwrap_or_else(|_| browser::BrowserManifest::get_embedded());
-    let installed = browser::list_installed_runtimes();
-    let active_version = browser::get_active_version();
+    let (installed, active_version) = tokio::task::spawn_blocking(|| {
+        (
+            browser::list_installed_runtimes(),
+            browser::get_active_version(),
+        )
+    })
+    .await
+    .unwrap_or_else(|_| (Vec::new(), browser::get_active_version()));
     let platform_key = browser::get_platform_key();
 
     let mut releases: Vec<DriverReleaseItem> = manifest
@@ -137,7 +143,14 @@ pub async fn get_driver_schema(
     let manifest = browser::fetch_manifest(false)
         .await
         .unwrap_or_else(|_| browser::BrowserManifest::get_embedded());
-    let active_version = browser::get_active_version();
+    let (installed, active_version) = tokio::task::spawn_blocking(|| {
+        (
+            browser::list_installed_runtimes_without_sizes(),
+            browser::get_active_version(),
+        )
+    })
+    .await
+    .unwrap_or_else(|_| (Vec::new(), browser::get_active_version()));
     let requested = q
         .version
         .as_deref()
@@ -156,7 +169,7 @@ pub async fn get_driver_schema(
             resolve_driver_schema(Some(&rel.version)),
         );
     }
-    for inst in browser::list_installed_runtimes() {
+    for inst in installed {
         schemas
             .entry(inst.version.clone())
             .or_insert_with(|| resolve_driver_schema(Some(&inst.version)));
@@ -275,14 +288,20 @@ pub async fn use_driver(
     State(state): State<AppState>,
     Path(version): Path<String>,
 ) -> Result<Json<DriverActionResponse>, ApiError> {
-    let installed = browser::list_installed_runtimes();
-    if !installed.iter().any(|i| i.version == version) {
-        return Err(ApiError::NotFound(format!(
-            "Driver version '{}' is not installed",
-            version
-        )));
-    }
-    browser::set_active_version(&version).map_err(|e| ApiError::Internal(e.to_string()))?;
+    let version_for_check = version.clone();
+    tokio::task::spawn_blocking(move || {
+        let installed = browser::list_installed_runtimes_without_sizes();
+        if !installed.iter().any(|i| i.version == version_for_check) {
+            return Err(ApiError::NotFound(format!(
+                "Driver version '{}' is not installed",
+                version_for_check
+            )));
+        }
+        browser::set_active_version(&version_for_check)
+            .map_err(|e| ApiError::Internal(e.to_string()))
+    })
+    .await
+    .map_err(|e| ApiError::Internal(format!("Driver switch task failed: {e}")))??;
 
     let _ = state.tx.send(
         json!({
@@ -323,13 +342,18 @@ pub async fn delete_driver(
         ));
     }
 
-    let response = delete_installed_driver_in_dir(
-        version,
-        &browser::get_active_version(),
-        browser::list_installed_runtimes(),
-        &browser::resolve_data_dir(),
-    )
-    .await?;
+    let (active_version, installed, data_dir) = tokio::task::spawn_blocking(|| {
+        (
+            browser::get_active_version(),
+            browser::list_installed_runtimes_without_sizes(),
+            browser::resolve_data_dir(),
+        )
+    })
+    .await
+    .map_err(|e| ApiError::Internal(format!("Driver lookup task failed: {e}")))?;
+
+    let response =
+        delete_installed_driver_in_dir(version, &active_version, installed, &data_dir).await?;
 
     let _ = state.tx.send(
         json!({

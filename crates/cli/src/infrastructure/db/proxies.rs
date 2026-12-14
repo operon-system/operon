@@ -92,9 +92,15 @@ pub fn parse_bulk_proxy_lines(raw: &str, default_protocol: &str) -> Vec<browser:
             }
             continue;
         }
-        let parts: Vec<&str> = trimmed.split(':').collect();
-        match parts.as_slice() {
-            [host, port_s] => {
+        let mut parts = trimmed.split(':');
+        match (
+            parts.next(),
+            parts.next(),
+            parts.next(),
+            parts.next(),
+            parts.next(),
+        ) {
+            (Some(host), Some(port_s), None, None, None) => {
                 if let Ok(port) = port_s.trim().parse::<u16>() {
                     out.push(browser::ProxyEndpoint {
                         scheme: fallback_proto.clone(),
@@ -105,7 +111,7 @@ pub fn parse_bulk_proxy_lines(raw: &str, default_protocol: &str) -> Vec<browser:
                     });
                 }
             }
-            [host, port_s, user, pass] => {
+            (Some(host), Some(port_s), Some(user), Some(pass), None) => {
                 if let Ok(port) = port_s.trim().parse::<u16>() {
                     out.push(browser::ProxyEndpoint {
                         scheme: fallback_proto.clone(),

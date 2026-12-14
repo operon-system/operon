@@ -1,5 +1,5 @@
 use super::types::{
-    BrowserResponse, build_browser_response, emit_browser_event, is_browser_running,
+    BrowserResponse, build_browser_response_async, emit_browser_event, is_browser_running,
 };
 use crate::AppState;
 use crate::core::browser::archive::get_browsers_base_path;
@@ -248,14 +248,17 @@ pub async fn clone_browser(
     }
 
     emit_browser_event(&state, "create", &clone_id, &resolved_target_ws, None);
-    Ok(Json(build_browser_response(
-        cloned,
-        &settings,
-        false,
-        None,
-        None,
-        &state.config.data_dir,
-    )))
+    Ok(Json(
+        build_browser_response_async(
+            cloned,
+            settings,
+            false,
+            None,
+            None,
+            state.config.data_dir.clone(),
+        )
+        .await,
+    ))
 }
 
 #[derive(Deserialize, ToSchema)]
@@ -377,14 +380,17 @@ pub async fn move_browser(
         &resolved_target_ws,
         Some(json!({ "sourceWorkspaceId": old_workspace })),
     );
-    Ok(Json(build_browser_response(
-        moved,
-        &settings,
-        false,
-        None,
-        None,
-        &state.config.data_dir,
-    )))
+    Ok(Json(
+        build_browser_response_async(
+            moved,
+            settings,
+            false,
+            None,
+            None,
+            state.config.data_dir.clone(),
+        )
+        .await,
+    ))
 }
 
 #[derive(Serialize, Deserialize, ToSchema, Debug)]

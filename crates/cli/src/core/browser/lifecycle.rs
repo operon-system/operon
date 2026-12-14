@@ -143,18 +143,21 @@ pub async fn is_browser_running(id: &str) -> bool {
     let Some(pid) = pid_opt else {
         return false;
     };
-    let mut sys = sysinfo::System::new();
-    sys.refresh_processes(sysinfo::ProcessesToUpdate::All, false);
-    sys.process(sysinfo::Pid::from_u32(pid)).is_some()
+    crate::core::browser::pid_tracker::lookup_live_process_name_async(pid)
+        .await
+        .is_some()
 }
 
-pub async fn cleanup_profile_disk(id: &str, data_dir: &str) {
-    let base_rel = get_browsers_base_path(data_dir).await;
-    let legacy_dir = std::path::PathBuf::from(data_dir).join(&base_rel).join(id);
+pub async fn cleanup_profile_disk_with_base(
+    id: &str,
+    data_dir: &str,
+    base_rel: &str,
+    ssot_root: &std::path::Path,
+) {
+    let legacy_dir = std::path::PathBuf::from(data_dir).join(base_rel).join(id);
     let legacy_zip = std::path::PathBuf::from(data_dir)
-        .join(&base_rel)
+        .join(base_rel)
         .join(format!("{}.zip", id));
-    let ssot_root = browser::BrowserProfile::default_profiles_dir();
     let ssot_dir = ssot_root.join(id);
     let ssot_snap = ssot_root.join(format!("{}.tar.zst", id));
 
@@ -168,6 +171,12 @@ pub async fn cleanup_profile_disk(id: &str, data_dir: &str) {
             let _ = tokio::fs::remove_file(&file).await;
         }
     }
+}
+
+pub async fn cleanup_profile_disk(id: &str, data_dir: &str) {
+    let base_rel = get_browsers_base_path(data_dir).await;
+    let ssot_root = browser::BrowserProfile::default_profiles_dir();
+    cleanup_profile_disk_with_base(id, data_dir, &base_rel, &ssot_root).await;
 }
 
 pub async fn stop_browser_session(

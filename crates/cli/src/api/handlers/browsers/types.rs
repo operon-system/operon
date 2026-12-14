@@ -144,6 +144,36 @@ pub(crate) fn build_browser_response(
     )
 }
 
+pub(crate) async fn build_browser_response_async(
+    p: Browser,
+    settings: BrowsersSettings,
+    is_running: bool,
+    session: Option<browser::BrowserSession>,
+    disk_size_bytes: Option<u64>,
+    data_dir: String,
+) -> BrowserResponse {
+    let base_rel = crate::core::browser::archive::get_browsers_base_path(&data_dir).await;
+    tokio::task::spawn_blocking(move || {
+        let ssot_profiles_dir = browser::BrowserProfile::default_profiles_dir();
+        let proxy_store = crate::core::secrets::SecretStore::for_data_dir(&data_dir);
+        build_browser_response_with_context(
+            p,
+            &settings,
+            is_running,
+            session.as_ref(),
+            disk_size_bytes,
+            &data_dir,
+            &base_rel,
+            &ssot_profiles_dir,
+            &proxy_store,
+        )
+    })
+    .await
+    .unwrap_or_else(|_| {
+        panic!("build_browser_response_async blocking task panicked");
+    })
+}
+
 pub(crate) fn apply_persisted_last_activity(
     resp: &mut BrowserResponse,
     log: Option<&BrowserActivityLog>,

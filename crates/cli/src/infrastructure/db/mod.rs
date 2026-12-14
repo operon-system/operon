@@ -69,6 +69,15 @@ pub fn reconcile_orphan_browser_dirs(db: &OperonDb, data_dir: &str, browsers_rel
         scan_roots.push(ssot_profiles_dir);
     }
 
+    let mut existing_ids = db
+        .browsers()
+        .list_all_browser_ids_including_trashed()
+        .unwrap_or_default();
+    let fallback_ws_id =
+        crate::infrastructure::db::workspaces::resolve_fallback_workspace_id(db.raw_conn())
+            .unwrap_or_default();
+    let tx = db.raw_conn().unchecked_transaction().ok();
+
     let mut recovered = 0;
     for root in scan_roots {
         let Ok(entries) = std::fs::read_dir(&root) else {
@@ -87,29 +96,29 @@ pub fn reconcile_orphan_browser_dirs(db: &OperonDb, data_dir: &str, browsers_rel
             {
                 continue;
             }
-            if let Ok(None) = db.browsers().get_browser_including_trashed(name) {
+            if !existing_ids.contains(name) {
                 let fp = crate::core::browser::profile_config::generate_fingerprint_defaults(
                     name, None, None, None,
                 );
-                let ws_id = crate::infrastructure::db::workspaces::resolve_fallback_workspace_id(
-                    db.raw_conn(),
-                )
-                .unwrap_or_default();
                 if db
                     .browsers()
                     .create_browser_record(&CreateBrowserRecord {
                         id: name,
-                        workspace_id: &ws_id,
+                        workspace_id: &fallback_ws_id,
                         name,
                         fingerprint_config: Some(&fp),
                         ..Default::default()
                     })
                     .is_ok()
                 {
+                    existing_ids.insert(name.to_string());
                     recovered += 1;
                 }
             }
         }
+    }
+    if let Some(tx) = tx {
+        let _ = tx.commit();
     }
     recovered
 }

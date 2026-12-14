@@ -1,5 +1,6 @@
 use crate::AppState;
-use crate::core::browser::lifecycle::{cleanup_profile_disk, is_browser_running};
+use crate::core::browser::archive::get_browsers_base_path;
+use crate::core::browser::lifecycle::{cleanup_profile_disk_with_base, is_browser_running};
 use crate::core::browser::profile_config::is_valid_id;
 use crate::core::error::ApiError;
 use crate::infrastructure::db::{
@@ -434,8 +435,21 @@ pub async fn delete_workspace(
 
     drop(launch_guards);
 
-    for bid in &deleted_browsers {
-        cleanup_profile_disk(bid, &state.config.data_dir).await;
+    if !deleted_browsers.is_empty() {
+        let base_rel = std::sync::Arc::new(get_browsers_base_path(&state.config.data_dir).await);
+        let ssot_root = std::sync::Arc::new(browser::BrowserProfile::default_profiles_dir());
+        let data_dir = std::sync::Arc::new(state.config.data_dir.clone());
+        let mut cleanup_join = tokio::task::JoinSet::new();
+        for bid in &deleted_browsers {
+            let bid_c = bid.clone();
+            let base_c = std::sync::Arc::clone(&base_rel);
+            let ssot_c = std::sync::Arc::clone(&ssot_root);
+            let data_c = std::sync::Arc::clone(&data_dir);
+            cleanup_join.spawn(async move {
+                cleanup_profile_disk_with_base(&bid_c, &data_c, &base_c, &ssot_c).await;
+            });
+        }
+        while cleanup_join.join_next().await.is_some() {}
     }
 
     emit_workspace_changed(&state, "delete", &resolved_id);

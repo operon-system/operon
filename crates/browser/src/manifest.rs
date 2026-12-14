@@ -93,9 +93,14 @@ impl BrowserManifest {
 /// Fetches the live manifest from GitHub CDN with fallback to embedded copy
 pub async fn fetch_manifest(force_remote: bool) -> Result<BrowserManifest> {
     if force_remote {
-        let client = reqwest::Client::builder()
-            .timeout(Duration::from_secs(4))
-            .build()?;
+        static MANIFEST_HTTP_CLIENT: std::sync::OnceLock<reqwest::Client> =
+            std::sync::OnceLock::new();
+        let client = MANIFEST_HTTP_CLIENT.get_or_init(|| {
+            reqwest::Client::builder()
+                .timeout(Duration::from_secs(4))
+                .build()
+                .unwrap_or_else(|_| reqwest::Client::new())
+        });
 
         match client.get(RAW_MANIFEST_URL).send().await {
             Ok(resp) if resp.status().is_success() => {

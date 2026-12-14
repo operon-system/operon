@@ -160,6 +160,12 @@ pub fn import_csv_into_db_with_store(
             .unwrap_or_default(),
     };
 
+    let mut existing_ids = db
+        .browsers()
+        .list_all_browser_ids_including_trashed()
+        .unwrap_or_default();
+    let tx = db.raw_conn().unchecked_transaction().ok();
+
     let mut imported = 0usize;
     let mut skipped = 0usize;
     let mut errors = Vec::new();
@@ -233,7 +239,7 @@ pub fn import_csv_into_db_with_store(
         let workspace_id =
             non_empty_opt(parts.get(7)).unwrap_or_else(|| resolved_workspace.to_string());
 
-        if let Ok(Some(_)) = db.browsers().get_browser(&final_id) {
+        if existing_ids.contains(&final_id) {
             skipped += 1;
             errors.push(CsvImportError {
                 row: row_num,
@@ -268,7 +274,10 @@ pub fn import_csv_into_db_with_store(
             startup_flags: None,
             ..Default::default()
         }) {
-            Ok(()) => imported += 1,
+            Ok(()) => {
+                existing_ids.insert(final_id);
+                imported += 1;
+            }
             Err(e) => {
                 skipped += 1;
                 errors.push(CsvImportError {
@@ -277,6 +286,12 @@ pub fn import_csv_into_db_with_store(
                 });
             }
         }
+    }
+
+    if let Some(tx) = tx
+        && let Err(e) = tx.commit()
+    {
+        tracing::warn!("Failed committing CSV import transaction: {e}");
     }
 
     CsvImportReport {

@@ -1,4 +1,7 @@
-use std::path::Path;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::{Mutex, OnceLock};
+use std::time::UNIX_EPOCH;
 
 use super::config::{canonical_ssot_dir, get_active_runtime_name, get_active_version};
 use super::paths::{
@@ -9,6 +12,44 @@ use super::types::{
     DetectedHostBrowser, InstalledRuntimeInfo, PINNED_CHROMIUM_REVISION, PINNED_CHROMIUM_VERSION,
     PINNED_STEALTH_CHROMIUM_VERSION, RuntimeStatus,
 };
+
+const MAX_RUNTIME_SIZE_CACHE_ENTRIES: usize = 32;
+
+type RuntimeSizeCache = Mutex<HashMap<PathBuf, (u128, u64, f64)>>;
+
+fn runtime_exe_stamp(exe: &Path) -> Option<(u128, u64)> {
+    let meta = std::fs::metadata(exe).ok()?;
+    let modified = meta
+        .modified()
+        .ok()
+        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    Some((modified, meta.len()))
+}
+
+fn cached_runtime_size_mb(runtime_dir: &Path, exe: &Path) -> Option<f64> {
+    static CACHE: OnceLock<RuntimeSizeCache> = OnceLock::new();
+    let cache = CACHE.get_or_init(|| Mutex::new(HashMap::new()));
+    let (mtime_nanos, exe_len) = runtime_exe_stamp(exe)?;
+
+    if let Ok(guard) = cache.lock()
+        && let Some(&(cached_mtime, cached_len, size_mb)) = guard.get(runtime_dir)
+        && cached_mtime == mtime_nanos
+        && cached_len == exe_len
+    {
+        return Some(size_mb);
+    }
+
+    let size_mb = calculate_dir_size(runtime_dir).map(|b| b as f64 / 1_048_576.0)?;
+    if let Ok(mut guard) = cache.lock() {
+        if guard.len() >= MAX_RUNTIME_SIZE_CACHE_ENTRIES && !guard.contains_key(runtime_dir) {
+            guard.clear();
+        }
+        guard.insert(runtime_dir.to_path_buf(), (mtime_nanos, exe_len, size_mb));
+    }
+    Some(size_mb)
+}
 
 /// Returns the dedicated standalone Chromium runtime descriptor (Zero Host Scanning)
 pub fn detect_host_browsers() -> Vec<DetectedHostBrowser> {
@@ -35,7 +76,7 @@ pub fn get_runtime_status() -> RuntimeStatus {
     let runtime_dir = get_runtime_dir();
     let installed = exe_path.exists();
     let size_mb = if installed {
-        calculate_dir_size(&runtime_dir).map(|bytes| bytes as f64 / 1_048_576.0)
+        cached_runtime_size_mb(&runtime_dir, &exe_path)
     } else {
         None
     };
@@ -89,7 +130,17 @@ pub fn detect_version_from_dir(dir: &Path) -> Option<String> {
 }
 
 /// Scans and lists all locally installed Antidetect Chromium versions in ~/.operon/browser/runtimes/
+/// without walking every runtime folder for byte sizes.
+pub fn list_installed_runtimes_without_sizes() -> Vec<InstalledRuntimeInfo> {
+    list_installed_runtimes_with_sizes(false)
+}
+
+/// Scans and lists all locally installed Antidetect Chromium versions in ~/.operon/browser/runtimes/
 pub fn list_installed_runtimes() -> Vec<InstalledRuntimeInfo> {
+    list_installed_runtimes_with_sizes(true)
+}
+
+fn list_installed_runtimes_with_sizes(include_size: bool) -> Vec<InstalledRuntimeInfo> {
     let runtimes_root = canonical_ssot_dir().join("browser").join("runtimes");
     let active_ver = get_active_version();
     let active_id = get_active_runtime_name();
@@ -119,7 +170,11 @@ pub fn list_installed_runtimes() -> Vec<InstalledRuntimeInfo> {
                     let is_active = ver == active_ver
                         || id == active_id
                         || (active_ver == PINNED_STEALTH_CHROMIUM_VERSION && id == "stealth");
-                    let size_mb = calculate_dir_size(&path).map(|b| b as f64 / 1_048_576.0);
+                    let size_mb = if include_size {
+                        cached_runtime_size_mb(&path, &exe)
+                    } else {
+                        None
+                    };
 
                     let (channel, status_badge) = if let Some(rel) = manifest.find_release(&ver) {
                         let badge = match rel.status.as_str() {

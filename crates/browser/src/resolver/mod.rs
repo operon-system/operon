@@ -11,6 +11,7 @@ pub use config::{
 };
 pub use detector::{
     detect_host_browsers, detect_version_from_dir, get_runtime_status, list_installed_runtimes,
+    list_installed_runtimes_without_sizes,
 };
 pub use downloader::{
     DownloadProgressEvent, cancel_driver_download, classify_driver_error_code,

@@ -24,49 +24,46 @@ pub async fn ensure_browser_worker(
         let mut reg = browser_registry().write().await;
         reg.remove(&browser_id.to_string())
     };
-    if let Some(_pid) = old_pid {
-        let mut sys = sysinfo::System::new_all();
-        sys.refresh_all();
-        let sys_pid = sysinfo::Pid::from(_pid as usize);
-        if let Some(proc) = sys.process(sys_pid) {
-            let raw_name = proc.name().to_string_lossy();
-            let name_lower = raw_name.to_lowercase();
-            if name_lower.contains("chrome")
-                || name_lower.contains("chromium")
-                || name_lower.contains("msedge")
-                || name_lower.contains("operon")
+    if let Some(_pid) = old_pid
+        && let Some(raw_name) =
+            crate::core::browser::pid_tracker::lookup_live_process_name_async(_pid).await
+    {
+        let name_lower = raw_name.to_lowercase();
+        if name_lower.contains("chrome")
+            || name_lower.contains("chromium")
+            || name_lower.contains("msedge")
+            || name_lower.contains("operon")
+        {
+            tracing::info!(
+                "Terminating stale browser process PID {} ({})",
+                _pid,
+                raw_name
+            );
+            #[cfg(target_os = "windows")]
             {
-                tracing::info!(
-                    "Terminating stale browser process PID {} ({})",
-                    _pid,
-                    raw_name
-                );
-                #[cfg(target_os = "windows")]
-                {
-                    let mut cmd = tokio::process::Command::new("taskkill");
-                    cmd.args(["/F", "/PID", &_pid.to_string()])
-                        .stdout(std::process::Stdio::null())
-                        .stderr(std::process::Stdio::null())
-                        .creation_flags(0x08000000);
-                    let _ = cmd.status().await;
-                }
-                #[cfg(not(target_os = "windows"))]
-                {
-                    let _ = tokio::process::Command::new("kill")
-                        .args(["-9", &_pid.to_string()])
-                        .stdout(std::process::Stdio::null())
-                        .stderr(std::process::Stdio::null())
-                        .status()
-                        .await;
-                }
-            } else {
-                tracing::warn!(
-                    "Stale PID {} detected for browser {}, but process name '{}' does not match browser/operon. Skipping kill.",
-                    _pid,
-                    browser_id,
-                    raw_name
-                );
+                let mut cmd = tokio::process::Command::new("taskkill");
+                cmd.args(["/F", "/PID", &_pid.to_string()])
+                    .stdout(std::process::Stdio::null())
+                    .stderr(std::process::Stdio::null())
+                    .creation_flags(0x08000000);
+                let _ = cmd.status().await;
             }
+            #[cfg(not(target_os = "windows"))]
+            {
+                let _ = tokio::process::Command::new("kill")
+                    .args(["-9", &_pid.to_string()])
+                    .stdout(std::process::Stdio::null())
+                    .stderr(std::process::Stdio::null())
+                    .status()
+                    .await;
+            }
+        } else {
+            tracing::warn!(
+                "Stale PID {} detected for browser {}, but process name '{}' does not match browser/operon. Skipping kill.",
+                _pid,
+                browser_id,
+                raw_name
+            );
         }
     }
 

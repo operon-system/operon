@@ -13,7 +13,7 @@ pub struct AdmissionState {
     queue_gate: Mutex<()>,
     last_launch: Mutex<Option<Instant>>,
     pending_launches: Arc<AtomicU32>,
-    sys: Mutex<sysinfo::System>,
+    sys: Arc<std::sync::Mutex<sysinfo::System>>,
 }
 
 impl AdmissionState {
@@ -25,7 +25,7 @@ impl AdmissionState {
             queue_gate: Mutex::new(()),
             last_launch: Mutex::new(None),
             pending_launches: Arc::new(AtomicU32::new(0)),
-            sys: Mutex::new(sys),
+            sys: Arc::new(std::sync::Mutex::new(sys)),
         }
     }
 
@@ -37,14 +37,21 @@ impl AdmissionState {
         if wait_min_interval {
             tokio::time::sleep(sysinfo::MINIMUM_CPU_UPDATE_INTERVAL).await;
         }
-        let mut sys = self.sys.lock().await;
-        sys.refresh_memory();
-        sys.refresh_cpu_all();
-        let host_threads = sys.cpus().len().max(1);
-        let total_mem = sys.total_memory();
-        let available_mb = sys.available_memory() / (1024 * 1024);
-        let cpu_percent = sys.global_cpu_usage();
-        (host_threads, total_mem, available_mb, cpu_percent)
+        let sys_arc = Arc::clone(&self.sys);
+        tokio::task::spawn_blocking(move || {
+            if let Ok(mut sys) = sys_arc.lock() {
+                sys.refresh_memory();
+                sys.refresh_cpu_all();
+                let host_threads = sys.cpus().len().max(1);
+                let total_mem = sys.total_memory();
+                let available_mb = sys.available_memory() / (1024 * 1024);
+                let cpu_percent = sys.global_cpu_usage();
+                return (host_threads, total_mem, available_mb, cpu_percent);
+            }
+            (1, 0, 0, 0.0)
+        })
+        .await
+        .unwrap_or((1, 0, 0, 0.0))
     }
 
     pub async fn reserve_slot_with_metrics(
@@ -156,42 +163,46 @@ pub async fn check_and_reserve_launch_slot(
     settings: &BrowsersSettings,
 ) -> Result<LaunchSlotGuard, ApiError> {
     let admission = global_admission();
-    let _queue_guard = admission.queue_gate.lock().await;
 
-    // Respect launch stagger before sampling CPU/RAM so queued starts settle naturally.
-    let stagger_ms = settings.resources.launch_stagger_ms.min(10_000);
-    if stagger_ms > 0 {
-        let wait_for = {
-            let last = admission.last_launch.lock().await;
-            last.and_then(|prev| {
-                Duration::from_millis(u64::from(stagger_ms)).checked_sub(prev.elapsed())
-            })
-        };
-        if let Some(remaining) = wait_for {
-            tokio::time::sleep(remaining).await;
-        }
-    }
-
-    // Retry briefly in queue when transient launch CPU spikes exceed max_cpu_percent.
+    // Retry briefly when transient launch CPU spikes exceed max_cpu_percent without holding
+    // `queue_gate` across retry backoffs.
     const MAX_CPU_QUEUE_WAIT_ATTEMPTS: usize = 6;
+    let stagger_ms = settings.resources.launch_stagger_ms.min(10_000);
     let retry_sleep = Duration::from_millis(u64::from(stagger_ms).clamp(500, 1_500));
 
     for attempt in 0..=MAX_CPU_QUEUE_WAIT_ATTEMPTS {
-        let active_sessions = browser_registry().read().await.len() as u32;
-        let (host_threads, total_mem, available_mb, first_cpu) =
+        let mut queue_guard = admission.queue_gate.lock().await;
+
+        if attempt == 0 && stagger_ms > 0 {
+            let wait_for = {
+                let last = admission.last_launch.lock().await;
+                last.and_then(|prev| {
+                    Duration::from_millis(u64::from(stagger_ms)).checked_sub(prev.elapsed())
+                })
+            };
+            if let Some(remaining) = wait_for {
+                tokio::time::sleep(remaining).await;
+            }
+        }
+
+        let (mut host_threads, mut total_mem, mut available_mb, mut effective_cpu) =
             admission.sample_host_metrics(false).await;
 
-        let effective_cpu = if settings.resources.max_cpu_percent > 0
-            && first_cpu >= f32::from(settings.resources.max_cpu_percent)
+        if settings.resources.max_cpu_percent > 0
+            && effective_cpu >= f32::from(settings.resources.max_cpu_percent)
         {
-            // Discard stale baseline and read a fresh CPU window over MINIMUM_CPU_UPDATE_INTERVAL.
-            let (_, _, _, fresh_cpu) = admission.sample_host_metrics(true).await;
-            fresh_cpu
-        } else {
-            first_cpu
-        };
+            // Release gate during CPU settle window so non-contending callers are not stalled.
+            drop(queue_guard);
+            let fresh = admission.sample_host_metrics(true).await;
+            queue_guard = admission.queue_gate.lock().await;
+            host_threads = fresh.0;
+            total_mem = fresh.1;
+            available_mb = fresh.2;
+            effective_cpu = fresh.3;
+        }
 
-        match admission
+        let active_sessions = browser_registry().read().await.len() as u32;
+        let result = admission
             .reserve_slot_with_metrics(
                 settings,
                 active_sessions,
@@ -200,8 +211,10 @@ pub async fn check_and_reserve_launch_slot(
                 available_mb,
                 effective_cpu,
             )
-            .await
-        {
+            .await;
+        drop(queue_guard);
+
+        match result {
             Ok(guard) => return Ok(guard),
             Err(ApiError::TooManyRequests(msg))
                 if attempt < MAX_CPU_QUEUE_WAIT_ATTEMPTS && msg.contains("CPU load") =>

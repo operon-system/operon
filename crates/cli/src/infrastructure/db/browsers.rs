@@ -71,6 +71,8 @@ pub struct BrowserListQuery<'a> {
     pub group: Option<&'a str>,
     pub platform: Option<&'a str>,
     pub source: Option<&'a str>,
+    pub include_ids: Option<&'a [String]>,
+    pub exclude_ids: Option<&'a [String]>,
     pub limit: Option<usize>,
     pub offset: Option<usize>,
 }
@@ -306,6 +308,25 @@ impl<'a> SqliteBrowserRepository<'a> {
         {
             return Ok(Vec::new());
         }
+        if let Some(ids) = query.include_ids {
+            if ids.is_empty() {
+                return Ok(Vec::new());
+            }
+            let placeholders = vec!["?"; ids.len()].join(", ");
+            clauses.push(format!("id IN ({placeholders})"));
+            for id in ids {
+                dyn_params.push(rusqlite::types::Value::Text(id.clone()));
+            }
+        }
+        if let Some(ids) = query.exclude_ids
+            && !ids.is_empty()
+        {
+            let placeholders = vec!["?"; ids.len()].join(", ");
+            clauses.push(format!("id NOT IN ({placeholders})"));
+            for id in ids {
+                dyn_params.push(rusqlite::types::Value::Text(id.clone()));
+            }
+        }
 
         let l = query.limit.map(|v| v as i64).unwrap_or(-1);
         let o = query.offset.unwrap_or(0) as i64;
@@ -381,6 +402,18 @@ impl<'a> SqliteBrowserRepository<'a> {
         } else {
             Ok(None)
         }
+    }
+
+    pub fn list_all_browser_ids_including_trashed(
+        &self,
+    ) -> Result<std::collections::HashSet<String>> {
+        let mut stmt = self.conn.prepare("SELECT id FROM browsers")?;
+        let rows = stmt.query_map([], |row| row.get::<_, String>(0))?;
+        let mut ids = std::collections::HashSet::new();
+        for row in rows {
+            ids.insert(row?);
+        }
+        Ok(ids)
     }
 
     pub fn patch_browser(&self, id: &str, patch: &PatchBrowserRecord<'_>) -> Result<usize> {

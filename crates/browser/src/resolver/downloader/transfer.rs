@@ -98,12 +98,11 @@ pub(super) fn compute_download_percent(downloaded: u64, total: u64) -> u8 {
     (5.0 + ratio * 80.0).round() as u8
 }
 
-/// Builds a shared proxy-aware HTTP client for runtime downloads.
+/// Builds or reuses a cached proxy-aware HTTP client for runtime downloads.
 pub(super) fn build_download_client(include_http_proxy: bool) -> Result<reqwest::Client> {
-    let mut builder = reqwest::Client::builder()
-        .redirect(reqwest::redirect::Policy::limited(10))
-        .connect_timeout(std::time::Duration::from_secs(30))
-        .timeout(std::time::Duration::from_secs(600));
+    type DownloadClientCache =
+        std::sync::Mutex<std::collections::HashMap<Option<String>, reqwest::Client>>;
+    static CLIENT_CACHE: OnceLock<DownloadClientCache> = OnceLock::new();
 
     let proxy_candidate = env::var("ALL_PROXY")
         .or_else(|_| env::var("all_proxy"))
@@ -120,13 +119,33 @@ pub(super) fn build_download_client(include_http_proxy: bool) -> Result<reqwest:
             }
         });
 
-    if let Some(proxy_str) = proxy_candidate
-        && let Ok(proxy) = reqwest::Proxy::all(&proxy_str)
+    let cache =
+        CLIENT_CACHE.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()));
+    if let Ok(guard) = cache.lock()
+        && let Some(existing) = guard.get(&proxy_candidate)
+    {
+        return Ok(existing.clone());
+    }
+
+    let mut builder = reqwest::Client::builder()
+        .redirect(reqwest::redirect::Policy::limited(10))
+        .connect_timeout(std::time::Duration::from_secs(30))
+        .timeout(std::time::Duration::from_secs(600));
+
+    if let Some(ref proxy_str) = proxy_candidate
+        && let Ok(proxy) = reqwest::Proxy::all(proxy_str)
     {
         builder = builder.proxy(proxy);
     }
 
-    Ok(builder.build()?)
+    let client = builder.build()?;
+    if let Ok(mut guard) = cache.lock() {
+        if guard.len() >= 16 && !guard.contains_key(&proxy_candidate) {
+            guard.clear();
+        }
+        guard.insert(proxy_candidate, client.clone());
+    }
+    Ok(client)
 }
 
 pub(super) fn extract_archive_extension(asset_name: &str) -> &str {

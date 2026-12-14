@@ -104,6 +104,20 @@ pub fn is_pid_alive_and_browser(sys: &System, pid: u32) -> bool {
     }
 }
 
+/// Checks a single OS PID on Tokio's blocking pool without scanning unrelated processes.
+pub async fn lookup_live_process_name_async(pid: u32) -> Option<String> {
+    tokio::task::spawn_blocking(move || {
+        let mut sys = System::new();
+        let sys_pid = sysinfo::Pid::from_u32(pid);
+        sys.refresh_processes(sysinfo::ProcessesToUpdate::Some(&[sys_pid]), false);
+        sys.process(sys_pid)
+            .map(|p| p.name().to_string_lossy().into_owned())
+    })
+    .await
+    .ok()
+    .flatten()
+}
+
 /// List all active browser sessions.
 /// If `auto_prune` is true, stale or terminated PID files are deleted automatically.
 pub fn list_sessions(base_dir: &Path, auto_prune: bool) -> Vec<BrowserSession> {
@@ -112,8 +126,7 @@ pub fn list_sessions(base_dir: &Path, auto_prune: bool) -> Vec<BrowserSession> {
         return Vec::new();
     }
 
-    let mut sys = System::new_all();
-    sys.refresh_all();
+    let mut sys = System::new();
     sys.refresh_processes(sysinfo::ProcessesToUpdate::All, true);
 
     let mut active = Vec::new();

@@ -1,13 +1,38 @@
 use crate::AppState;
 use crate::core::browser::archive::{
-    ProfileStorageMode, resolve_profile_storage, unzip_browser_folder, zip_browser_folder,
+    ProfileStorageLocation, ProfileStorageMode, get_browsers_base_path,
+    resolve_profile_storage_with_base, unzip_browser_folder, zip_browser_folder,
 };
 use crate::core::browser::profile_config::is_valid_id;
 use crate::core::error::ApiError;
 use std::path::PathBuf;
 
+pub(crate) async fn resolve_profile_storage_async(
+    browser_id: &str,
+    data_dir: &str,
+) -> ProfileStorageLocation {
+    let base_rel = get_browsers_base_path(data_dir).await;
+    let id_owned = browser_id.to_string();
+    let data_owned = data_dir.to_string();
+    tokio::task::spawn_blocking(move || {
+        let ssot_profiles_dir = browser::BrowserProfile::default_profiles_dir();
+        resolve_profile_storage_with_base(&id_owned, &data_owned, &base_rel, &ssot_profiles_dir)
+    })
+    .await
+    .unwrap_or_else(|_| ProfileStorageLocation {
+        dir: PathBuf::from(data_dir).join("browsers").join(browser_id),
+        zip_path: PathBuf::from(data_dir)
+            .join("browsers")
+            .join(format!("{browser_id}.zip")),
+        mode: ProfileStorageMode::Missing,
+        has_cookies_db: false,
+    })
+}
+
 pub(crate) async fn resolve_profile_sandbox_dir(state: &AppState, browser_id: &str) -> PathBuf {
-    resolve_profile_storage(browser_id, &state.config.data_dir).dir
+    resolve_profile_storage_async(browser_id, &state.config.data_dir)
+        .await
+        .dir
 }
 
 pub(crate) fn resolve_cookie_runtime_version(
@@ -21,7 +46,7 @@ pub(crate) async fn prepare_cookie_profile_archive(
     id: &str,
     data_dir: &str,
 ) -> Result<bool, ApiError> {
-    if resolve_profile_storage(id, data_dir).mode == ProfileStorageMode::Zip {
+    if resolve_profile_storage_async(id, data_dir).await.mode == ProfileStorageMode::Zip {
         unzip_browser_folder(id, data_dir)
             .await
             .map_err(|e| ApiError::Internal(format!("Failed to unzip browser profile: {}", e)))?;

@@ -226,14 +226,18 @@ impl BrowserLauncher {
 
     /// Lấy WebSocket Debugger URL bằng cách polling
     async fn wait_for_ws_url(&mut self) -> Result<String> {
+        static LAUNCHER_HTTP_CLIENT: std::sync::OnceLock<reqwest::Client> =
+            std::sync::OnceLock::new();
         let url = format!(
             "http://127.0.0.1:{}/json/version",
             self.options.debugging_port
         );
-        let client = reqwest::Client::builder()
-            .no_proxy()
-            .build()
-            .unwrap_or_else(|_| reqwest::Client::new());
+        let client = LAUNCHER_HTTP_CLIENT.get_or_init(|| {
+            reqwest::Client::builder()
+                .no_proxy()
+                .build()
+                .unwrap_or_else(|_| reqwest::Client::new())
+        });
 
         let timeout_secs = if self.options.launch_timeout_secs == 0 {
             30

@@ -1,14 +1,18 @@
 pub use super::mutations::BatchTagsMode;
 use super::mutations::{
     PreparedBrowserPatch, apply_prepared_patch_in_db, normalize_startup_urls,
-    perform_delete_browser, resolve_profile_fingerprint_and_locale, seal_validated_proxy,
-    trim_opt_str, validate_optional_proxy_id, validate_proxy_in_workspace,
+    resolve_profile_fingerprint_and_locale, seal_validated_proxy, trim_opt_str,
+    validate_optional_proxy_id, validate_proxy_in_workspace,
 };
 use super::types::{
     BatchCreateBrowsersRequest, BatchCreateBrowsersResponse, BrowserResponse, PatchBrowserRequest,
-    build_browser_response, emit_browser_event,
+    build_browser_response_with_context, emit_browser_event,
 };
 use crate::AppState;
+use crate::core::browser::archive::get_browsers_base_path;
+use crate::core::browser::lifecycle::{
+    cleanup_profile_disk_with_base, yield_input_sync_for_profiles,
+};
 use crate::core::browser::manager::browser_registry;
 use crate::core::browser::profile_config::{
     is_valid_id, normalize_extensions, normalize_tags, resolve_workspace_id_in_db, validate_name,
@@ -22,6 +26,23 @@ use browser::connected_browsers;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use utoipa::ToSchema;
+
+async fn check_live_pids(candidate_pids: Vec<sysinfo::Pid>) -> std::collections::HashSet<u32> {
+    if candidate_pids.is_empty() {
+        return std::collections::HashSet::new();
+    }
+    tokio::task::spawn_blocking(move || {
+        let mut sys = sysinfo::System::new();
+        sys.refresh_processes(sysinfo::ProcessesToUpdate::Some(&candidate_pids), false);
+        candidate_pids
+            .into_iter()
+            .filter(|pid| sys.process(*pid).is_some())
+            .map(|pid| pid.as_u32())
+            .collect()
+    })
+    .await
+    .unwrap_or_default()
+}
 
 #[derive(Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
@@ -70,16 +91,264 @@ pub async fn batch_delete_browsers(
     let mut skipped = Vec::new();
     let mut errors = Vec::new();
 
-    for id in req.ids {
-        match perform_delete_browser(&state, &id, force, permanent).await {
-            Ok(_) => deleted.push(id),
-            Err(ApiError::Conflict(reason)) => skipped.push(BatchDeleteFailure { id, reason }),
-            Err(ApiError::NotFound(reason)) => skipped.push(BatchDeleteFailure { id, reason }),
-            Err(e) => errors.push(BatchDeleteFailure {
-                id,
-                reason: e.to_string(),
-            }),
+    let mut seen = std::collections::HashSet::new();
+    let mut valid_ids = Vec::with_capacity(req.ids.len());
+    for raw_id in req.ids {
+        if !seen.insert(raw_id.clone()) {
+            continue;
         }
+        if !is_valid_id(&raw_id) {
+            errors.push(BatchDeleteFailure {
+                id: raw_id,
+                reason: ApiError::BadRequest("Invalid browser ID".to_string()).to_string(),
+            });
+            continue;
+        }
+        valid_ids.push(raw_id);
+    }
+
+    if valid_ids.is_empty() {
+        return Json(BatchDeleteBrowsersResponse {
+            deleted,
+            skipped,
+            errors,
+        });
+    }
+
+    let lookup_ids = valid_ids.clone();
+    let profiles = match state
+        .db
+        .read(move |db| {
+            let repo = db.browsers();
+            let mut found = Vec::with_capacity(lookup_ids.len());
+            let mut missing = Vec::new();
+            for id in lookup_ids {
+                match repo.get_browser_including_trashed(&id) {
+                    Ok(Some(p)) => found.push(p),
+                    Ok(None) => missing.push(id),
+                    Err(e) => return Err(ApiError::DatabaseError(e.to_string())),
+                }
+            }
+            Ok((found, missing))
+        })
+        .await
+    {
+        Ok((found, missing)) => {
+            for id in missing {
+                skipped.push(BatchDeleteFailure {
+                    reason: format!("Browser '{}' not found", id),
+                    id,
+                });
+            }
+            found
+        }
+        Err(e) => {
+            for id in valid_ids {
+                errors.push(BatchDeleteFailure {
+                    id,
+                    reason: e.to_string(),
+                });
+            }
+            return Json(BatchDeleteBrowsersResponse {
+                deleted,
+                skipped,
+                errors,
+            });
+        }
+    };
+
+    let connected_snapshot = connected_browsers().read().await.clone();
+    let registry_snapshot = browser_registry().read().await.clone();
+    let candidate_pids: Vec<sysinfo::Pid> = profiles
+        .iter()
+        .filter(|p| !connected_snapshot.contains(&p.id))
+        .filter_map(|p| registry_snapshot.get(&p.id).copied())
+        .map(sysinfo::Pid::from_u32)
+        .collect();
+    let live_pid_set = check_live_pids(candidate_pids).await;
+
+    let mut ready_profiles = Vec::with_capacity(profiles.len());
+    let mut to_force_stop: Vec<(String, Option<u32>)> = Vec::new();
+    for profile in profiles {
+        let pid_opt = registry_snapshot.get(&profile.id).copied();
+        let is_running = connected_snapshot.contains(&profile.id)
+            || pid_opt.is_some_and(|pid| live_pid_set.contains(&pid));
+        if is_running {
+            if !force {
+                skipped.push(BatchDeleteFailure {
+                    reason: format!(
+                        "Browser '{}' is currently running. Stop it first or pass force=true",
+                        profile.id
+                    ),
+                    id: profile.id,
+                });
+                continue;
+            }
+            to_force_stop.push((profile.id.clone(), pid_opt));
+        }
+        ready_profiles.push(profile);
+    }
+
+    if !to_force_stop.is_empty() {
+        let mut stop_join = tokio::task::JoinSet::new();
+        let force_ids: Vec<String> = to_force_stop.iter().map(|(id, _)| id.clone()).collect();
+        for (id, pid) in to_force_stop {
+            stop_join.spawn(async move {
+                crate::core::browser::manager::kill_browser_processes(&id, pid).await;
+                id
+            });
+        }
+        let mut stopped_ids = Vec::with_capacity(force_ids.len());
+        while let Some(res) = stop_join.join_next().await {
+            if let Ok(id) = res {
+                stopped_ids.push(id);
+            }
+        }
+        {
+            let mut reg = browser_registry().write().await;
+            for id in &stopped_ids {
+                reg.remove(id);
+            }
+        }
+        {
+            let mut sessions = crate::core::browser::manager::browser_sessions()
+                .write()
+                .await;
+            for id in &stopped_ids {
+                sessions.remove(id);
+            }
+        }
+        {
+            let mut connected = connected_browsers().write().await;
+            for id in &stopped_ids {
+                connected.remove(id);
+            }
+        }
+        for id in &stopped_ids {
+            crate::core::browser::admission::release_grid_slot(id).await;
+            let _ = state
+                .tx
+                .send(json!({ "type": "browser_stopped", "id": id }).to_string());
+        }
+        yield_input_sync_for_profiles(&state, &stopped_ids).await;
+    }
+
+    if ready_profiles.is_empty() {
+        return Json(BatchDeleteBrowsersResponse {
+            deleted,
+            skipped,
+            errors,
+        });
+    }
+
+    let targets: Vec<(String, String, bool)> = ready_profiles
+        .iter()
+        .map(|p| {
+            (
+                p.id.clone(),
+                p.workspace_id.clone(),
+                permanent || p.deleted_at.is_some(),
+            )
+        })
+        .collect();
+    let targets_for_write = targets.clone();
+
+    let cleared_workspaces = match state
+        .db
+        .write(move |db| {
+            let tx = db
+                .raw_conn()
+                .unchecked_transaction()
+                .map_err(|e| ApiError::DatabaseError(e.to_string()))?;
+            let repo = db.browsers();
+            let mut cleared_ws = Vec::new();
+            let mut settings = db.settings().get_settings().ok();
+
+            for (id, ws_id, eff_permanent) in &targets_for_write {
+                if *eff_permanent {
+                    repo.delete_browser_checked(id)
+                        .map_err(|e| ApiError::DatabaseError(e.to_string()))?;
+                } else {
+                    repo.soft_delete_browser(id)
+                        .map_err(|e| ApiError::DatabaseError(e.to_string()))?;
+                }
+
+                if let Some(ref mut s) = settings
+                    && s.get_default_profile_for(ws_id) == Some(id.as_str())
+                {
+                    s.set_default_profile_for(ws_id, None);
+                    cleared_ws.push(ws_id.clone());
+                }
+            }
+
+            if !cleared_ws.is_empty()
+                && let Some(ref s) = settings
+            {
+                let _ = db.settings().save_settings(s);
+            }
+            tx.commit()
+                .map_err(|e| ApiError::DatabaseError(e.to_string()))?;
+            Ok(cleared_ws)
+        })
+        .await
+    {
+        Ok(ws) => ws,
+        Err(e) => {
+            for (id, _, _) in targets {
+                errors.push(BatchDeleteFailure {
+                    id,
+                    reason: e.to_string(),
+                });
+            }
+            return Json(BatchDeleteBrowsersResponse {
+                deleted,
+                skipped,
+                errors,
+            });
+        }
+    };
+
+    for ws_id in cleared_workspaces {
+        let _ = state.tx.send(
+            json!({
+                "type": "settings_updated",
+                "workspaceId": ws_id,
+                "default_profile_id": serde_json::Value::Null
+            })
+            .to_string(),
+        );
+    }
+
+    let permanent_ids: Vec<String> = targets
+        .iter()
+        .filter(|(_, _, eff_perm)| *eff_perm)
+        .map(|(id, _, _)| id.clone())
+        .collect();
+    if !permanent_ids.is_empty() {
+        let base_rel = std::sync::Arc::new(get_browsers_base_path(&state.config.data_dir).await);
+        let ssot_root = std::sync::Arc::new(browser::BrowserProfile::default_profiles_dir());
+        let data_dir = std::sync::Arc::new(state.config.data_dir.clone());
+        let mut cleanup_join = tokio::task::JoinSet::new();
+        for id in permanent_ids {
+            let base_c = std::sync::Arc::clone(&base_rel);
+            let ssot_c = std::sync::Arc::clone(&ssot_root);
+            let data_c = std::sync::Arc::clone(&data_dir);
+            cleanup_join.spawn(async move {
+                cleanup_profile_disk_with_base(&id, &data_c, &base_c, &ssot_c).await;
+            });
+        }
+        while cleanup_join.join_next().await.is_some() {}
+    }
+
+    for (id, ws_id, eff_permanent) in targets {
+        emit_browser_event(
+            &state,
+            if eff_permanent { "delete" } else { "trash" },
+            &id,
+            &ws_id,
+            None,
+        );
+        deleted.push(id);
     }
 
     Json(BatchDeleteBrowsersResponse {
@@ -193,39 +462,39 @@ pub async fn batch_patch_browsers(
         .filter_map(|rec| registry_snapshot.get(&rec.id).copied())
         .map(sysinfo::Pid::from_u32)
         .collect();
-    let live_pid_set = if candidate_pids.is_empty() {
-        std::collections::HashSet::new()
-    } else {
-        tokio::task::spawn_blocking(move || {
-            let mut sys = sysinfo::System::new();
-            sys.refresh_processes(sysinfo::ProcessesToUpdate::Some(&candidate_pids), false);
-            candidate_pids
-                .into_iter()
-                .filter(|pid| sys.process(*pid).is_some())
-                .map(|pid| pid.as_u32())
-                .collect::<std::collections::HashSet<u32>>()
-        })
-        .await
-        .unwrap_or_default()
-    };
+    let live_pid_set = check_live_pids(candidate_pids).await;
 
-    let mut updated = Vec::with_capacity(records.len());
-    for rec in records {
+    let base_rel = get_browsers_base_path(&state.config.data_dir).await;
+    let data_dir = state.config.data_dir.clone();
+    for rec in &records {
         emit_browser_event(&state, "update", &rec.id, &rec.workspace_id, None);
-        let is_running = registry_snapshot
-            .get(&rec.id)
-            .is_some_and(|pid| live_pid_set.contains(pid))
-            || connected_snapshot.contains(&rec.id);
-        let sess = sessions_snapshot.get(&rec.id);
-        updated.push(build_browser_response(
-            rec,
-            &settings,
-            is_running,
-            sess,
-            None,
-            &state.config.data_dir,
-        ));
     }
+    let updated = tokio::task::spawn_blocking(move || {
+        let ssot_profiles_dir = browser::BrowserProfile::default_profiles_dir();
+        let proxy_store = crate::core::secrets::SecretStore::for_data_dir(&data_dir);
+        let mut out = Vec::with_capacity(records.len());
+        for rec in records {
+            let is_running = registry_snapshot
+                .get(&rec.id)
+                .is_some_and(|pid| live_pid_set.contains(pid))
+                || connected_snapshot.contains(&rec.id);
+            let sess = sessions_snapshot.get(&rec.id);
+            out.push(build_browser_response_with_context(
+                rec,
+                &settings,
+                is_running,
+                sess,
+                None,
+                &data_dir,
+                &base_rel,
+                &ssot_profiles_dir,
+                &proxy_store,
+            ));
+        }
+        out
+    })
+    .await
+    .map_err(|e| ApiError::Internal(format!("Batch patch response assembly failed: {e}")))?;
 
     skipped.shrink_to_fit();
     Ok(Json(BatchPatchBrowsersResponse {
@@ -366,10 +635,30 @@ pub async fn batch_create_browsers(
         })
         .await?;
 
-    let created: Vec<BrowserResponse> = records
-        .into_iter()
-        .map(|b| build_browser_response(b, &settings, false, None, None, &state.config.data_dir))
-        .collect();
+    let base_rel = get_browsers_base_path(&state.config.data_dir).await;
+    let data_dir = state.config.data_dir.clone();
+    let created: Vec<BrowserResponse> = tokio::task::spawn_blocking(move || {
+        let ssot_profiles_dir = browser::BrowserProfile::default_profiles_dir();
+        let proxy_store = crate::core::secrets::SecretStore::for_data_dir(&data_dir);
+        records
+            .into_iter()
+            .map(|b| {
+                build_browser_response_with_context(
+                    b,
+                    &settings,
+                    false,
+                    None,
+                    None,
+                    &data_dir,
+                    &base_rel,
+                    &ssot_profiles_dir,
+                    &proxy_store,
+                )
+            })
+            .collect()
+    })
+    .await
+    .map_err(|e| ApiError::Internal(format!("Batch create response assembly failed: {e}")))?;
     let count = created.len();
 
     emit_browser_event(

@@ -6,8 +6,9 @@ use super::mutations::{
 use super::types::{
     BrowserResponse, CreateBrowserRequest, CreateBrowserResponse, DeleteBrowserResponse,
     PatchBrowserRequest, UpdateBrowserRequest, UpdateBrowserResponse,
-    apply_persisted_last_activity, build_browser_response, build_browser_response_with_context,
-    dir_size_bytes, emit_browser_event, enrich_live_activity, is_browser_running,
+    apply_persisted_last_activity, build_browser_response_async,
+    build_browser_response_with_context, dir_size_bytes, emit_browser_event, enrich_live_activity,
+    is_browser_running,
 };
 use crate::AppState;
 use crate::core::browser::archive::get_browsers_base_path;
@@ -79,9 +80,45 @@ pub async fn get_browsers(
             .map(str::to_string)
     };
 
-    let has_status_filter = query.status.is_some();
-    let limit = if has_status_filter { None } else { query.limit };
-    let offset = if has_status_filter {
+    let running_browsers = connected_browsers().read().await.clone();
+    let running_registry = browser_registry().read().await.clone();
+    let running_sessions = crate::core::browser::manager::browser_sessions()
+        .read()
+        .await
+        .clone();
+
+    let is_running_filter = query
+        .status
+        .as_deref()
+        .is_some_and(|s| s.eq_ignore_ascii_case("running"));
+    let is_stopped_filter = query
+        .status
+        .as_deref()
+        .is_some_and(|s| s.eq_ignore_ascii_case("stopped"));
+
+    let mut running_id_set = running_browsers.clone();
+    running_id_set.extend(running_registry.keys().cloned());
+    let active_running_ids: Vec<String> = running_id_set.into_iter().collect();
+
+    if is_running_filter && active_running_ids.is_empty() {
+        return Ok(Json(Vec::new()));
+    }
+
+    // Push down status predicates into SQLite when the running set fits safely within SQLite's
+    // parameter cap so LIMIT/OFFSET pagination executes inside the query.
+    const MAX_SQL_STATUS_ID_PUSHDOWN: usize = 500;
+    let pushdown_include =
+        is_running_filter && active_running_ids.len() <= MAX_SQL_STATUS_ID_PUSHDOWN;
+    let pushdown_exclude =
+        is_stopped_filter && active_running_ids.len() <= MAX_SQL_STATUS_ID_PUSHDOWN;
+    let post_filter_status = query.status.is_some() && !pushdown_include && !pushdown_exclude;
+
+    let limit = if post_filter_status {
+        None
+    } else {
+        query.limit
+    };
+    let offset = if post_filter_status {
         None
     } else {
         query.offset
@@ -93,9 +130,12 @@ pub async fn get_browsers(
     let source = query.source.clone();
 
     let ws_for_db = workspace_filter.clone();
+    let running_ids_for_db = active_running_ids;
     let (browsers, settings, latest_activities) = state
         .db
         .read(move |db| {
+            let include_ids = pushdown_include.then_some(running_ids_for_db.as_slice());
+            let exclude_ids = pushdown_exclude.then_some(running_ids_for_db.as_slice());
             let rows = db
                 .browsers()
                 .list_browsers_query(&BrowserListQuery {
@@ -105,6 +145,8 @@ pub async fn get_browsers(
                     group: group.as_deref(),
                     platform: platform.as_deref(),
                     source: source.as_deref(),
+                    include_ids,
+                    exclude_ids,
                     limit,
                     offset,
                 })
@@ -121,12 +163,6 @@ pub async fn get_browsers(
         })
         .await?;
 
-    let running_browsers = connected_browsers().read().await.clone();
-    let running_registry = browser_registry().read().await.clone();
-    let running_sessions = crate::core::browser::manager::browser_sessions()
-        .read()
-        .await
-        .clone();
     let base_rel = get_browsers_base_path(&state.config.data_dir).await;
     let data_dir = state.config.data_dir.clone();
     let status_filter = query.status.clone();
@@ -141,7 +177,7 @@ pub async fn get_browsers(
             .filter_map(|p| {
                 let is_running =
                     running_browsers.contains(&p.id) || running_registry.contains_key(&p.id);
-                if let Some(ref st) = status_filter {
+                if post_filter_status && let Some(ref st) = status_filter {
                     if st.eq_ignore_ascii_case("running") && !is_running {
                         return None;
                     }
@@ -167,7 +203,7 @@ pub async fn get_browsers(
             })
             .collect();
 
-        if has_status_filter {
+        if post_filter_status {
             let start = query_offset.unwrap_or(0).min(items.len());
             items = items.into_iter().skip(start).collect();
             if let Some(lim) = query_limit {
@@ -179,11 +215,22 @@ pub async fn get_browsers(
     .await
     .map_err(|e| ApiError::Internal(format!("Browser list assembly failed: {e}")))?;
 
+    const MAX_CONCURRENT_CDP_PROBES: usize = 16;
+    let cdp_sem = std::sync::Arc::new(tokio::sync::Semaphore::new(MAX_CONCURRENT_CDP_PROBES));
+    let state_ref = &state;
     futures::future::join_all(
         response
             .iter_mut()
             .filter(|r| r.is_running && r.debugging_port.unwrap_or(0) > 0)
-            .map(|r| enrich_live_activity(&state, r)),
+            .map(|r| {
+                let sem = std::sync::Arc::clone(&cdp_sem);
+                async move {
+                    let Ok(_permit) = sem.acquire_owned().await else {
+                        return;
+                    };
+                    enrich_live_activity(state_ref, r).await;
+                }
+            }),
     )
     .await;
 
@@ -297,13 +344,26 @@ pub async fn create_browser(
 
     emit_browser_event(&state, "create", &final_id, &workspace_id, None);
 
+    let browser = match created_browser {
+        Some(b) => Some(
+            build_browser_response_async(
+                b,
+                settings,
+                false,
+                None,
+                None,
+                state.config.data_dir.clone(),
+            )
+            .await,
+        ),
+        None => None,
+    };
+
     Ok(Json(CreateBrowserResponse {
         success: true,
         id: final_id,
         message: "Browser created".to_string(),
-        browser: created_browser.map(|b| {
-            build_browser_response(b, &settings, false, None, None, &state.config.data_dir)
-        }),
+        browser,
     }))
 }
 
@@ -401,13 +461,25 @@ pub async fn update_browser(
         .to_string();
     emit_browser_event(&state, "update", &id, &workspace_id, None);
     let is_running = is_browser_running(&id).await;
+    let browser = match updated {
+        Some(b) => Some(
+            build_browser_response_async(
+                b,
+                settings,
+                is_running,
+                None,
+                None,
+                state.config.data_dir.clone(),
+            )
+            .await,
+        ),
+        None => None,
+    };
 
     Ok(Json(UpdateBrowserResponse {
         success: true,
         message: "Browser updated".to_string(),
-        browser: updated.map(|b| {
-            build_browser_response(b, &settings, is_running, None, None, &state.config.data_dir)
-        }),
+        browser,
     }))
 }
 
@@ -460,14 +532,17 @@ pub async fn patch_browser(
         .get(&id)
         .cloned();
 
-    Ok(Json(build_browser_response(
-        updated,
-        &settings,
-        is_running,
-        sess.as_ref(),
-        None,
-        &state.config.data_dir,
-    )))
+    Ok(Json(
+        build_browser_response_async(
+            updated,
+            settings,
+            is_running,
+            sess,
+            None,
+            state.config.data_dir.clone(),
+        )
+        .await,
+    ))
 }
 
 #[derive(Deserialize, IntoParams, Default)]

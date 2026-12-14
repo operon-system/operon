@@ -1,9 +1,10 @@
 use super::cdp_ephemeral::{
     launch_ephemeral_cdp_op, prepare_cookie_profile_archive, resolve_profile_sandbox_dir,
+    resolve_profile_storage_async,
 };
 use crate::AppState;
-use crate::api::handlers::browsers::{BrowserResponse, build_browser_response};
-use crate::core::browser::archive::{resolve_profile_storage, zip_browser_folder};
+use crate::api::handlers::browsers::{BrowserResponse, build_browser_response_async};
+use crate::core::browser::archive::zip_browser_folder;
 use crate::core::browser::lifecycle::emit_browser_event;
 use crate::core::browser::portable_bundle::{ExportedBundleBytes, pack_portable_bundle};
 use crate::core::browser::profile_config::{
@@ -53,22 +54,41 @@ pub struct ImportBundleResponse {
     pub warnings: Vec<String>,
 }
 
+struct EncodedPortableBundle {
+    filename: String,
+    sha256: String,
+    size_bytes: usize,
+    cookie_count: usize,
+    storage_included: bool,
+    zip_base64: String,
+}
+
 async fn pack_portable_bundle_async(
     profile: Browser,
     data_dir: String,
     cookies: Vec<browser::PortableCookie>,
     include_proxy: bool,
-) -> Result<ExportedBundleBytes, ApiError> {
-    let profile_dir =
-        crate::core::browser::portable_bundle::resolve_profile_dir_sync(&profile.id, &data_dir);
+) -> Result<EncodedPortableBundle, ApiError> {
     tokio::task::spawn_blocking(move || {
-        pack_portable_bundle(
+        let profile_dir =
+            crate::core::browser::portable_bundle::resolve_profile_dir_sync(&profile.id, &data_dir);
+        let packed: ExportedBundleBytes = pack_portable_bundle(
             &profile,
             &data_dir,
             profile_dir.as_deref(),
             &cookies,
             include_proxy,
-        )
+        )?;
+        let size_bytes = packed.zip_bytes.len();
+        let zip_base64 = base64::engine::general_purpose::STANDARD.encode(&packed.zip_bytes);
+        Ok(EncodedPortableBundle {
+            filename: packed.filename,
+            sha256: packed.sha256,
+            size_bytes,
+            cookie_count: packed.cookie_count,
+            storage_included: packed.storage_included,
+            zip_base64,
+        })
     })
     .await
     .map_err(|e| ApiError::Internal(format!("Bundle pack task failed: {e}")))?
@@ -133,7 +153,7 @@ pub async fn export_browser_bundle(
         // Hold per-profile launcher lock once across unzip -> CDP cookie extract -> ZIP pack -> single re-zip.
         let lock = crate::core::browser::worker_coordinator::get_browser_launcher_lock(&id).await;
         let _guard = lock.lock().await;
-        let storage = resolve_profile_storage(&id, &data_dir);
+        let storage = resolve_profile_storage_async(&id, &data_dir).await;
         let rezip_after = prepare_cookie_profile_archive(&id, &data_dir).await?;
         let cookies = if storage.has_cookies_db {
             let sandbox_dir = resolve_profile_sandbox_dir(&state, &id).await;
@@ -161,16 +181,13 @@ pub async fn export_browser_bundle(
         pack_res?
     };
 
-    let size_bytes = packed.zip_bytes.len();
-    let zip_base64 = base64::engine::general_purpose::STANDARD.encode(&packed.zip_bytes);
-
     Ok(Json(ExportBundleResponse {
         filename: packed.filename,
         sha256: packed.sha256,
-        size_bytes,
+        size_bytes: packed.size_bytes,
         cookie_count: packed.cookie_count,
         storage_included: packed.storage_included,
-        zip_base64,
+        zip_base64: packed.zip_base64,
     }))
 }
 
@@ -187,9 +204,6 @@ pub async fn import_browser_bundle(
     State(state): State<AppState>,
     Json(req): Json<ImportBundleRequest>,
 ) -> Result<Json<ImportBundleResponse>, ApiError> {
-    let zip_bytes = base64::engine::general_purpose::STANDARD
-        .decode(req.zip_base64.trim())
-        .map_err(|e| ApiError::BadRequest(format!("Invalid base64 zip payload: {e}")))?;
     let requested_ws = validate_optional_workspace_id(req.workspace_id.as_deref())?;
     let name_override = req
         .name
@@ -200,10 +214,16 @@ pub async fn import_browser_bundle(
         .transpose()?;
 
     let new_id = format!("prf_{}", &uuid::Uuid::new_v4().simple().to_string()[..12]);
-    let target_dir = resolve_profile_storage(&new_id, &state.config.data_dir).dir;
+    let target_dir = resolve_profile_storage_async(&new_id, &state.config.data_dir)
+        .await
+        .dir;
 
+    let raw_zip_b64 = req.zip_base64;
     let target_dir_clone = target_dir.clone();
     let unpacked = tokio::task::spawn_blocking(move || {
+        let zip_bytes = base64::engine::general_purpose::STANDARD
+            .decode(raw_zip_b64.trim())
+            .map_err(|e| ApiError::BadRequest(format!("Invalid base64 zip payload: {e}")))?;
         crate::core::browser::portable_bundle::unpack_portable_bundle(&zip_bytes, &target_dir_clone)
     })
     .await
@@ -297,14 +317,15 @@ pub async fn import_browser_bundle(
     }
 
     emit_browser_event(&state, "create", &new_id, &ws_id, None);
-    let response = build_browser_response(
+    let response = build_browser_response_async(
         created_row,
-        &settings,
+        settings,
         false,
         None,
         None,
-        &state.config.data_dir,
-    );
+        state.config.data_dir.clone(),
+    )
+    .await;
 
     Ok(Json(ImportBundleResponse {
         success: true,

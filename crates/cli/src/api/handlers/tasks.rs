@@ -314,16 +314,15 @@ pub async fn bulk_update_tasks(
                     .ok_or_else(|| {
                         ApiError::NotFound(format!("Browser profile '{}' not found", bid))
                     })?;
-                for task_id in &req.ids {
-                    if let Some(task) = db
-                        .tasks()
-                        .get_task(task_id)
-                        .map_err(|e| ApiError::DatabaseError(e.to_string()))?
-                        && task.workspace_id != browser.workspace_id
-                    {
+                for (task_id, task_ws_id) in db
+                    .tasks()
+                    .list_task_workspaces(&req.ids)
+                    .map_err(|e| ApiError::DatabaseError(e.to_string()))?
+                {
+                    if task_ws_id != browser.workspace_id {
                         return Err(ApiError::Conflict(format!(
                             "Task '{}' belongs to workspace '{}', cannot link to browser '{}' in workspace '{}'",
-                            task_id, task.workspace_id, bid, browser.workspace_id
+                            task_id, task_ws_id, bid, browser.workspace_id
                         )));
                     }
                 }

@@ -536,6 +536,7 @@ impl CdpConnection {
                     _ => {}
                 }
             }
+            pending_reader.lock().await.clear();
         });
 
         Ok(Arc::new(Self {
@@ -565,6 +566,28 @@ impl CdpConnection {
 
     /// Sends a raw CDP command and waits for its matched JSON-RPC response
     pub async fn send_command(&self, method: &str, params: Value) -> Result<Value, String> {
+        struct PendingCleanup<'a> {
+            map: &'a PendingRequestMap,
+            id: u64,
+            armed: bool,
+        }
+        impl Drop for PendingCleanup<'_> {
+            fn drop(&mut self) {
+                if !self.armed {
+                    return;
+                }
+                if let Ok(mut map) = self.map.try_lock() {
+                    map.remove(&self.id);
+                } else {
+                    let map = Arc::clone(self.map);
+                    let id = self.id;
+                    tokio::spawn(async move {
+                        map.lock().await.remove(&id);
+                    });
+                }
+            }
+        }
+
         let id = self.next_id.fetch_add(1, Ordering::SeqCst);
         let req = CdpRequest {
             id,
@@ -579,15 +602,33 @@ impl CdpConnection {
             let mut map = self.pending_requests.lock().await;
             map.insert(id, tx);
         }
+        let mut cleanup = PendingCleanup {
+            map: &self.pending_requests,
+            id,
+            armed: true,
+        };
 
-        self.outbound_tx
-            .send(Message::Text(req_json.into()))
-            .map_err(|e| format!("Failed to enqueue CDP message: {}", e))?;
+        if let Err(e) = self.outbound_tx.send(Message::Text(req_json.into())) {
+            cleanup.armed = false;
+            self.pending_requests.lock().await.remove(&id);
+            return Err(format!("Failed to enqueue CDP message: {}", e));
+        }
 
-        tokio::time::timeout(Duration::from_secs(15), rx)
-            .await
-            .map_err(|_| format!("CDP command '{}' timed out after 15s", method))?
-            .map_err(|_| "CDP response channel dropped".to_string())?
+        match tokio::time::timeout(Duration::from_secs(15), rx).await {
+            Ok(Ok(res)) => {
+                cleanup.armed = false;
+                res
+            }
+            Ok(Err(_)) => {
+                cleanup.armed = false;
+                Err("CDP response channel dropped".to_string())
+            }
+            Err(_) => {
+                cleanup.armed = false;
+                self.pending_requests.lock().await.remove(&id);
+                Err(format!("CDP command '{}' timed out after 15s", method))
+            }
+        }
     }
 
     /// Checks whether Chromium reports a constrained OS state before applying bounds.

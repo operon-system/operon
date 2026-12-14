@@ -255,14 +255,36 @@ impl<'a> SqliteTaskRepository<'a> {
         Ok(updated)
     }
 
+    pub fn list_task_workspaces(&self, ids: &[String]) -> Result<Vec<(String, String)>> {
+        if ids.is_empty() {
+            return Ok(Vec::new());
+        }
+        let mut out = Vec::with_capacity(ids.len());
+        for chunk in ids.chunks(500) {
+            let placeholders = vec!["?"; chunk.len()].join(", ");
+            let sql = format!("SELECT id, workspace_id FROM tasks WHERE id IN ({placeholders})");
+            let mut stmt = self.conn.prepare(&sql)?;
+            let params_iter = chunk.iter().map(|id| id as &dyn rusqlite::ToSql);
+            for row in stmt.query_map(rusqlite::params_from_iter(params_iter), |r| {
+                Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
+            })? {
+                out.push(row?);
+            }
+        }
+        Ok(out)
+    }
+
     pub fn delete_tasks(&self, ids: &[String]) -> Result<usize> {
         if ids.is_empty() {
             return Ok(0);
         }
         let tx = self.conn.unchecked_transaction()?;
         let mut deleted = 0;
-        for id in ids {
-            deleted += tx.execute("DELETE FROM tasks WHERE id = ?1", params![id])?;
+        for chunk in ids.chunks(500) {
+            let placeholders = vec!["?"; chunk.len()].join(", ");
+            let sql = format!("DELETE FROM tasks WHERE id IN ({placeholders})");
+            let params_iter = chunk.iter().map(|id| id as &dyn rusqlite::ToSql);
+            deleted += tx.execute(&sql, rusqlite::params_from_iter(params_iter))?;
         }
         tx.commit()?;
         Ok(deleted)
