@@ -675,6 +675,7 @@ impl CdpConnection {
 
     /// Expands target CDP `(left, top, width, height)` by physical invisible Windows DWM frame
     /// borders converted into the window's effective CDP DIP units so visible frames align seamlessly.
+    #[cfg(any(target_os = "windows", test))]
     pub(crate) fn expand_bounds_for_frame_insets(
         left: i32,
         top: i32,
