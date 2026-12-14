@@ -65,6 +65,75 @@ pub struct MigrateWorkspacesRequest {
     pub workspaces: Vec<WorkspaceRecord>,
 }
 
+fn db_err(err: impl std::fmt::Display) -> ApiError {
+    ApiError::DatabaseError(err.to_string())
+}
+
+fn emit_workspace_changed(state: &AppState, action: &str, workspace_id: &str) {
+    let _ = state.tx.send(
+        json!({
+            "type": "workspace_changed",
+            "action": action,
+            "workspaceId": workspace_id,
+        })
+        .to_string(),
+    );
+}
+
+fn emit_browser_changed(state: &AppState, action: &str, workspace_id: &str) {
+    let _ = state.tx.send(
+        json!({
+            "type": "browser_changed",
+            "action": action,
+            "workspaceId": workspace_id,
+        })
+        .to_string(),
+    );
+}
+
+fn emit_workspace_switched(state: &AppState, workspace: Option<&WorkspaceRecord>, id: &str) {
+    let payload = match workspace {
+        Some(ws) => json!({
+            "type": "workspace_switched",
+            "workspaceId": ws.id,
+            "name": ws.name,
+            "slug": ws.slug,
+        }),
+        None => json!({
+            "type": "workspace_switched",
+            "workspaceId": id,
+        }),
+    };
+    let _ = state.tx.send(payload.to_string());
+}
+
+async fn ensure_workspace_browsers_stopped(
+    browser_ids: &[String],
+) -> Result<Vec<tokio::sync::OwnedMutexGuard<()>>, ApiError> {
+    let mut ids = browser_ids.to_vec();
+    ids.sort();
+    ids.dedup();
+    let mut guards = Vec::with_capacity(ids.len());
+    for bid in &ids {
+        let lock = crate::core::browser::worker_coordinator::get_browser_launcher_lock(bid).await;
+        guards.push(lock.lock_owned().await);
+    }
+
+    let mut running_count = 0usize;
+    for bid in &ids {
+        if is_browser_running(bid).await {
+            running_count += 1;
+        }
+    }
+    if running_count > 0 {
+        return Err(ApiError::Conflict(format!(
+            "Stop {} running browser session(s) before deleting this workspace",
+            running_count
+        )));
+    }
+    Ok(guards)
+}
+
 fn validate_workspace_name(raw: &str) -> Result<String, ApiError> {
     let trimmed = raw.trim();
     if trimmed.chars().count() < 2 || trimmed.chars().count() > 64 {
@@ -106,12 +175,8 @@ pub async fn list_workspaces(
         .db
         .read(|db| {
             let repo = db.workspaces();
-            let items = repo
-                .list_workspaces()
-                .map_err(|e| ApiError::DatabaseError(e.to_string()))?;
-            let active = repo
-                .get_active_workspace_id()
-                .map_err(|e| ApiError::DatabaseError(e.to_string()))?;
+            let items = repo.list_workspaces().map_err(db_err)?;
+            let active = repo.get_active_workspace_id().map_err(db_err)?;
             Ok((items, active))
         })
         .await?;
@@ -156,20 +221,14 @@ pub async fn create_workspace(
         .write(move |db| {
             let repo = db.workspaces();
             if let Some(ref id) = explicit_id
-                && repo
-                    .get_workspace(id)
-                    .map_err(|e| ApiError::DatabaseError(e.to_string()))?
-                    .is_some()
+                && repo.get_workspace(id).map_err(db_err)?.is_some()
             {
                 return Err(ApiError::Conflict(format!(
                     "Workspace '{}' already exists",
                     id
                 )));
             }
-            if repo
-                .slug_exists(&slug, None)
-                .map_err(|e| ApiError::DatabaseError(e.to_string()))?
-            {
+            if repo.slug_exists(&slug, None).map_err(db_err)? {
                 return Err(ApiError::Conflict(format!(
                     "Workspace slug '{}' already exists",
                     slug
@@ -184,18 +243,11 @@ pub async fn create_workspace(
                 avatar_url: None,
                 created_by: Some("local"),
             })
-            .map_err(|e| ApiError::DatabaseError(e.to_string()))
+            .map_err(db_err)
         })
         .await?;
 
-    let _ = state.tx.send(
-        json!({
-            "type": "workspace_changed",
-            "action": "create",
-            "workspaceId": created.id,
-        })
-        .to_string(),
-    );
+    emit_workspace_changed(&state, "create", &created.id);
 
     Ok(Json(created))
 }
@@ -245,10 +297,7 @@ pub async fn update_workspace(
         .db
         .write(move |db| {
             let repo = db.workspaces();
-            let Some(existing) = repo
-                .get_workspace(&id)
-                .map_err(|e| ApiError::DatabaseError(e.to_string()))?
-            else {
+            let Some(existing) = repo.get_workspace(&id).map_err(db_err)? else {
                 return Err(ApiError::NotFound(format!("Workspace '{}' not found", id)));
             };
 
@@ -262,9 +311,7 @@ pub async fn update_workspace(
             }
 
             if let Some(ref slug) = next_slug
-                && repo
-                    .slug_exists(slug, Some(&existing.id))
-                    .map_err(|e| ApiError::DatabaseError(e.to_string()))?
+                && repo.slug_exists(slug, Some(&existing.id)).map_err(db_err)?
             {
                 return Err(ApiError::Conflict(format!(
                     "Workspace slug '{}' already exists",
@@ -272,9 +319,7 @@ pub async fn update_workspace(
                 )));
             }
 
-            let prev_active = repo
-                .get_active_workspace_id()
-                .map_err(|e| ApiError::DatabaseError(e.to_string()))?;
+            let prev_active = repo.get_active_workspace_id().map_err(db_err)?;
 
             let updated = repo
                 .update_workspace(
@@ -286,34 +331,19 @@ pub async fn update_workspace(
                         avatar_url: None,
                     },
                 )
-                .map_err(|e| ApiError::DatabaseError(e.to_string()))?
+                .map_err(db_err)?
                 .ok_or_else(|| ApiError::NotFound(format!("Workspace '{}' not found", id)))?;
 
-            let next_active = repo
-                .get_active_workspace_id()
-                .map_err(|e| ApiError::DatabaseError(e.to_string()))?;
+            let next_active = repo.get_active_workspace_id().map_err(db_err)?;
             let switched = (next_active != prev_active).then_some(next_active);
 
             Ok((updated, switched))
         })
         .await?;
 
-    let _ = state.tx.send(
-        json!({
-            "type": "workspace_changed",
-            "action": "update",
-            "workspaceId": updated.id,
-        })
-        .to_string(),
-    );
+    emit_workspace_changed(&state, "update", &updated.id);
     if let Some(next_id) = switched_to {
-        let _ = state.tx.send(
-            json!({
-                "type": "workspace_switched",
-                "workspaceId": next_id,
-            })
-            .to_string(),
-        );
+        emit_workspace_switched(&state, None, &next_id);
     }
 
     Ok(Json(updated))
@@ -338,13 +368,13 @@ pub async fn delete_workspace(
     Path(id): Path<String>,
 ) -> Result<Json<DeleteWorkspaceResponse>, ApiError> {
     let id_for_probe = id.clone();
-    let (resolved_id, mut owned_browser_ids) = state
+    let (resolved_id, owned_browser_ids) = state
         .db
         .read(move |db| {
             let Some(existing) = db
                 .workspaces()
                 .get_workspace(&id_for_probe)
-                .map_err(|e| ApiError::DatabaseError(e.to_string()))?
+                .map_err(db_err)?
             else {
                 return Err(ApiError::NotFound(format!(
                     "Workspace '{}' not found",
@@ -354,49 +384,23 @@ pub async fn delete_workspace(
             let ids = db
                 .workspaces()
                 .list_workspace_browser_ids(&existing.id)
-                .map_err(|e| ApiError::DatabaseError(e.to_string()))?;
+                .map_err(db_err)?;
             Ok((existing.id, ids))
         })
         .await?;
 
-    owned_browser_ids.sort();
-    owned_browser_ids.dedup();
-    let mut lock_arcs = Vec::with_capacity(owned_browser_ids.len());
-    for bid in &owned_browser_ids {
-        lock_arcs
-            .push(crate::core::browser::worker_coordinator::get_browser_launcher_lock(bid).await);
-    }
-    let mut launch_guards = Vec::with_capacity(lock_arcs.len());
-    for lock in &lock_arcs {
-        launch_guards.push(lock.lock().await);
-    }
-
-    let mut running_count = 0usize;
-    for bid in &owned_browser_ids {
-        if is_browser_running(bid).await {
-            running_count += 1;
-        }
-    }
-    if running_count > 0 {
-        return Err(ApiError::Conflict(format!(
-            "Stop {} running browser session(s) before deleting this workspace",
-            running_count
-        )));
-    }
+    let launch_guards = ensure_workspace_browsers_stopped(&owned_browser_ids).await?;
 
     let id_for_delete = resolved_id.clone();
     let (deleted_browsers, active_after, active_changed) = state
         .db
         .write(move |db| {
-            let prev_active = db
-                .workspaces()
-                .get_active_workspace_id()
-                .map_err(|e| ApiError::DatabaseError(e.to_string()))?;
+            let prev_active = db.workspaces().get_active_workspace_id().map_err(db_err)?;
 
             let browser_ids = match db
                 .workspaces()
                 .delete_workspace_cascade(&id_for_delete)
-                .map_err(|e| ApiError::DatabaseError(e.to_string()))?
+                .map_err(db_err)?
             {
                 DeleteWorkspaceOutcome::NotFound => {
                     return Err(ApiError::NotFound(format!(
@@ -423,10 +427,7 @@ pub async fn delete_workspace(
                 let _ = db.settings().save_settings(&settings);
             }
 
-            let active_after = db
-                .workspaces()
-                .get_active_workspace_id()
-                .map_err(|e| ApiError::DatabaseError(e.to_string()))?;
+            let active_after = db.workspaces().get_active_workspace_id().map_err(db_err)?;
             Ok((browser_ids, active_after, prev_active == id_for_delete))
         })
         .await?;
@@ -437,32 +438,12 @@ pub async fn delete_workspace(
         cleanup_profile_disk(bid, &state.config.data_dir).await;
     }
 
-    let _ = state.tx.send(
-        json!({
-            "type": "workspace_changed",
-            "action": "delete",
-            "workspaceId": resolved_id,
-        })
-        .to_string(),
-    );
+    emit_workspace_changed(&state, "delete", &resolved_id);
     if !deleted_browsers.is_empty() {
-        let _ = state.tx.send(
-            json!({
-                "type": "browser_changed",
-                "action": "delete",
-                "workspaceId": resolved_id,
-            })
-            .to_string(),
-        );
+        emit_browser_changed(&state, "delete", &resolved_id);
     }
     if active_changed {
-        let _ = state.tx.send(
-            json!({
-                "type": "workspace_switched",
-                "workspaceId": active_after,
-            })
-            .to_string(),
-        );
+        emit_workspace_switched(&state, None, &active_after);
     }
 
     Ok(Json(DeleteWorkspaceResponse {
@@ -501,10 +482,7 @@ pub async fn switch_workspace(
         .db
         .write(move |db| {
             let repo = db.workspaces();
-            let Some(target) = repo
-                .get_workspace(&key)
-                .map_err(|e| ApiError::DatabaseError(e.to_string()))?
-            else {
+            let Some(target) = repo.get_workspace(&key).map_err(db_err)? else {
                 return Err(ApiError::NotFound(format!("Workspace '{}' not found", key)));
             };
             if target.status != "active" {
@@ -513,26 +491,15 @@ pub async fn switch_workspace(
                     target.name, target.status
                 )));
             }
-            let prev = repo
-                .get_active_workspace_id()
-                .map_err(|e| ApiError::DatabaseError(e.to_string()))?;
-            repo.set_active_workspace_id(&target.id)
-                .map_err(|e| ApiError::DatabaseError(e.to_string()))?;
+            let prev = repo.get_active_workspace_id().map_err(db_err)?;
+            repo.set_active_workspace_id(&target.id).map_err(db_err)?;
             let changed = prev != target.id;
             Ok((target, changed))
         })
         .await?;
 
     if changed {
-        let _ = state.tx.send(
-            json!({
-                "type": "workspace_switched",
-                "workspaceId": workspace.id,
-                "name": workspace.name,
-                "slug": workspace.slug,
-            })
-            .to_string(),
-        );
+        emit_workspace_switched(&state, Some(&workspace), &workspace.id);
     }
 
     Ok(Json(SwitchWorkspaceResponse {
@@ -566,54 +533,31 @@ pub async fn migrate_workspaces(
                 if ws.id.trim().is_empty() || ws.name.trim().is_empty() {
                     continue;
                 }
-                if repo
-                    .get_workspace(&ws.id)
-                    .map_err(|e| ApiError::DatabaseError(e.to_string()))?
-                    .is_none()
-                {
-                    repo.upsert_migrated_workspace(ws)
-                        .map_err(|e| ApiError::DatabaseError(e.to_string()))?;
+                if repo.get_workspace(&ws.id).map_err(db_err)?.is_none() {
+                    repo.upsert_migrated_workspace(ws).map_err(db_err)?;
                     imported += 1;
                 }
             }
 
             if let Some(ref target_active) = req.active_workspace_id
-                && let Some(target) = repo
-                    .get_workspace(target_active)
-                    .map_err(|e| ApiError::DatabaseError(e.to_string()))?
+                && let Some(target) = repo.get_workspace(target_active).map_err(db_err)?
                 && target.status == "active"
             {
-                let current_active = repo
-                    .get_active_workspace_id()
-                    .map_err(|e| ApiError::DatabaseError(e.to_string()))?;
-                let default_id = repo
-                    .get_default_workspace_id()
-                    .map_err(|e| ApiError::DatabaseError(e.to_string()))?;
+                let current_active = repo.get_active_workspace_id().map_err(db_err)?;
+                let default_id = repo.get_default_workspace_id().map_err(db_err)?;
                 if current_active == default_id && target.id != default_id {
-                    repo.set_active_workspace_id(&target.id)
-                        .map_err(|e| ApiError::DatabaseError(e.to_string()))?;
+                    repo.set_active_workspace_id(&target.id).map_err(db_err)?;
                 }
             }
 
-            let items = repo
-                .list_workspaces()
-                .map_err(|e| ApiError::DatabaseError(e.to_string()))?;
-            let active = repo
-                .get_active_workspace_id()
-                .map_err(|e| ApiError::DatabaseError(e.to_string()))?;
+            let items = repo.list_workspaces().map_err(db_err)?;
+            let active = repo.get_active_workspace_id().map_err(db_err)?;
             Ok((items, active, imported > 0))
         })
         .await?;
 
     if imported_any {
-        let _ = state.tx.send(
-            json!({
-                "type": "workspace_changed",
-                "action": "migrate",
-                "workspaceId": active_workspace_id,
-            })
-            .to_string(),
-        );
+        emit_workspace_changed(&state, "migrate", &active_workspace_id);
     }
 
     Ok(Json(WorkspaceListResponse {

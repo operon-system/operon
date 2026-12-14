@@ -1,5 +1,39 @@
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
+use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
+
+const MAX_CACHED_PROBE_CLIENTS: usize = 64;
+
+fn get_or_build_probe_client(
+    proxy_url: &str,
+    timeout_secs: u64,
+) -> Result<reqwest::Client, String> {
+    static CLIENT_CACHE: OnceLock<Mutex<HashMap<(String, u64), reqwest::Client>>> = OnceLock::new();
+    let cache = CLIENT_CACHE.get_or_init(|| Mutex::new(HashMap::new()));
+    let key = (proxy_url.to_string(), timeout_secs);
+    if let Ok(guard) = cache.lock()
+        && let Some(existing) = guard.get(&key)
+    {
+        return Ok(existing.clone());
+    }
+
+    let proxy =
+        reqwest::Proxy::all(proxy_url).map_err(|e| format!("Invalid proxy URL format: {}", e))?;
+    let client = reqwest::Client::builder()
+        .proxy(proxy)
+        .timeout(Duration::from_secs(timeout_secs))
+        .build()
+        .map_err(|e| format!("Failed to build HTTP proxy client: {}", e))?;
+
+    if let Ok(mut guard) = cache.lock() {
+        if guard.len() >= MAX_CACHED_PROBE_CLIENTS {
+            guard.clear();
+        }
+        guard.insert(key, client.clone());
+    }
+    Ok(client)
+}
 
 /// Structured diagnostic result from a proxy pre-flight probe
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -45,31 +79,10 @@ impl ProxyProbe {
         let protocol = Self::detect_protocol(proxy_url);
         let start = Instant::now();
 
-        // 1. Build reqwest proxy
-        let proxy = match reqwest::Proxy::all(proxy_url) {
-            Ok(p) => p,
-            Err(e) => {
-                return ProxyProbeResult {
-                    proxy_url: proxy_url.to_string(),
-                    protocol,
-                    alive: false,
-                    rtt_ms: 0,
-                    egress_ip: None,
-                    country: None,
-                    colo: None,
-                    error: Some(format!("Invalid proxy URL format: {}", e)),
-                };
-            }
-        };
-
-        // 2. Build HTTP client with target timeout
-        let client = match reqwest::Client::builder()
-            .proxy(proxy)
-            .timeout(Duration::from_secs(timeout_secs))
-            .build()
-        {
+        // 1-2. Reuse or build cached reqwest proxy client with target timeout
+        let client = match get_or_build_probe_client(proxy_url, timeout_secs) {
             Ok(c) => c,
-            Err(e) => {
+            Err(err) => {
                 return ProxyProbeResult {
                     proxy_url: proxy_url.to_string(),
                     protocol,
@@ -78,7 +91,7 @@ impl ProxyProbe {
                     egress_ip: None,
                     country: None,
                     colo: None,
-                    error: Some(format!("Failed to build HTTP proxy client: {}", e)),
+                    error: Some(err),
                 };
             }
         };

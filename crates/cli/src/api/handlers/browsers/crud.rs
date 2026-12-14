@@ -6,8 +6,8 @@ use super::mutations::{
 use super::types::{
     BrowserResponse, CreateBrowserRequest, CreateBrowserResponse, DeleteBrowserResponse,
     PatchBrowserRequest, UpdateBrowserRequest, UpdateBrowserResponse,
-    apply_persisted_last_activity, build_browser_response, dir_size_bytes, emit_browser_event,
-    enrich_live_activity, is_browser_running,
+    apply_persisted_last_activity, build_browser_response, build_browser_response_with_context,
+    dir_size_bytes, emit_browser_event, enrich_live_activity, is_browser_running,
 };
 use crate::AppState;
 use crate::core::browser::archive::get_browsers_base_path;
@@ -92,13 +92,14 @@ pub async fn get_browsers(
     let platform = query.platform.clone();
     let source = query.source.clone();
 
+    let ws_for_db = workspace_filter.clone();
     let (browsers, settings, latest_activities) = state
         .db
         .read(move |db| {
             let rows = db
                 .browsers()
                 .list_browsers_query(&BrowserListQuery {
-                    workspace_id: workspace_filter.as_deref(),
+                    workspace_id: ws_for_db.as_deref(),
                     search: search.as_deref(),
                     has_proxy,
                     group: group.as_deref(),
@@ -109,10 +110,13 @@ pub async fn get_browsers(
                 })
                 .map_err(|e| ApiError::DatabaseError(e.to_string()))?;
             let settings = db.settings().get_settings().unwrap_or_default();
-            let latest_activities = db
-                .browsers()
-                .get_latest_browser_activities()
-                .unwrap_or_default();
+            let latest_activities = if rows.is_empty() {
+                std::collections::HashMap::new()
+            } else {
+                db.browsers()
+                    .get_latest_browser_activities_for_workspace(ws_for_db.as_deref())
+                    .unwrap_or_default()
+            };
             Ok((rows, settings, latest_activities))
         })
         .await?;
@@ -123,42 +127,57 @@ pub async fn get_browsers(
         .read()
         .await
         .clone();
+    let base_rel = get_browsers_base_path(&state.config.data_dir).await;
+    let data_dir = state.config.data_dir.clone();
+    let status_filter = query.status.clone();
+    let query_offset = query.offset;
+    let query_limit = query.limit;
 
-    let mut response: Vec<BrowserResponse> = browsers
-        .into_iter()
-        .filter_map(|p| {
-            let is_running =
-                running_browsers.contains(&p.id) || running_registry.contains_key(&p.id);
-            if let Some(ref st) = query.status {
-                if st.eq_ignore_ascii_case("running") && !is_running {
-                    return None;
+    let mut response = tokio::task::spawn_blocking(move || {
+        let ssot_profiles_dir = browser::BrowserProfile::default_profiles_dir();
+        let proxy_store = crate::core::secrets::SecretStore::for_data_dir(&data_dir);
+        let mut items: Vec<BrowserResponse> = browsers
+            .into_iter()
+            .filter_map(|p| {
+                let is_running =
+                    running_browsers.contains(&p.id) || running_registry.contains_key(&p.id);
+                if let Some(ref st) = status_filter {
+                    if st.eq_ignore_ascii_case("running") && !is_running {
+                        return None;
+                    }
+                    if st.eq_ignore_ascii_case("stopped") && is_running {
+                        return None;
+                    }
                 }
-                if st.eq_ignore_ascii_case("stopped") && is_running {
-                    return None;
-                }
+                let sess = running_sessions.get(&p.id);
+                let last_log = latest_activities.get(&p.id);
+                let mut item = build_browser_response_with_context(
+                    p,
+                    &settings,
+                    is_running,
+                    sess,
+                    None,
+                    &data_dir,
+                    &base_rel,
+                    &ssot_profiles_dir,
+                    &proxy_store,
+                );
+                apply_persisted_last_activity(&mut item, last_log);
+                Some(item)
+            })
+            .collect();
+
+        if has_status_filter {
+            let start = query_offset.unwrap_or(0).min(items.len());
+            items = items.into_iter().skip(start).collect();
+            if let Some(lim) = query_limit {
+                items.truncate(lim);
             }
-            let sess = running_sessions.get(&p.id);
-            let last_log = latest_activities.get(&p.id);
-            let mut item = build_browser_response(
-                p,
-                &settings,
-                is_running,
-                sess,
-                None,
-                &state.config.data_dir,
-            );
-            apply_persisted_last_activity(&mut item, last_log);
-            Some(item)
-        })
-        .collect();
-
-    if has_status_filter {
-        let start = query.offset.unwrap_or(0).min(response.len());
-        response = response.into_iter().skip(start).collect();
-        if let Some(lim) = query.limit {
-            response.truncate(lim);
         }
-    }
+        items
+    })
+    .await
+    .map_err(|e| ApiError::Internal(format!("Browser list assembly failed: {e}")))?;
 
     futures::future::join_all(
         response
@@ -548,21 +567,32 @@ pub async fn get_browser_detail(
         .get(&p.id)
         .cloned();
     let base_rel = get_browsers_base_path(&state.config.data_dir).await;
-    let legacy_dir = std::path::PathBuf::from(&state.config.data_dir)
-        .join(&base_rel)
-        .join(&p.id);
-    let ssot_dir = browser::BrowserProfile::default_profiles_dir().join(&p.id);
-    let disk_size = dir_size_bytes(&legacy_dir).saturating_add(dir_size_bytes(&ssot_dir));
+    let data_dir = state.config.data_dir.clone();
+    let mut resp = tokio::task::spawn_blocking(move || {
+        let ssot_profiles_dir = browser::BrowserProfile::default_profiles_dir();
+        let legacy_dir = std::path::PathBuf::from(&data_dir)
+            .join(&base_rel)
+            .join(&p.id);
+        let ssot_dir = ssot_profiles_dir.join(&p.id);
+        let disk_size = dir_size_bytes(&legacy_dir).saturating_add(dir_size_bytes(&ssot_dir));
+        let proxy_store = crate::core::secrets::SecretStore::for_data_dir(&data_dir);
+        let mut item = build_browser_response_with_context(
+            p,
+            &settings,
+            is_running,
+            sess.as_ref(),
+            Some(disk_size),
+            &data_dir,
+            &base_rel,
+            &ssot_profiles_dir,
+            &proxy_store,
+        );
+        apply_persisted_last_activity(&mut item, latest_log.as_ref());
+        item
+    })
+    .await
+    .map_err(|e| ApiError::Internal(format!("Browser detail inspection failed: {e}")))?;
 
-    let mut resp = build_browser_response(
-        p,
-        &settings,
-        is_running,
-        sess.as_ref(),
-        Some(disk_size),
-        &state.config.data_dir,
-    );
-    apply_persisted_last_activity(&mut resp, latest_log.as_ref());
     enrich_live_activity(&state, &mut resp).await;
 
     Ok(Json(resp))

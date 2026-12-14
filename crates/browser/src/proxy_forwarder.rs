@@ -6,7 +6,41 @@ use std::collections::HashMap;
 use std::sync::{Arc, OnceLock};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
-use tokio::sync::{RwLock, watch};
+use tokio::sync::{RwLock, Semaphore, watch};
+
+const MAX_CONCURRENT_FORWARDER_CONNS: usize = 512;
+const SOCKS5_MAX_PKT_LEN: usize = 4 + 1 + 255 + 2;
+
+async fn read_socks5_addr_packet(
+    stream: &mut TcpStream,
+    head: [u8; 4],
+    out: &mut [u8; SOCKS5_MAX_PKT_LEN],
+    kind: &str,
+) -> Result<usize> {
+    out[..4].copy_from_slice(&head);
+    let addr_len = match head[3] {
+        0x01 => {
+            stream.read_exact(&mut out[4..8]).await?;
+            4
+        }
+        0x03 => {
+            let mut len = [0u8; 1];
+            stream.read_exact(&mut len).await?;
+            out[4] = len[0];
+            let dlen = len[0] as usize;
+            stream.read_exact(&mut out[5..5 + dlen]).await?;
+            1 + dlen
+        }
+        0x04 => {
+            stream.read_exact(&mut out[4..20]).await?;
+            16
+        }
+        other => return Err(anyhow!("Unsupported SOCKS5 {} ATYP: {}", kind, other)),
+    };
+    let end = 4 + addr_len + 2;
+    stream.read_exact(&mut out[4 + addr_len..end]).await?;
+    Ok(end)
+}
 
 type ForwarderMap = Arc<RwLock<HashMap<String, Arc<ProxyForwarder>>>>;
 
@@ -180,6 +214,7 @@ impl ProxyForwarder {
         );
 
         let is_socks5 = local_scheme == "socks5";
+        let conn_semaphore = Arc::new(Semaphore::new(MAX_CONCURRENT_FORWARDER_CONNS));
         tokio::spawn(async move {
             loop {
                 tokio::select! {
@@ -191,9 +226,13 @@ impl ProxyForwarder {
                     accept_res = listener.accept() => {
                         match accept_res {
                             Ok((stream, _)) => {
+                                let Ok(permit) = Arc::clone(&conn_semaphore).acquire_owned().await else {
+                                    break;
+                                };
                                 let up = Arc::clone(&upstream);
                                 let mut conn_rx = shutdown_rx.clone();
                                 tokio::spawn(async move {
+                                    let _permit = permit;
                                     let task = if is_socks5 {
                                         handle_socks5_client(stream, up).boxed()
                                     } else {
@@ -258,49 +297,21 @@ async fn handle_socks5_client(mut client: TcpStream, upstream: Arc<ProxyEndpoint
         return Err(anyhow!("Invalid SOCKS version from local client"));
     }
     let nmethods = head[1] as usize;
-    let mut methods = vec![0u8; nmethods];
-    client.read_exact(&mut methods).await?;
+    let mut methods = [0u8; 255];
+    client.read_exact(&mut methods[..nmethods]).await?;
 
     // Reply NO AUTH (0x00) to Chromium
     client.write_all(&[0x05, 0x00]).await?;
 
-    // 2. Read Chromium's CONNECT request
+    // 2. Read Chromium's CONNECT request into stack buffer
     let mut req_head = [0u8; 4];
     client.read_exact(&mut req_head).await?;
     if req_head[0] != 0x05 {
         return Err(anyhow!("Invalid SOCKS5 request version"));
     }
-
-    let addr_bytes = match req_head[3] {
-        0x01 => {
-            let mut b = vec![0u8; 4];
-            client.read_exact(&mut b).await?;
-            b
-        }
-        0x03 => {
-            let mut len = [0u8; 1];
-            client.read_exact(&mut len).await?;
-            let mut b = Vec::with_capacity(1 + len[0] as usize);
-            b.push(len[0]);
-            let mut domain = vec![0u8; len[0] as usize];
-            client.read_exact(&mut domain).await?;
-            b.extend_from_slice(&domain);
-            b
-        }
-        0x04 => {
-            let mut b = vec![0u8; 16];
-            client.read_exact(&mut b).await?;
-            b
-        }
-        other => return Err(anyhow!("Unsupported SOCKS5 ATYP: {}", other)),
-    };
-    let mut port_buf = [0u8; 2];
-    client.read_exact(&mut port_buf).await?;
-
-    let mut full_req = Vec::with_capacity(4 + addr_bytes.len() + 2);
-    full_req.extend_from_slice(&req_head);
-    full_req.extend_from_slice(&addr_bytes);
-    full_req.extend_from_slice(&port_buf);
+    let mut full_req = [0u8; SOCKS5_MAX_PKT_LEN];
+    let full_req_len =
+        read_socks5_addr_packet(&mut client, req_head, &mut full_req, "request").await?;
 
     // 3. Connect upstream and perform RFC 1928 + RFC 1929 auth
     let mut up = tokio::time::timeout(std::time::Duration::from_secs(15), async {
@@ -322,13 +333,15 @@ async fn handle_socks5_client(mut client: TcpStream, upstream: Arc<ProxyEndpoint
             if user.len() > 255 || pass.len() > 255 {
                 return Err(anyhow!("SOCKS5 credentials exceed 255 bytes"));
             }
-            let mut auth_pkt = Vec::with_capacity(3 + user.len() + pass.len());
-            auth_pkt.push(0x01);
-            auth_pkt.push(user.len() as u8);
-            auth_pkt.extend_from_slice(user);
-            auth_pkt.push(pass.len() as u8);
-            auth_pkt.extend_from_slice(pass);
-            up.write_all(&auth_pkt).await?;
+            let mut auth_pkt = [0u8; 3 + 255 + 255];
+            auth_pkt[0] = 0x01;
+            auth_pkt[1] = user.len() as u8;
+            auth_pkt[2..2 + user.len()].copy_from_slice(user);
+            let pass_idx = 2 + user.len();
+            auth_pkt[pass_idx] = pass.len() as u8;
+            let auth_end = pass_idx + 1 + pass.len();
+            auth_pkt[pass_idx + 1..auth_end].copy_from_slice(pass);
+            up.write_all(&auth_pkt[..auth_end]).await?;
 
             let mut auth_resp = [0u8; 2];
             up.read_exact(&mut auth_resp).await?;
@@ -342,41 +355,14 @@ async fn handle_socks5_client(mut client: TcpStream, upstream: Arc<ProxyEndpoint
             ));
         }
 
-        // 4. Forward Chromium's CONNECT request and read upstream reply
-        up.write_all(&full_req).await?;
+        // 4. Forward Chromium's CONNECT request and read upstream reply into stack buffer
+        up.write_all(&full_req[..full_req_len]).await?;
         let mut rep_head = [0u8; 4];
         up.read_exact(&mut rep_head).await?;
-        let rep_addr = match rep_head[3] {
-            0x01 => {
-                let mut b = vec![0u8; 4];
-                up.read_exact(&mut b).await?;
-                b
-            }
-            0x03 => {
-                let mut len = [0u8; 1];
-                up.read_exact(&mut len).await?;
-                let mut b = Vec::with_capacity(1 + len[0] as usize);
-                b.push(len[0]);
-                let mut domain = vec![0u8; len[0] as usize];
-                up.read_exact(&mut domain).await?;
-                b.extend_from_slice(&domain);
-                b
-            }
-            0x04 => {
-                let mut b = vec![0u8; 16];
-                up.read_exact(&mut b).await?;
-                b
-            }
-            other => return Err(anyhow!("Unsupported SOCKS5 reply ATYP: {}", other)),
-        };
-        let mut rep_port = [0u8; 2];
-        up.read_exact(&mut rep_port).await?;
-
-        let mut full_rep = Vec::with_capacity(4 + rep_addr.len() + 2);
-        full_rep.extend_from_slice(&rep_head);
-        full_rep.extend_from_slice(&rep_addr);
-        full_rep.extend_from_slice(&rep_port);
-        client.write_all(&full_rep).await?;
+        let mut full_rep = [0u8; SOCKS5_MAX_PKT_LEN];
+        let full_rep_len =
+            read_socks5_addr_packet(&mut up, rep_head, &mut full_rep, "reply").await?;
+        client.write_all(&full_rep[..full_rep_len]).await?;
 
         if rep_head[1] != 0x00 {
             return Err(anyhow!("Upstream SOCKS5 connect status {}", rep_head[1]));

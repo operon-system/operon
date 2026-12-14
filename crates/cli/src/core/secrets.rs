@@ -7,9 +7,9 @@
 //! Workflows reference values as `{{secrets.<name>}}` — the value never lives in the
 //! workflow graph, the job payload, or (optionally) the logs (see `SecretMasker`).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
-use std::sync::{LazyLock, Mutex};
+use std::sync::{LazyLock, Mutex, RwLock};
 
 use aes_gcm::aead::{Aead, KeyInit};
 use aes_gcm::{Aes256Gcm, Key, Nonce};
@@ -18,6 +18,8 @@ use base64::engine::general_purpose::STANDARD as B64;
 use rand::RngCore;
 
 static SECRET_STORE_WRITE_LOCK: LazyLock<Mutex<()>> = LazyLock::new(|| Mutex::new(()));
+static SECRET_KEY_CACHE: LazyLock<RwLock<HashMap<PathBuf, [u8; KEY_LEN]>>> =
+    LazyLock::new(|| RwLock::new(HashMap::new()));
 
 pub const FILE_SECRETS_JSON: &str = "secrets.json";
 pub const FILE_SECRET_KEY: &str = ".secret_key";
@@ -90,7 +92,7 @@ impl SecretStore {
         self.dir.join(FILE_SECRET_KEY)
     }
 
-    /// Resolves the 32-byte key: `SECRET_KEY` env, else the key file.
+    /// Resolves the 32-byte key: `SECRET_KEY` env, else the cached/disk key file.
     fn load_key(&self) -> Result<[u8; KEY_LEN], String> {
         if let Ok(raw) = std::env::var(ENV_SECRET_KEY) {
             let raw = raw.trim().to_string();
@@ -99,8 +101,17 @@ impl SecretStore {
             }
         }
         let kp = self.key_path();
+        if let Ok(guard) = SECRET_KEY_CACHE.read()
+            && let Some(cached) = guard.get(&kp)
+        {
+            return Ok(*cached);
+        }
         if let Ok(content) = std::fs::read_to_string(&kp) {
-            return decode_key(content.trim());
+            let key = decode_key(content.trim())?;
+            if let Ok(mut guard) = SECRET_KEY_CACHE.write() {
+                guard.insert(kp, key);
+            }
+            return Ok(key);
         }
         Err(format!(
             "No Secret Store key found. Set {} env or run `opn secret init`.",
@@ -141,6 +152,9 @@ impl SecretStore {
                 {
                     use std::os::unix::fs::PermissionsExt;
                     let _ = std::fs::set_permissions(&kp, std::fs::Permissions::from_mode(0o600));
+                }
+                if let Ok(mut guard) = SECRET_KEY_CACHE.write() {
+                    guard.insert(kp, key);
                 }
                 Ok(key)
             }

@@ -138,12 +138,15 @@ impl CdpConnection {
 
     /// Lists active 'page' targets from Chromium debugging port HTTP API
     pub async fn list_page_targets(port: u16) -> Result<Vec<TargetInfo>, String> {
+        static CDP_HTTP_CLIENT: std::sync::OnceLock<reqwest::Client> = std::sync::OnceLock::new();
+        let client = CDP_HTTP_CLIENT.get_or_init(|| {
+            reqwest::Client::builder()
+                .no_proxy()
+                .timeout(Duration::from_millis(250))
+                .build()
+                .unwrap_or_else(|_| reqwest::Client::new())
+        });
         let endpoint = format!("http://127.0.0.1:{}/json/list", port);
-        let client = reqwest::Client::builder()
-            .no_proxy()
-            .timeout(Duration::from_millis(250))
-            .build()
-            .unwrap_or_else(|_| reqwest::Client::new());
         let resp = client.get(&endpoint).send().await.map_err(|e| {
             format!(
                 "Failed to query Chromium debug endpoint at {}: {}",

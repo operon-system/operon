@@ -1,9 +1,31 @@
 use axum::{Json, extract::State, http::StatusCode, response::IntoResponse};
+use std::sync::{Mutex, OnceLock};
 use sysinfo::System;
 
 use super::types::{
     MachineInfo, RunnerIdentityResponse, SystemMetricsResponse, SystemMonitorsResponse,
 };
+
+fn sample_cpu_and_memory() -> (f32, u64, u64) {
+    static METRICS_SYSTEM: OnceLock<Mutex<System>> = OnceLock::new();
+    let lock = METRICS_SYSTEM.get_or_init(|| {
+        let mut sys = System::new();
+        sys.refresh_cpu_all();
+        sys.refresh_memory();
+        Mutex::new(sys)
+    });
+
+    if let Ok(mut sys) = lock.lock() {
+        sys.refresh_cpu_all();
+        sys.refresh_memory();
+        return (
+            sys.global_cpu_usage(),
+            sys.free_memory(),
+            sys.total_memory(),
+        );
+    }
+    (0.0, 0, 0)
+}
 
 #[utoipa::path(
     tag = "System",
@@ -17,13 +39,9 @@ use super::types::{
     )
 )]
 pub async fn get_metrics() -> impl IntoResponse {
-    let mut sys = System::new();
-    sys.refresh_cpu_all();
-    sys.refresh_memory();
-
-    let cpu_usage = sys.global_cpu_usage();
-    let memory_free = sys.free_memory();
-    let memory_total = sys.total_memory();
+    let (cpu_usage, memory_free, memory_total) = tokio::task::spawn_blocking(sample_cpu_and_memory)
+        .await
+        .unwrap_or((0.0, 0, 0));
 
     // Connect to connected_browsers for active runners
     let active_runners = {
@@ -90,7 +108,9 @@ pub(crate) fn collect_machine_info() -> MachineInfo {
     )
 )]
 pub async fn get_system_info(State(state): State<crate::AppState>) -> impl IntoResponse {
-    let machine = collect_machine_info();
+    let machine = tokio::task::spawn_blocking(collect_machine_info)
+        .await
+        .unwrap_or_else(|_| collect_machine_info());
 
     let active_runners = {
         let guard = browser::connected_browsers().read().await;

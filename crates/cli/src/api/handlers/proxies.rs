@@ -436,6 +436,10 @@ pub async fn batch_import_proxies(
         .db
         .write(move |db| {
             let ws_clone = resolve_workspace_id_in_db(db, requested_ws.as_deref())?;
+            let tx = db
+                .raw_conn()
+                .unchecked_transaction()
+                .map_err(|e| ApiError::DatabaseError(e.to_string()))?;
             let mut created = Vec::with_capacity(sealed_endpoints.len());
             for ep in sealed_endpoints {
                 let id = format!("px_{}", &uuid::Uuid::new_v4().simple().to_string()[..12]);
@@ -456,6 +460,8 @@ pub async fn batch_import_proxies(
                     created.push(ProxyResponse::from(rec));
                 }
             }
+            tx.commit()
+                .map_err(|e| ApiError::DatabaseError(e.to_string()))?;
             Ok((created, ws_clone))
         })
         .await?;

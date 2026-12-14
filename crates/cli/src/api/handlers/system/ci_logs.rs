@@ -113,7 +113,13 @@ pub struct CiLogsDeleteResponse {
 pub async fn get_ci_logs(Query(query): Query<CiLogsQuery>) -> Json<CiLogsResponse> {
     let include_content = query.include_content.unwrap_or(false);
     let dir = resolve_ci_logs_dir();
-    let mut response = collect_ci_logs_with_options(Some(&dir), include_content);
+    let mut response = tokio::task::spawn_blocking(move || {
+        collect_ci_logs_with_options(Some(&dir), include_content)
+    })
+    .await
+    .unwrap_or_else(|_| {
+        collect_ci_logs_with_options(Some(&resolve_ci_logs_dir()), include_content)
+    });
     let engine = ProcessEngine::global();
     response.running_suites = engine.running_labels("ci").await;
     response.running_run_ids = engine.running_ids("ci").await;
@@ -144,52 +150,57 @@ pub async fn get_ci_log_by_id(
 ) -> Result<Json<CiRunHistoryEntry>, ApiError> {
     let dir = resolve_ci_logs_dir();
     let running_ids = ProcessEngine::global().running_ids("ci").await;
-    let history = read_run_history(&dir, false);
-    if let Some(mut entry) = history.into_iter().find(|e| e.run_id == run_id) {
-        if is_safe_log_filename(&entry.log_file) {
-            entry.content =
-                std::fs::read_to_string(dir.join("runs").join(&entry.log_file)).unwrap_or_default();
+    let run_id_clone = run_id.clone();
+    tokio::task::spawn_blocking(move || -> Result<Json<CiRunHistoryEntry>, ApiError> {
+        let history = read_run_history(&dir, false);
+        if let Some(mut entry) = history.into_iter().find(|e| e.run_id == run_id_clone) {
+            if is_safe_log_filename(&entry.log_file) {
+                entry.content = std::fs::read_to_string(dir.join("runs").join(&entry.log_file))
+                    .unwrap_or_default();
+            }
+            if entry.status == "running" && !running_ids.contains(&entry.run_id) {
+                entry.status = "stopped".to_string();
+            }
+            return Ok(Json(entry));
         }
-        if entry.status == "running" && !running_ids.contains(&entry.run_id) {
-            entry.status = "stopped".to_string();
-        }
-        return Ok(Json(entry));
-    }
 
-    let legacy_name = format!("ci-{run_id}.log");
-    if is_whitelisted_ci_log(&legacy_name).is_some() {
-        let path = dir.join(&legacy_name);
-        if path.is_file() {
-            let content = std::fs::read_to_string(&path).unwrap_or_default();
-            let updated_at = path
-                .metadata()
-                .ok()
-                .map(|m| format_modified_iso(&m))
-                .unwrap_or_default();
-            return Ok(Json(CiRunHistoryEntry {
-                run_number: 1,
-                run_id: run_id.clone(),
-                workflow_id: None,
-                job_id: None,
-                target: run_id.clone(),
-                title: run_id,
-                git_ref: String::new(),
-                status: "stopped".to_string(),
-                started_at: updated_at,
-                finished_at: None,
-                duration_seconds: None,
-                log_file: legacy_name,
-                content,
-                error_count: None,
-                warn_count: None,
-                jobs_count: None,
-            }));
+        let legacy_name = format!("ci-{run_id_clone}.log");
+        if is_whitelisted_ci_log(&legacy_name).is_some() {
+            let path = dir.join(&legacy_name);
+            if path.is_file() {
+                let content = std::fs::read_to_string(&path).unwrap_or_default();
+                let updated_at = path
+                    .metadata()
+                    .ok()
+                    .map(|m| format_modified_iso(&m))
+                    .unwrap_or_default();
+                return Ok(Json(CiRunHistoryEntry {
+                    run_number: 1,
+                    run_id: run_id_clone.clone(),
+                    workflow_id: None,
+                    job_id: None,
+                    target: run_id_clone.clone(),
+                    title: run_id_clone,
+                    git_ref: String::new(),
+                    status: "stopped".to_string(),
+                    started_at: updated_at,
+                    finished_at: None,
+                    duration_seconds: None,
+                    log_file: legacy_name,
+                    content,
+                    error_count: None,
+                    warn_count: None,
+                    jobs_count: None,
+                }));
+            }
         }
-    }
 
-    Err(ApiError::NotFound(format!(
-        "Workflow run `{run_id}` not found"
-    )))
+        Err(ApiError::NotFound(format!(
+            "Workflow run `{run_id_clone}` not found"
+        )))
+    })
+    .await
+    .map_err(|e| ApiError::ExecutionFailed(format!("Failed to read CI log task: {e}")))?
 }
 
 #[utoipa::path(
@@ -409,7 +420,9 @@ pub async fn delete_all_ci_logs() -> Result<Json<CiLogsDeleteResponse>, ApiError
             "Cannot clear CI logs while a workflow run is active".to_string(),
         ));
     }
-    let deleted = clear_ci_logs_in_dir(&resolve_ci_logs_dir())?;
+    let deleted = tokio::task::spawn_blocking(move || clear_ci_logs_in_dir(&resolve_ci_logs_dir()))
+        .await
+        .map_err(|e| ApiError::ExecutionFailed(format!("Failed to clear CI logs task: {e}")))??;
     Ok(Json(CiLogsDeleteResponse { deleted }))
 }
 
@@ -441,7 +454,12 @@ pub async fn delete_ci_log_by_id(
             "Workflow run `{run_id}` is running; stop it first"
         )));
     }
-    let deleted = delete_ci_log_in_dir(&resolve_ci_logs_dir(), &run_id)?;
+    let deleted =
+        tokio::task::spawn_blocking(move || delete_ci_log_in_dir(&resolve_ci_logs_dir(), &run_id))
+            .await
+            .map_err(|e| {
+                ApiError::ExecutionFailed(format!("Failed to delete CI log task: {e}"))
+            })??;
     Ok(Json(CiLogsDeleteResponse { deleted }))
 }
 

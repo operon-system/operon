@@ -58,13 +58,17 @@ fn has_cookies_db_in_dir(profile_dir: &Path) -> bool {
         || profile_dir.join("Default").join("Cookies").is_file()
 }
 
-/// Single source of truth for locating a browser profile's on-disk storage folder or `.zip` archive.
-pub fn resolve_profile_storage(id: &str, data_dir: &str) -> ProfileStorageLocation {
-    let base_rel = get_browsers_base_path_sync(data_dir);
-    let root = PathBuf::from(data_dir).join(&base_rel);
+/// Resolves storage using pre-fetched `base_rel` and `ssot_profiles_dir` to avoid repeated disk reads.
+pub fn resolve_profile_storage_with_base(
+    id: &str,
+    data_dir: &str,
+    base_rel: &str,
+    ssot_profiles_dir: &Path,
+) -> ProfileStorageLocation {
+    let root = PathBuf::from(data_dir).join(base_rel);
     let data_profile_dir = root.join(id);
     let zip_path = root.join(format!("{}.zip", id));
-    let ssot_dir = browser::BrowserProfile::default_profiles_dir().join(id);
+    let ssot_dir = ssot_profiles_dir.join(id);
 
     if data_profile_dir.is_dir() {
         let has_cookies_db = has_cookies_db_in_dir(&data_profile_dir);
@@ -100,6 +104,29 @@ pub fn resolve_profile_storage(id: &str, data_dir: &str) -> ProfileStorageLocati
             has_cookies_db: false,
         }
     }
+}
+
+/// Single source of truth for locating a browser profile's on-disk storage folder or `.zip` archive.
+pub fn resolve_profile_storage(id: &str, data_dir: &str) -> ProfileStorageLocation {
+    let base_rel = get_browsers_base_path_sync(data_dir);
+    let ssot_profiles_dir = browser::BrowserProfile::default_profiles_dir();
+    resolve_profile_storage_with_base(id, data_dir, &base_rel, &ssot_profiles_dir)
+}
+
+/// Resolves the storage directory path, persistence mode (`"dir" | "zip" | "missing"`),
+/// and whether a Chromium Cookies database or non-empty archive exists on disk using pre-fetched base paths.
+pub fn inspect_profile_storage_with_base(
+    id: &str,
+    data_dir: &str,
+    base_rel: &str,
+    ssot_profiles_dir: &Path,
+) -> (String, String, bool) {
+    let loc = resolve_profile_storage_with_base(id, data_dir, base_rel, ssot_profiles_dir);
+    (
+        loc.dir.to_string_lossy().to_string(),
+        loc.mode.as_str().to_string(),
+        loc.has_cookies_db,
+    )
 }
 
 /// Resolves the storage directory path, persistence mode (`"dir" | "zip" | "missing"`),

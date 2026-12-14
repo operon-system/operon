@@ -146,6 +146,10 @@ pub async fn batch_patch_browsers(
     let (records, mut skipped, errors, settings) = state
         .db
         .write(move |db| {
+            let tx = db
+                .raw_conn()
+                .unchecked_transaction()
+                .map_err(|e| ApiError::DatabaseError(e.to_string()))?;
             let mut updated_records = Vec::new();
             let mut skipped_list = Vec::new();
             let mut error_list = Vec::new();
@@ -171,6 +175,8 @@ pub async fn batch_patch_browsers(
                     }),
                 }
             }
+            tx.commit()
+                .map_err(|e| ApiError::DatabaseError(e.to_string()))?;
             Ok((updated_records, skipped_list, error_list, settings))
         })
         .await?;
@@ -182,15 +188,33 @@ pub async fn batch_patch_browsers(
         .await
         .clone();
 
-    let mut sys = sysinfo::System::new();
-    sys.refresh_processes(sysinfo::ProcessesToUpdate::All, false);
+    let candidate_pids: Vec<sysinfo::Pid> = records
+        .iter()
+        .filter_map(|rec| registry_snapshot.get(&rec.id).copied())
+        .map(sysinfo::Pid::from_u32)
+        .collect();
+    let live_pid_set = if candidate_pids.is_empty() {
+        std::collections::HashSet::new()
+    } else {
+        tokio::task::spawn_blocking(move || {
+            let mut sys = sysinfo::System::new();
+            sys.refresh_processes(sysinfo::ProcessesToUpdate::Some(&candidate_pids), false);
+            candidate_pids
+                .into_iter()
+                .filter(|pid| sys.process(*pid).is_some())
+                .map(|pid| pid.as_u32())
+                .collect::<std::collections::HashSet<u32>>()
+        })
+        .await
+        .unwrap_or_default()
+    };
 
     let mut updated = Vec::with_capacity(records.len());
     for rec in records {
         emit_browser_event(&state, "update", &rec.id, &rec.workspace_id, None);
         let is_running = registry_snapshot
             .get(&rec.id)
-            .is_some_and(|&pid| sys.process(sysinfo::Pid::from_u32(pid)).is_some())
+            .is_some_and(|pid| live_pid_set.contains(pid))
             || connected_snapshot.contains(&rec.id);
         let sess = sessions_snapshot.get(&rec.id);
         updated.push(build_browser_response(
@@ -299,6 +323,10 @@ pub async fn batch_create_browsers(
         .write(move |db| {
             let ws_id = resolve_workspace_id_in_db(db, requested_ws.as_deref())?;
             validate_proxy_in_workspace(db, proxy_id.as_deref(), &ws_id)?;
+            let tx = db
+                .raw_conn()
+                .unchecked_transaction()
+                .map_err(|e| ApiError::DatabaseError(e.to_string()))?;
             let empty_vec: Vec<String> = Vec::new();
             let mut inserted = Vec::with_capacity(planned.len());
 
@@ -331,6 +359,8 @@ pub async fn batch_create_browsers(
                 }
             }
 
+            tx.commit()
+                .map_err(|e| ApiError::DatabaseError(e.to_string()))?;
             let settings = db.settings().get_settings().unwrap_or_default();
             Ok((inserted, settings, ws_id))
         })

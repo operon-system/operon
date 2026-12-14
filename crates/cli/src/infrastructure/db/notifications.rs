@@ -150,14 +150,16 @@ impl<'a> SqliteNotificationRepository<'a> {
                 .conn
                 .execute("UPDATE notifications SET is_read = 1 WHERE is_read = 0", []);
         }
-        let mut updated = 0_usize;
-        for id in ids {
-            updated += self.conn.execute(
-                "UPDATE notifications SET is_read = 1 WHERE id = ?1 AND is_read = 0",
-                params![id],
-            )?;
+        if ids.is_empty() {
+            return Ok(0);
         }
-        Ok(updated)
+        let placeholders: Vec<String> = (1..=ids.len()).map(|i| format!("?{i}")).collect();
+        let sql = format!(
+            "UPDATE notifications SET is_read = 1 WHERE is_read = 0 AND id IN ({})",
+            placeholders.join(", ")
+        );
+        self.conn
+            .execute(&sql, rusqlite::params_from_iter(ids.iter()))
     }
 
     pub fn delete_many(&self, ids: &[String]) -> Result<usize> {

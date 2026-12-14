@@ -245,6 +245,41 @@ impl<'a> SqliteBrowserRepository<'a> {
     pub fn get_latest_browser_activities(
         &self,
     ) -> Result<std::collections::HashMap<String, BrowserActivityLog>> {
+        self.get_latest_browser_activities_for_workspace(None)
+    }
+
+    pub fn get_latest_browser_activities_for_workspace(
+        &self,
+        workspace_id: Option<&str>,
+    ) -> Result<std::collections::HashMap<String, BrowserActivityLog>> {
+        let ws = workspace_id.map(str::trim).filter(|s| !s.is_empty());
+        let mut map = std::collections::HashMap::new();
+        if let Some(ws_id) = ws {
+            let mut stmt = self.conn.prepare(
+                r#"
+                SELECT l.id, l.browser_id, l.event_type, l.title, l.url, l.detail, l.tab_count, l.created_at
+                FROM browser_activity_logs l
+                INNER JOIN (
+                    SELECT a.browser_id,
+                           COALESCE(
+                               MAX(CASE WHEN a.event_type = 'page_visit' THEN a.id END),
+                               MAX(a.id)
+                           ) AS target_id
+                    FROM browser_activity_logs a
+                    INNER JOIN browsers b ON b.id = a.browser_id
+                    WHERE b.workspace_id = ?1 AND b.deleted_at IS NULL
+                    GROUP BY a.browser_id
+                ) latest ON latest.target_id = l.id
+                "#,
+            )?;
+            let rows = stmt.query_map(params![ws_id], map_profile_activity_row)?;
+            for row in rows {
+                let item = row?;
+                map.insert(item.browser_id.clone(), item);
+            }
+            return Ok(map);
+        }
+
         let mut stmt = self.conn.prepare(
             r#"
             SELECT l.id, l.browser_id, l.event_type, l.title, l.url, l.detail, l.tab_count, l.created_at
@@ -261,7 +296,6 @@ impl<'a> SqliteBrowserRepository<'a> {
             "#,
         )?;
         let rows = stmt.query_map([], map_profile_activity_row)?;
-        let mut map = std::collections::HashMap::new();
         for row in rows {
             let item = row?;
             map.insert(item.browser_id.clone(), item);

@@ -50,13 +50,16 @@ pub(crate) fn seal_opt_proxy_uri(
     })
 }
 
-pub(crate) fn build_browser_response(
+pub(crate) fn build_browser_response_with_context(
     p: Browser,
     settings: &BrowsersSettings,
     is_running: bool,
     session: Option<&browser::BrowserSession>,
     disk_size_bytes: Option<u64>,
     data_dir: &str,
+    base_rel: &str,
+    ssot_profiles_dir: &std::path::Path,
+    proxy_store: &crate::core::secrets::SecretStore,
 ) -> BrowserResponse {
     let default_for_workspace = settings.get_default_profile_for(&p.workspace_id);
     let is_default = default_for_workspace == Some(p.id.as_str())
@@ -67,13 +70,17 @@ pub(crate) fn build_browser_response(
         fp.seed = Some(deterministic_seed_for_profile(&p.id));
     }
 
-    let proxy_store = crate::core::secrets::SecretStore::for_data_dir(data_dir);
     let redacted_proxy = p
         .proxy
         .as_deref()
         .map(|raw| proxy_store.redact_stored_proxy_uri(raw));
     let (resolved_dir, storage_mode, has_cookies_db) =
-        crate::core::browser::archive::inspect_profile_storage(&p.id, data_dir);
+        crate::core::browser::archive::inspect_profile_storage_with_base(
+            &p.id,
+            data_dir,
+            base_rel,
+            ssot_profiles_dir,
+        );
     let user_data_dir = session
         .map(|s| s.user_data_dir.clone())
         .unwrap_or(resolved_dir);
@@ -113,6 +120,30 @@ pub(crate) fn build_browser_response(
     }
 }
 
+pub(crate) fn build_browser_response(
+    p: Browser,
+    settings: &BrowsersSettings,
+    is_running: bool,
+    session: Option<&browser::BrowserSession>,
+    disk_size_bytes: Option<u64>,
+    data_dir: &str,
+) -> BrowserResponse {
+    let base_rel = crate::core::browser::archive::get_browsers_base_path_sync(data_dir);
+    let ssot_profiles_dir = browser::BrowserProfile::default_profiles_dir();
+    let proxy_store = crate::core::secrets::SecretStore::for_data_dir(data_dir);
+    build_browser_response_with_context(
+        p,
+        settings,
+        is_running,
+        session,
+        disk_size_bytes,
+        data_dir,
+        &base_rel,
+        &ssot_profiles_dir,
+        &proxy_store,
+    )
+}
+
 pub(crate) fn apply_persisted_last_activity(
     resp: &mut BrowserResponse,
     log: Option<&BrowserActivityLog>,
@@ -141,6 +172,10 @@ pub(crate) async fn enrich_live_activity(state: &AppState, resp: &mut BrowserRes
     let Some(port) = resp.debugging_port.filter(|&p| p > 0) else {
         return;
     };
+    let prev_url = resp.active_url.clone();
+    let prev_title = resp.active_title.clone();
+    let prev_tabs = resp.tab_count;
+
     let Ok(targets) = browser::CdpConnection::list_page_targets(port).await else {
         return;
     };
@@ -178,6 +213,12 @@ pub(crate) async fn enrich_live_activity(state: &AppState, resp: &mut BrowserRes
             .map(str::trim)
             .filter(|s| !s.is_empty())
             .map(str::to_string);
+        if resp.active_url == prev_url
+            && resp.active_title == prev_title
+            && resp.tab_count == prev_tabs
+        {
+            return;
+        }
         let browser_id = resp.id.clone();
         let url_clone = resp.active_url.clone();
         let title_clone = resp.active_title.clone();

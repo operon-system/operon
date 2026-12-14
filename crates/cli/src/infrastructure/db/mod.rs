@@ -245,9 +245,16 @@ impl OperonDbPool {
         }
 
         let readers = self.readers.clone();
-        let idx = self.next_reader.fetch_add(1, Ordering::Relaxed) % readers.len();
+        let start = self.next_reader.fetch_add(1, Ordering::Relaxed) % readers.len();
         tokio::task::spawn_blocking(move || {
-            let db = readers[idx]
+            let n = readers.len();
+            for offset in 0..n {
+                let slot = (start + offset) % n;
+                if let Ok(db) = readers[slot].try_lock() {
+                    return f(&db);
+                }
+            }
+            let db = readers[start]
                 .lock()
                 .map_err(|_| ApiError::Internal("SQLite reader lock poisoned".to_string()))?;
             f(&db)
