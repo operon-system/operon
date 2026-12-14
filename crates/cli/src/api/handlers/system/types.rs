@@ -1,3 +1,4 @@
+pub use crate::core::error::SystemResponse;
 pub use crate::core::system::monitors::{DisplayMonitorInfo, DisplayRect};
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
@@ -8,17 +9,6 @@ use utoipa::ToSchema;
 pub struct SystemMonitorsResponse {
     /// Connected physical and logical monitor rectangles (primary first)
     pub monitors: Vec<DisplayMonitorInfo>,
-}
-
-#[derive(Serialize, ToSchema)]
-#[serde(rename_all = "camelCase")]
-#[schema(example = json!({"success": true, "message": "Operation completed successfully"}))]
-/// General system action response
-pub struct SystemResponse {
-    /// Whether the system operation succeeded
-    pub success: bool,
-    /// Result description message
-    pub message: String,
 }
 
 #[derive(Serialize, Deserialize, ToSchema)]

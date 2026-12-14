@@ -5,6 +5,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 pub mod access_tokens;
+pub mod browser_activity;
 pub mod browsers;
 pub mod chat;
 pub mod jobs;

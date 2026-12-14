@@ -1,4 +1,5 @@
 pub mod history;
+mod parsers;
 pub mod runner;
 pub mod scanner;
 

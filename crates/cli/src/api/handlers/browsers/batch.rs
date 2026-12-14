@@ -1,14 +1,26 @@
-use super::crud::{PreparedBrowserPatch, apply_prepared_patch_in_db, perform_delete_browser};
+pub use super::mutations::BatchTagsMode;
+use super::mutations::{
+    PreparedBrowserPatch, apply_prepared_patch_in_db, normalize_startup_urls,
+    perform_delete_browser, resolve_profile_fingerprint_and_locale, seal_validated_proxy,
+    trim_opt_str, validate_optional_proxy_id, validate_proxy_in_workspace,
+};
 use super::types::{
-    BrowserResponse, PatchBrowserRequest, build_browser_response, emit_browser_event,
+    BatchCreateBrowsersRequest, BatchCreateBrowsersResponse, BrowserResponse, PatchBrowserRequest,
+    build_browser_response, emit_browser_event,
 };
 use crate::AppState;
 use crate::core::browser::manager::browser_registry;
-use crate::core::browser::profile_config::is_valid_id;
+use crate::core::browser::profile_config::{
+    is_valid_id, normalize_extensions, normalize_tags, resolve_workspace_id_in_db, validate_name,
+    validate_optional_workspace_id,
+};
+use crate::core::browser::randomizer::normalize_os_platform;
 use crate::core::error::ApiError;
+use crate::infrastructure::db::CreateBrowserRecord;
 use axum::extract::{Json, State};
 use browser::connected_browsers;
 use serde::{Deserialize, Serialize};
+use serde_json::json;
 use utoipa::ToSchema;
 
 #[derive(Deserialize, ToSchema)]
@@ -78,15 +90,6 @@ pub async fn batch_delete_browsers(
 }
 
 const MAX_BATCH_PATCH_IDS: usize = 500;
-
-#[derive(Debug, Serialize, Deserialize, ToSchema, Clone, Copy, PartialEq, Eq, Default)]
-#[serde(rename_all = "snake_case")]
-pub enum BatchTagsMode {
-    #[default]
-    Replace,
-    Append,
-    Remove,
-}
 
 #[derive(Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
@@ -205,5 +208,151 @@ pub async fn batch_patch_browsers(
         updated,
         skipped,
         errors,
+    }))
+}
+
+#[utoipa::path(
+    tag = "Browsers",
+    post,
+    path = "/api/v1/browsers/batch",
+    operation_id = "batch_create_browsers",
+    summary = "Batch create randomized browser profiles",
+    description = "Generates 1 to 50 isolated profiles on the backend with consistent OS, hardware, User-Agent, and locale matrices.",
+    request_body = BatchCreateBrowsersRequest,
+    responses(
+        (status = 200, description = "Batch browser profiles created", body = BatchCreateBrowsersResponse),
+        (status = 400, description = "Invalid count, OS platform, preset, or proxyId", body = crate::core::error::ApiErrorResponse),
+        (status = 500, description = "Database write error", body = crate::core::error::ApiErrorResponse)
+    )
+)]
+pub async fn batch_create_browsers(
+    State(state): State<AppState>,
+    Json(req): Json<BatchCreateBrowsersRequest>,
+) -> Result<Json<BatchCreateBrowsersResponse>, ApiError> {
+    if req.count == 0 || req.count > 50 {
+        return Err(ApiError::BadRequest(
+            "Batch count must be between 1 and 50".to_string(),
+        ));
+    }
+
+    let requested_os = normalize_os_platform(req.os_platform.as_deref())?;
+    let requested_ws = validate_optional_workspace_id(req.workspace_id.as_deref())?;
+    let proxy_id = validate_optional_proxy_id(req.proxy_id.as_deref())?;
+    let group_name =
+        trim_opt_str(req.group_name.as_deref()).unwrap_or_else(|| "default".to_string());
+    let name_prefix =
+        trim_opt_str(req.name_prefix.as_deref()).unwrap_or_else(|| "Profile".to_string());
+    let tags = normalize_tags(req.tags.as_deref().unwrap_or(&[]));
+    let extensions = normalize_extensions(req.extensions.as_deref().unwrap_or(&[]));
+    let startup_urls = normalize_startup_urls(req.startup_urls).unwrap_or_default();
+    let runtime_version = trim_opt_str(req.runtime_version.as_deref());
+    let requested_lang = trim_opt_str(req.lang.as_deref()).filter(|s| s != "__auto__");
+    let requested_tz = trim_opt_str(req.timezone.as_deref()).filter(|s| s != "__auto__");
+
+    let mut sealed_proxies = Vec::new();
+    if proxy_id.is_none()
+        && let Some(raw_proxies) = req.proxies.as_deref()
+    {
+        for entry in raw_proxies {
+            if let (_, Some(sealed)) = seal_validated_proxy(&state.config.data_dir, Some(entry))? {
+                sealed_proxies.push(sealed);
+            }
+        }
+    }
+
+    let stamp = &uuid::Uuid::new_v4().simple().to_string()[..4];
+
+    let mut planned = Vec::with_capacity(req.count as usize);
+    for idx in 0..req.count {
+        let id = format!("prf_{}", &uuid::Uuid::new_v4().simple().to_string()[..12]);
+        let name = format!("{name_prefix} {stamp}-{}", idx + 1);
+        let validated_name = validate_name(&name)?;
+
+        let assigned_proxy = if proxy_id.is_none() && !sealed_proxies.is_empty() {
+            Some(sealed_proxies[(idx as usize) % sealed_proxies.len()].clone())
+        } else {
+            None
+        };
+        let has_proxy = proxy_id.is_some() || assigned_proxy.is_some();
+        let fp_overrides = crate::infrastructure::db::FingerprintConfig {
+            lang: requested_lang.clone(),
+            webrtc_mode: req.webrtc_mode.clone(),
+            ..Default::default()
+        };
+        let (user_agent, timezone, fp) = resolve_profile_fingerprint_and_locale(
+            &validated_name,
+            req.preset.as_deref(),
+            requested_os.clone(),
+            None,
+            requested_tz.clone(),
+            None,
+            has_proxy,
+            Some(fp_overrides),
+            true,
+        )?;
+
+        planned.push((id, validated_name, user_agent, timezone, assigned_proxy, fp));
+    }
+
+    let (records, settings, workspace_id) = state
+        .db
+        .write(move |db| {
+            let ws_id = resolve_workspace_id_in_db(db, requested_ws.as_deref())?;
+            validate_proxy_in_workspace(db, proxy_id.as_deref(), &ws_id)?;
+            let empty_vec: Vec<String> = Vec::new();
+            let mut inserted = Vec::with_capacity(planned.len());
+
+            for (id, name, ua, tz, assigned_proxy, fp) in &planned {
+                db.browsers()
+                    .create_browser_record(&CreateBrowserRecord {
+                        id,
+                        workspace_id: &ws_id,
+                        name,
+                        group_name: Some(&group_name),
+                        tags: Some(&tags),
+                        user_agent: ua.as_deref(),
+                        timezone: tz.as_deref(),
+                        proxy: assigned_proxy.as_deref(),
+                        proxy_id: proxy_id.as_deref(),
+                        extensions: Some(&extensions),
+                        fingerprint_config: Some(fp),
+                        startup_flags: Some(&empty_vec),
+                        startup_urls: Some(&startup_urls),
+                        runtime_version: runtime_version.as_deref(),
+                    })
+                    .map_err(|e| ApiError::DatabaseError(e.to_string()))?;
+
+                if let Some(rec) = db
+                    .browsers()
+                    .get_browser(id)
+                    .map_err(|e| ApiError::DatabaseError(e.to_string()))?
+                {
+                    inserted.push(rec);
+                }
+            }
+
+            let settings = db.settings().get_settings().unwrap_or_default();
+            Ok((inserted, settings, ws_id))
+        })
+        .await?;
+
+    let created: Vec<BrowserResponse> = records
+        .into_iter()
+        .map(|b| build_browser_response(b, &settings, false, None, None, &state.config.data_dir))
+        .collect();
+    let count = created.len();
+
+    emit_browser_event(
+        &state,
+        "batch_created",
+        "batch",
+        &workspace_id,
+        Some(json!({ "count": count })),
+    );
+
+    Ok(Json(BatchCreateBrowsersResponse {
+        success: true,
+        count,
+        created,
     }))
 }

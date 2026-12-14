@@ -1,10 +1,11 @@
 use crate::AppState;
-pub(crate) use crate::core::browser::lifecycle::{cleanup_profile_disk, is_browser_running};
+pub(crate) use crate::core::browser::lifecycle::{
+    cleanup_profile_disk, emit_browser_event, is_browser_running,
+};
 use crate::core::browser::profile_config::deterministic_seed_for_profile;
 use crate::core::models::settings::BrowsersSettings;
 use crate::infrastructure::db::{Browser, BrowserActivityLog, FingerprintConfig};
 use serde::{Deserialize, Deserializer, Serialize};
-use serde_json::json;
 use utoipa::ToSchema;
 
 pub(crate) fn deserialize_some<'de, T, D>(deserializer: D) -> Result<Option<T>, D::Error>
@@ -194,27 +195,6 @@ pub(crate) async fn enrich_live_activity(state: &AppState, resp: &mut BrowserRes
             })
             .await;
     }
-}
-
-pub(crate) fn emit_browser_event(
-    state: &AppState,
-    action: &str,
-    id: &str,
-    workspace_id: &str,
-    extra: Option<serde_json::Value>,
-) {
-    let mut payload = json!({
-        "type": "browser_changed",
-        "action": action,
-        "id": id,
-        "workspaceId": workspace_id,
-    });
-    if let (Some(obj), Some(serde_json::Value::Object(ext))) = (payload.as_object_mut(), extra) {
-        for (k, v) in ext {
-            obj.insert(k, v);
-        }
-    }
-    let _ = state.tx.send(payload.to_string());
 }
 
 #[derive(Debug, Serialize, Deserialize, ToSchema, Clone)]

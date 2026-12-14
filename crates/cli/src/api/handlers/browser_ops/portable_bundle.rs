@@ -2,8 +2,9 @@ use super::cdp_ephemeral::{
     launch_ephemeral_cdp_op, prepare_cookie_profile_archive, resolve_profile_sandbox_dir,
 };
 use crate::AppState;
-use crate::api::handlers::browsers::{BrowserResponse, build_browser_response, emit_browser_event};
+use crate::api::handlers::browsers::{BrowserResponse, build_browser_response};
 use crate::core::browser::archive::{resolve_profile_storage, zip_browser_folder};
+use crate::core::browser::lifecycle::emit_browser_event;
 use crate::core::browser::portable_bundle::{ExportedBundleBytes, pack_portable_bundle};
 use crate::core::browser::profile_config::{
     is_valid_id, resolve_workspace_id_in_db, validate_name, validate_optional_workspace_id,

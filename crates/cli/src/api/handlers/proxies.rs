@@ -2,7 +2,7 @@ use crate::AppState;
 use crate::core::browser::profile_config::{
     is_valid_id, normalize_tags, resolve_workspace_id_in_db, validate_optional_workspace_id,
 };
-use crate::core::error::ApiError;
+use crate::core::error::{ApiError, SystemResponse};
 use crate::infrastructure::db::{
     CreateProxyRecord, PatchProxyRecord, ProxyRecord, parse_bulk_proxy_lines,
 };
@@ -364,12 +364,12 @@ pub async fn patch_proxy(
     operation_id = "delete_proxy",
     summary = "Delete a proxy pool entry",
     params(("id" = String, Path, description = "Proxy identifier")),
-    responses((status = 200, description = "Deleted", body = crate::api::handlers::system::SystemResponse))
+    responses((status = 200, description = "Deleted", body = SystemResponse))
 )]
 pub async fn delete_proxy(
     State(state): State<AppState>,
     Path(id): Path<String>,
-) -> Result<Json<crate::api::handlers::system::SystemResponse>, ApiError> {
+) -> Result<Json<SystemResponse>, ApiError> {
     if !is_valid_id(&id) {
         return Err(ApiError::BadRequest("Invalid proxy ID".to_string()));
     }
@@ -389,7 +389,7 @@ pub async fn delete_proxy(
         })
         .await?;
     emit_proxy_event(&state, "delete", &id, &workspace_id);
-    Ok(Json(crate::api::handlers::system::SystemResponse {
+    Ok(Json(SystemResponse {
         success: true,
         message: "Proxy deleted".to_string(),
     }))

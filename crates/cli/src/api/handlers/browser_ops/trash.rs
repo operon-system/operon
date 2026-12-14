@@ -1,5 +1,6 @@
 use crate::AppState;
-use crate::api::handlers::browsers::{BrowserResponse, build_browser_response, emit_browser_event};
+use crate::api::handlers::browsers::{BrowserResponse, build_browser_response};
+use crate::core::browser::lifecycle::emit_browser_event;
 use crate::core::browser::profile_config::is_valid_id;
 use crate::core::error::ApiError;
 use axum::extract::{Json, Path, Query, State};

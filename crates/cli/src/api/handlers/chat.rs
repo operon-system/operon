@@ -1,5 +1,5 @@
 use crate::AppState;
-use crate::core::error::ApiError;
+use crate::core::error::{ApiError, SystemResponse};
 use crate::infrastructure::db::{ChatEngineSettingsRecord, StoredChatThreadSummary};
 use axum::{
     Json,
@@ -86,14 +86,14 @@ pub async fn get_chat_workspace(
     summary = "Update active chat thread or AI engine settings in SQLite",
     request_body = UpdateChatWorkspaceRequest,
     responses(
-        (status = 200, description = "Updated chat metadata", body = super::system::SystemResponse),
+        (status = 200, description = "Updated chat metadata", body = SystemResponse),
         (status = 500, description = "Database write error", body = crate::core::error::ApiErrorResponse)
     )
 )]
 pub async fn update_chat_workspace(
     State(state): State<AppState>,
     Json(req): Json<UpdateChatWorkspaceRequest>,
-) -> Result<Json<super::system::SystemResponse>, ApiError> {
+) -> Result<Json<SystemResponse>, ApiError> {
     state
         .db
         .write(move |db| {
@@ -107,7 +107,7 @@ pub async fn update_chat_workspace(
             Ok(())
         })
         .await?;
-    Ok(Json(super::system::SystemResponse {
+    Ok(Json(SystemResponse {
         success: true,
         message: "Chat workspace saved".to_string(),
     }))
@@ -174,7 +174,7 @@ pub async fn get_chat_thread_state(
     summary = "Save persisted TanStack AI message state for a thread in SQLite",
     request_body = SaveChatThreadStateRequest,
     responses(
-        (status = 200, description = "Thread state saved", body = super::system::SystemResponse),
+        (status = 200, description = "Thread state saved", body = SystemResponse),
         (status = 500, description = "Database write error", body = crate::core::error::ApiErrorResponse)
     )
 )]
@@ -182,7 +182,7 @@ pub async fn save_chat_thread_state(
     State(state): State<AppState>,
     Path(id): Path<String>,
     Json(req): Json<SaveChatThreadStateRequest>,
-) -> Result<Json<super::system::SystemResponse>, ApiError> {
+) -> Result<Json<SystemResponse>, ApiError> {
     state
         .db
         .write(move |db| {
@@ -191,7 +191,7 @@ pub async fn save_chat_thread_state(
             Ok(())
         })
         .await?;
-    Ok(Json(super::system::SystemResponse {
+    Ok(Json(SystemResponse {
         success: true,
         message: "Chat thread state saved".to_string(),
     }))
@@ -205,14 +205,14 @@ pub async fn save_chat_thread_state(
     params(("id" = String, Path, description = "Chat thread ID")),
     summary = "Delete a chat thread and its checkpoints from SQLite",
     responses(
-        (status = 200, description = "Thread deleted", body = super::system::SystemResponse),
+        (status = 200, description = "Thread deleted", body = SystemResponse),
         (status = 500, description = "Database write error", body = crate::core::error::ApiErrorResponse)
     )
 )]
 pub async fn delete_chat_thread(
     State(state): State<AppState>,
     Path(id): Path<String>,
-) -> Result<Json<super::system::SystemResponse>, ApiError> {
+) -> Result<Json<SystemResponse>, ApiError> {
     state
         .db
         .write(move |db| {
@@ -220,7 +220,7 @@ pub async fn delete_chat_thread(
             Ok(())
         })
         .await?;
-    Ok(Json(super::system::SystemResponse {
+    Ok(Json(SystemResponse {
         success: true,
         message: "Chat thread deleted".to_string(),
     }))

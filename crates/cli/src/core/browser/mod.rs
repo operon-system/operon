@@ -4,6 +4,7 @@ pub mod driver_schema;
 pub mod engine_args;
 pub mod grid_bounds;
 pub mod importer;
+pub mod launch;
 pub mod lifecycle;
 pub mod pid_tracker;
 pub mod portable_bundle;

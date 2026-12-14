@@ -1,5 +1,5 @@
 use crate::AppState;
-use crate::api::handlers::browsers::{StartBrowserSessionRequest, launch_browser_session};
+use crate::core::browser::launch::{LaunchSessionParams, launch_browser_session};
 use crate::core::browser::lifecycle::{stop_browser_session, yield_input_sync_for_profiles};
 use crate::core::browser::profile_config::is_valid_id;
 use crate::core::error::ApiError;
@@ -146,7 +146,7 @@ pub async fn inspect_browser_stealth(
         let sess = launch_browser_session(
             &state,
             &id,
-            StartBrowserSessionRequest {
+            LaunchSessionParams {
                 headless: Some(true),
                 start_url: Some("about:blank".to_string()),
                 startup_urls: Some(Vec::new()),

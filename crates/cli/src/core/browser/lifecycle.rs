@@ -29,6 +29,27 @@ pub fn emit_browser_sync_sse_tx(
     );
 }
 
+pub fn emit_browser_event(
+    state: &AppState,
+    action: &str,
+    id: &str,
+    workspace_id: &str,
+    extra: Option<serde_json::Value>,
+) {
+    let mut payload = json!({
+        "type": "browser_changed",
+        "action": action,
+        "id": id,
+        "workspaceId": workspace_id,
+    });
+    if let (Some(obj), Some(serde_json::Value::Object(ext))) = (payload.as_object_mut(), extra) {
+        for (k, v) in ext {
+            obj.insert(k, v);
+        }
+    }
+    let _ = state.tx.send(payload.to_string());
+}
+
 pub fn emit_browser_sync_sse(state: &AppState, snap: &browser::InputSyncStateSnapshot) {
     emit_browser_sync_sse_tx(&state.tx, snap);
 }

@@ -1,6 +1,6 @@
 use super::cdp_ephemeral::require_running_cdp_session;
 use crate::AppState;
-use crate::api::handlers::browsers::validate_startup_url;
+use crate::core::browser::launch::validate_startup_url;
 use crate::core::browser::lifecycle::yield_input_sync_for_profiles;
 use crate::core::browser::profile_config::is_valid_id;
 use crate::core::error::ApiError;

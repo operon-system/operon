@@ -11,6 +11,17 @@ pub struct ApiErrorResponse {
     pub status: u16,
 }
 
+#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+#[schema(example = json!({"success": true, "message": "Operation completed successfully"}))]
+/// General system action response
+pub struct SystemResponse {
+    /// Whether the system operation succeeded
+    pub success: bool,
+    /// Result description message
+    pub message: String,
+}
+
 #[derive(Error, Debug)]
 pub enum ApiError {
     #[error("Not found: {0}")]
