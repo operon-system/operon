@@ -505,6 +505,7 @@ fn map_job_to_local_suite(workflow_id: &str, job_id: &str) -> Option<String> {
     match (workflow_id, job_id) {
         ("ci", "rust-check") => Some("core".to_string()),
         ("ci", "docker-check") => Some("docker".to_string()),
+        ("ci", "secret-scan") => Some("secrets".to_string()),
         ("console-quality", "frontend") => Some("console".to_string()),
         _ => None,
     }

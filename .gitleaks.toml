@@ -2,8 +2,10 @@
 useDefault = true
 
 [allowlist]
-description = "Truncated unit-test JWT placeholder and public Supabase anon key in .rest fixture"
+description = "Truncated unit-test JWT placeholder, public Supabase anon key in .rest fixture, and deterministic unit-test literals"
 regexes = [
   '''eyJhbGciOiJIUzI1NiIsIn\.\.\.''',
   '''eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9\.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImRzd2hhY3NvYXhncGZua2F4bmh6Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTAyOTEzMzcsImV4cCI6MjEwNTg2NzMzN30\.QRdxE3CPCF8CtliOtSUcSFO-jbKi99uM2AKlJgKt6RQ''',
+  '''00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff''',
+  '''dGhlIHNhbXBsZSBub25jZQ==''',
 ]

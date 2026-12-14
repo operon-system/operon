@@ -2,6 +2,7 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { findGitleaksBinary } from './check-secrets.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const HELP = `Usage: node scripts/doctor.mjs [--json] [-h|--help]`;
@@ -51,6 +52,9 @@ function main() {
 
   const gh = runCheck('gh auth status');
   add('gh-auth', gh.ok ? 'OK' : 'WARN', gh.ok ? 'authenticated' : 'not logged in', 'gh auth login');
+
+  const gitleaksBin = findGitleaksBinary();
+  add('gitleaks', gitleaksBin ? 'OK' : 'WARN', gitleaksBin ? 'present' : 'not installed', 'node scripts/check-secrets.mjs');
 
   if (args.includes('--json')) return console.log(JSON.stringify({ checks }, null, 2));
 

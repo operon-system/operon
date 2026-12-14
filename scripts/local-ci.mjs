@@ -28,15 +28,19 @@ const SUITES = {
   console: {
     cwd: path.join(ROOT, 'console'),
     env: { CI: 'true', NO_COLOR: '1', TURBO_OUTPUT_LOGS: 'full' },
-    steps: extractLocalStepsForSuite(SCANNED_WORKFLOWS, 'console') ?? [
-      ['release:check', 'pnpm release:check'],
-      ['check:architecture', 'pnpm check:architecture'],
-      ['check:circular', 'pnpm check:circular'],
-      ['check:type', 'pnpm check:type'],
-      ['lint', 'pnpm lint'],
-      ['check:i18n', 'pnpm check:i18n'],
-      ['test:unit', 'pnpm test:unit'],
-      ['check:dep', 'pnpm check:dep'],
+    steps: [
+      ['lockfile:check', 'pnpm install --frozen-lockfile --lockfile-only --offline'],
+      ...(extractLocalStepsForSuite(SCANNED_WORKFLOWS, 'console') ?? [
+        ['release:check', 'pnpm release:check'],
+        ['check:architecture', 'pnpm check:architecture'],
+        ['check:circular', 'pnpm check:circular'],
+        ['check:type', 'pnpm check:type'],
+        ['lint', 'pnpm lint'],
+        ['check:i18n', 'pnpm check:i18n'],
+        ['test:unit', 'pnpm test:unit'],
+        ['check:dep', 'pnpm check:dep'],
+      ]),
+      ['build:shell', 'pnpm build:shell'],
     ],
   },
   docker: {
@@ -49,9 +53,14 @@ const SUITES = {
     cwd: ROOT,
     steps: [['check:glossary', 'node scripts/check-glossary.mjs']],
   },
+  secrets: {
+    cwd: ROOT,
+    steps: [['check:secrets', 'node scripts/check-secrets.mjs']],
+  },
   vscode: {
     cwd: path.join(ROOT, 'extensions', 'vscode'),
     steps: [
+      ['vscode:sync', 'pnpm install --offline'],
       ['vscode:typecheck', 'pnpm typecheck'],
       ['vscode:build', 'pnpm build'],
       ['vscode:test', 'pnpm test'],
@@ -59,7 +68,7 @@ const SUITES = {
   },
 };
 
-const HELP = `Usage: node scripts/local-ci.mjs <core|console|docker|glossary|vscode|all|logs|scan> [--workflow <id> [--job <id>]] [--install] [--no-cache] [-h|--help]`;
+const HELP = `Usage: node scripts/local-ci.mjs <secrets|glossary|core|console|vscode|docker|all|logs|scan> [--workflow <id> [--job <id>]] [--install] [--no-cache] [-h|--help]`;
 
 function readHistory() {
   try {
@@ -115,9 +124,21 @@ function writeHistory(state) {
       fs.rmSync(path.join(RUNS_DIR, dropped.logFile), { force: true });
     }
   }
+  const serialized = `${JSON.stringify(state, null, 2)}\n`;
   const tmpPath = `${HISTORY_PATH}.tmp.${process.pid}`;
-  fs.writeFileSync(tmpPath, `${JSON.stringify(state, null, 2)}\n`);
-  fs.renameSync(tmpPath, HISTORY_PATH);
+  fs.writeFileSync(tmpPath, serialized);
+  const sleepBuf = new Int32Array(new SharedArrayBuffer(4));
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    try {
+      fs.renameSync(tmpPath, HISTORY_PATH);
+      return;
+    } catch (err) {
+      if (err?.code !== 'EPERM' && err?.code !== 'EBUSY') throw err;
+      Atomics.wait(sleepBuf, 0, 0, 25);
+    }
+  }
+  fs.writeFileSync(HISTORY_PATH, serialized);
+  fs.rmSync(tmpPath, { force: true });
 }
 
 function summarizeRunLogMetrics(logPath) {
@@ -254,6 +275,11 @@ function suiteFingerprint(name, steps) {
         'CONTRIBUTING.md',
         'AGENTS.md',
       ]);
+    } else if (name === 'secrets') {
+      hashFile(hash, path.join(ROOT, '.gitleaks.toml'));
+      hashFile(hash, path.join(ROOT, '.gitleaksignore'));
+      hashFile(hash, path.join(ROOT, 'scripts', 'check-secrets.mjs'));
+      hashGitRepo(hash, ROOT);
     } else if (name === 'vscode') {
       hashGitRepo(hash, ROOT, ['extensions/vscode']);
       hashGitRepo(hash, path.join(ROOT, 'console'), ['packages/sdk']);
@@ -387,24 +413,35 @@ async function main() {
       process.exit(2);
     }
     const jobs = extractRunnableJobs(wf, jobFlag);
-    if (jobs.length === 0) {
+    const mappedFallbackJobs = wf.jobs
+      .filter((j) => (!jobFlag || j.id === jobFlag) && j.localSuite && SUITES[j.localSuite])
+      .filter((j) => !jobs.some((rj) => rj.id === j.id))
+      .map((j) => ({
+        cwdRel: j.workingDirectory ?? null,
+        id: j.id,
+        localSuite: j.localSuite,
+        name: j.name,
+        steps: SUITES[j.localSuite].steps,
+      }));
+    const allJobs = [...jobs, ...mappedFallbackJobs];
+    if (allJobs.length === 0) {
       console.error(`No locally runnable jobs in workflow: ${workflowFlag}`);
       process.exit(2);
     }
     meta = {
       jobId: jobFlag,
-      target: jobs.length === 1 && jobs[0].localSuite ? jobs[0].localSuite : wf.id,
+      target: allJobs.length === 1 && allJobs[0].localSuite ? allJobs[0].localSuite : wf.id,
       title: jobFlag ? `${wf.name} (${jobFlag})` : wf.name,
       workflowId: wf.id,
     };
-    executionPlan = jobs.map((job) => {
+    executionPlan = allJobs.map((job) => {
       const suiteKey = job.localSuite || job.id;
       const baseSuite = SUITES[suiteKey];
       return {
         cwd: baseSuite?.cwd ?? (job.cwdRel ? path.join(ROOT, job.cwdRel) : ROOT),
         env: baseSuite?.env ?? (job.cwdRel === 'console' ? SUITES.console.env : undefined),
         name: suiteKey,
-        steps: job.steps,
+        steps: baseSuite?.steps ?? job.steps,
       };
     });
   } else {
@@ -413,7 +450,7 @@ async function main() {
       console.error(HELP);
       process.exit(2);
     }
-    const queue = target === 'all' ? ['glossary', 'core', 'console', 'vscode', 'docker'] : [target];
+    const queue = target === 'all' ? ['secrets', 'glossary', 'core', 'console', 'vscode', 'docker'] : [target];
     const matchedWf = target === 'all'
       ? null
       : SCANNED_WORKFLOWS.find((w) => w.id === target || w.jobs.some((j) => j.localSuite === target));
@@ -427,7 +464,7 @@ async function main() {
     executionPlan = queue.map((name) => {
       const suite = SUITES[name];
       const steps = name === 'console' && withInstall
-        ? [['pnpm install', 'pnpm install --frozen-lockfile'], ...suite.steps]
+        ? [['pnpm install', 'pnpm install --frozen-lockfile'], ...suite.steps.filter(([label]) => label !== 'lockfile:check')]
         : suite.steps;
       return { cwd: suite.cwd, env: suite.env, name, steps };
     });
