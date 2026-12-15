@@ -3101,6 +3101,70 @@
         }
       }
     },
+    "/api/v1/chat/recall": {
+      "get": {
+        "tags": [
+          "Chat"
+        ],
+        "summary": "Search persisted chat threads and message bodies via SQLite FTS5",
+        "operationId": "recall_chat_threads",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "workspaceId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Ranked matching threads and snippets",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatRecallResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Database query error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/chat/threads": {
       "post": {
         "tags": [
@@ -3429,6 +3493,198 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/HealthResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/memory": {
+      "get": {
+        "tags": [
+          "Chat"
+        ],
+        "summary": "List bounded memory entries and character budget usage for a workspace",
+        "operationId": "list_workspace_memories",
+        "parameters": [
+          {
+            "name": "workspaceId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Workspace memory list and budget",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceMemoryListResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid workspace ID",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Chat"
+        ],
+        "summary": "Save a bounded memory note in local SQLite for a workspace",
+        "operationId": "create_workspace_memory",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateWorkspaceMemoryRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Saved workspace memory entry",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceMemoryRecord"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid memory entry",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Workspace memory budget exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/memory/{id}": {
+      "put": {
+        "tags": [
+          "Chat"
+        ],
+        "summary": "Update or pin a workspace memory entry in local SQLite",
+        "operationId": "update_workspace_memory",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Workspace memory ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateWorkspaceMemoryRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Updated workspace memory entry",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceMemoryRecord"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Memory entry not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Workspace memory budget exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Chat"
+        ],
+        "summary": "Delete a workspace memory entry from local SQLite",
+        "operationId": "delete_workspace_memory",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Workspace memory ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Memory entry deleted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SystemResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Memory entry not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
                 }
               }
             }
@@ -3825,6 +4081,265 @@
         }
       }
     },
+    "/api/v1/skills": {
+      "get": {
+        "tags": [
+          "Chat"
+        ],
+        "summary": "List workspace skill metadata for progressive disclosure and FTS5 discovery",
+        "operationId": "list_skills",
+        "parameters": [
+          {
+            "name": "workspaceId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "enabledOnly",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "boolean",
+                "null"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Workspace skill catalog",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkillListResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Database query error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Chat"
+        ],
+        "summary": "Create or refine a workspace SKILL.md file and index it in local SQLite FTS5",
+        "operationId": "save_skill",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveSkillRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Saved workspace skill record",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkillRecord"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid skill payload",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/skills/{id}": {
+      "get": {
+        "tags": [
+          "Chat"
+        ],
+        "summary": "Load full SKILL.md content by ID or slug on demand",
+        "operationId": "get_skill",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Skill ID or slug",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "workspaceId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "trackUsage",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "boolean",
+                "null"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Full workspace skill record",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkillRecord"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Skill not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "Chat"
+        ],
+        "summary": "Refine an existing workspace skill and increment its version",
+        "operationId": "update_skill",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Skill ID or slug",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateSkillRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Updated workspace skill record",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkillRecord"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Skill not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Chat"
+        ],
+        "summary": "Delete a workspace skill from SQLite and remove its SKILL.md folder",
+        "operationId": "delete_skill",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Skill ID or slug",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Skill deleted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SystemResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Skill not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/system/ci-logs": {
       "get": {
         "tags": [
@@ -4030,47 +4545,6 @@
           },
           "409": {
             "description": "Another CI suite is already running",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiErrorResponse"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/system/db/reset": {
-      "post": {
-        "tags": [
-          "System"
-        ],
-        "summary": "Reset local SQLite tables and re-seed acceptance fixtures",
-        "operationId": "reset_and_seed_db",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/ResetDbRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "Database reset and seeded",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ResetDbResponse"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Invalid workspaceId",
             "content": {
               "application/json": {
                 "schema": {
@@ -6537,6 +7011,52 @@
           }
         }
       },
+      "ChatRecallMatch": {
+        "type": "object",
+        "required": [
+          "threadId",
+          "workspaceId",
+          "title",
+          "snippet",
+          "messageCount",
+          "updatedAt"
+        ],
+        "properties": {
+          "messageCount": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "snippet": {
+            "type": "string"
+          },
+          "threadId": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "updatedAt": {
+            "type": "string"
+          },
+          "workspaceId": {
+            "type": "string"
+          }
+        }
+      },
+      "ChatRecallResponse": {
+        "type": "object",
+        "required": [
+          "matches"
+        ],
+        "properties": {
+          "matches": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ChatRecallMatch"
+            }
+          }
+        }
+      },
       "ChatThreadStateResponse": {
         "type": "object",
         "properties": {
@@ -7291,6 +7811,39 @@
               "string",
               "null"
             ]
+          }
+        }
+      },
+      "CreateWorkspaceMemoryRequest": {
+        "type": "object",
+        "required": [
+          "workspaceId",
+          "content"
+        ],
+        "properties": {
+          "category": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "content": {
+            "type": "string"
+          },
+          "pinned": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "sourceThreadId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "workspaceId": {
+            "type": "string"
           }
         }
       },
@@ -9137,42 +9690,6 @@
           }
         }
       },
-      "ResetDbRequest": {
-        "type": "object",
-        "properties": {
-          "clearAll": {
-            "type": [
-              "boolean",
-              "null"
-            ]
-          },
-          "workspaceId": {
-            "type": [
-              "string",
-              "null"
-            ]
-          }
-        }
-      },
-      "ResetDbResponse": {
-        "type": "object",
-        "required": [
-          "success",
-          "message",
-          "summary"
-        ],
-        "properties": {
-          "message": {
-            "type": "string"
-          },
-          "success": {
-            "type": "boolean"
-          },
-          "summary": {
-            "$ref": "#/components/schemas/SeedSummary"
-          }
-        }
-      },
       "ResourceSettings": {
         "type": "object",
         "properties": {
@@ -9283,6 +9800,56 @@
               "string",
               "null"
             ]
+          },
+          "workspaceId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "SaveSkillRequest": {
+        "type": "object",
+        "required": [
+          "workspaceId",
+          "slug",
+          "name",
+          "body"
+        ],
+        "properties": {
+          "body": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "enabled": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "slug": {
+            "type": "string"
+          },
+          "sourceThreadId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "triggers": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "workspaceId": {
+            "type": "string"
           }
         }
       },
@@ -9330,37 +9897,6 @@
             "minimum": 0
           },
           "store_path": {
-            "type": "string"
-          }
-        }
-      },
-      "SeedSummary": {
-        "type": "object",
-        "required": [
-          "workspaceId",
-          "browsers",
-          "tasks",
-          "jobs",
-          "logs"
-        ],
-        "properties": {
-          "browsers": {
-            "type": "integer",
-            "minimum": 0
-          },
-          "jobs": {
-            "type": "integer",
-            "minimum": 0
-          },
-          "logs": {
-            "type": "integer",
-            "minimum": 0
-          },
-          "tasks": {
-            "type": "integer",
-            "minimum": 0
-          },
-          "workspaceId": {
             "type": "string"
           }
         }
@@ -9444,6 +9980,156 @@
           },
           "success": {
             "type": "boolean"
+          }
+        }
+      },
+      "SkillListResponse": {
+        "type": "object",
+        "required": [
+          "skills"
+        ],
+        "properties": {
+          "skills": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SkillSummary"
+            }
+          }
+        }
+      },
+      "SkillRecord": {
+        "type": "object",
+        "required": [
+          "id",
+          "workspaceId",
+          "slug",
+          "name",
+          "description",
+          "triggers",
+          "body",
+          "enabled",
+          "version",
+          "usageCount",
+          "filePath",
+          "createdAt",
+          "updatedAt"
+        ],
+        "properties": {
+          "body": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "filePath": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "slug": {
+            "type": "string"
+          },
+          "sourceThreadId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "triggers": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "updatedAt": {
+            "type": "string"
+          },
+          "usageCount": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "workspaceId": {
+            "type": "string"
+          }
+        }
+      },
+      "SkillSummary": {
+        "type": "object",
+        "required": [
+          "id",
+          "workspaceId",
+          "slug",
+          "name",
+          "description",
+          "triggers",
+          "enabled",
+          "version",
+          "usageCount",
+          "filePath",
+          "createdAt",
+          "updatedAt"
+        ],
+        "properties": {
+          "createdAt": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "filePath": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "slug": {
+            "type": "string"
+          },
+          "sourceThreadId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "triggers": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "updatedAt": {
+            "type": "string"
+          },
+          "usageCount": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "workspaceId": {
+            "type": "string"
           }
         }
       },
@@ -9748,6 +10434,9 @@
             "type": "string"
           },
           "updatedAt": {
+            "type": "string"
+          },
+          "workspaceId": {
             "type": "string"
           }
         }
@@ -10745,6 +11434,85 @@
           }
         }
       },
+      "UpdateSkillRequest": {
+        "type": "object",
+        "properties": {
+          "body": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "enabled": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "slug": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "sourceThreadId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "triggers": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            }
+          },
+          "workspaceId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "UpdateWorkspaceMemoryRequest": {
+        "type": "object",
+        "properties": {
+          "category": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "content": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "pinned": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          }
+        }
+      },
       "UpdateWorkspaceRequest": {
         "type": "object",
         "properties": {
@@ -10928,6 +11696,71 @@
             "items": {
               "$ref": "#/components/schemas/WorkspaceRecord"
             }
+          }
+        }
+      },
+      "WorkspaceMemoryListResponse": {
+        "type": "object",
+        "required": [
+          "entries",
+          "totalChars",
+          "maxChars"
+        ],
+        "properties": {
+          "entries": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WorkspaceMemoryRecord"
+            }
+          },
+          "maxChars": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "totalChars": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
+      "WorkspaceMemoryRecord": {
+        "type": "object",
+        "required": [
+          "id",
+          "workspaceId",
+          "category",
+          "content",
+          "pinned",
+          "createdAt",
+          "updatedAt"
+        ],
+        "properties": {
+          "category": {
+            "type": "string"
+          },
+          "content": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "pinned": {
+            "type": "boolean"
+          },
+          "sourceThreadId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "updatedAt": {
+            "type": "string"
+          },
+          "workspaceId": {
+            "type": "string"
           }
         }
       },

@@ -2,7 +2,7 @@
 
 Local-only-first, 100% free Core assembly guide and test tracker.
 
-Feature micro-apps (`console/apps/{actions,browsers,chat,system,tasks,workspaces}`) and demo views (`views/dashboard/*`, `views/openapi/*`) stay outside the Core test scope. Markers: `[x]` = passed in this cycle, `[ ]` = blocked, flaky in parallel, or pending live test.
+Feature micro-apps (`console/apps/{actions,browsers,chat,system,tasks,workspaces}`) stay outside the Core test scope. Markers: `[x]` = passed in this cycle, `[ ]` = blocked, flaky in parallel, or pending live test.
 
 ## 1. Visual Core Boundary
 
@@ -66,4 +66,3 @@ pnpm --dir console exec vitest run --dom `
 | `console/apps/actions/` | `@operon/actions` micro-app | `pnpm --dir console exec vitest run --dom apps/actions` |
 | `console/apps/workspaces/` | `@operon/workspaces` micro-app | `pnpm --dir console exec vitest run --dom apps/workspaces` |
 | `console/apps/system/` | `@operon/system` micro-app | `pnpm --dir console exec vitest run --dom apps/system` |
-| `console/apps/workbench/src/views/{dashboard,openapi}/` | Workbench dashboard views and OpenAPI view | `pnpm --dir console exec vitest run --dom apps/workbench/src/views` |

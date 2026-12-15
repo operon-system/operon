@@ -20,26 +20,33 @@ use crate::api::handlers::browsers::{
 };
 use crate::api::handlers::chat::{
     add_chat_checkpoint, create_chat_thread, delete_chat_thread, get_chat_thread_state,
-    get_chat_workspace, save_chat_thread_state, update_chat_workspace,
+    get_chat_workspace, recall_chat_threads, save_chat_thread_state, update_chat_workspace,
 };
 use crate::api::handlers::drivers::{
     cancel_driver_download, delete_driver, get_driver_schema, install_driver, list_drivers,
     use_driver,
 };
 use crate::api::handlers::health::health;
+use crate::api::handlers::memory::{
+    create_workspace_memory, delete_workspace_memory, list_workspace_memories,
+    update_workspace_memory,
+};
 use crate::api::handlers::proxies::{
     batch_import_proxies, create_proxy, delete_proxy, list_proxies, patch_proxy, probe_pool_proxy,
 };
 use crate::api::handlers::secrets::{delete_secret, get_secrets, list_credentials, set_secret};
 use crate::api::handlers::settings::{get_settings, patch_settings, update_settings};
+use crate::api::handlers::skills::{
+    delete_skill, get_skill, list_skills, save_skill, update_skill,
+};
 use crate::api::handlers::sse::sse;
 use crate::api::handlers::system::{
     batch_delete_notifications, clear_notifications, clear_processes, create_workspace,
     delete_all_ci_logs, delete_ci_log_by_id, delete_workspace, get_ci_log_by_id, get_ci_logs,
     get_metrics, get_operator_profile, get_process_output, get_system_info, get_system_monitors,
     kill_browsers, list_notifications, list_processes, list_workspaces, mark_notifications_read,
-    migrate_workspaces, post_ci_run, reset_db, set_notifications_dnd, stop_process,
-    switch_workspace, update_operator_profile, update_workspace, upsert_notification,
+    migrate_workspaces, post_ci_run, set_notifications_dnd, stop_process, switch_workspace,
+    update_operator_profile, update_workspace, upsert_notification,
 };
 use crate::api::handlers::tasks::{
     batch_delete_tasks, bulk_update_tasks, create_task, delete_task, list_tasks, patch_task,
@@ -86,7 +93,16 @@ use utoipa_swagger_ui::SwaggerUi;
         crate::api::handlers::chat::save_chat_thread_state,
         crate::api::handlers::chat::delete_chat_thread,
         crate::api::handlers::chat::add_chat_checkpoint,
-        crate::api::handlers::system::reset_db,
+        crate::api::handlers::chat::recall_chat_threads,
+        crate::api::handlers::skills::list_skills,
+        crate::api::handlers::skills::get_skill,
+        crate::api::handlers::skills::save_skill,
+        crate::api::handlers::skills::update_skill,
+        crate::api::handlers::skills::delete_skill,
+        crate::api::handlers::memory::list_workspace_memories,
+        crate::api::handlers::memory::create_workspace_memory,
+        crate::api::handlers::memory::update_workspace_memory,
+        crate::api::handlers::memory::delete_workspace_memory,
         crate::api::handlers::system::list_workspaces,
         crate::api::handlers::system::create_workspace,
         crate::api::handlers::system::update_workspace,
@@ -207,9 +223,6 @@ use utoipa_swagger_ui::SwaggerUi;
             crate::api::handlers::system::DeleteWorkspaceResponse,
             crate::api::handlers::system::MigrateWorkspacesRequest,
             crate::api::handlers::browsers::AutoDetectBrowsersRequest,
-            crate::infrastructure::db::SeedSummary,
-            crate::api::handlers::system::ResetDbRequest,
-            crate::api::handlers::system::ResetDbResponse,
             crate::infrastructure::db::FingerprintConfig,
             crate::infrastructure::db::BrowserActivityLog,
             crate::api::handlers::browsers::BrowserActivityListResponse,
@@ -304,6 +317,17 @@ use utoipa_swagger_ui::SwaggerUi;
             crate::api::handlers::chat::ChatThreadStateResponse,
             crate::api::handlers::chat::AddChatCheckpointRequest,
             crate::api::handlers::chat::ChatCheckpointsResponse,
+            crate::infrastructure::db::ChatRecallMatch,
+            crate::api::handlers::chat::ChatRecallResponse,
+            crate::infrastructure::db::SkillSummary,
+            crate::infrastructure::db::SkillRecord,
+            crate::api::handlers::skills::SkillListResponse,
+            crate::api::handlers::skills::SaveSkillRequest,
+            crate::api::handlers::skills::UpdateSkillRequest,
+            crate::infrastructure::db::WorkspaceMemoryRecord,
+            crate::infrastructure::db::WorkspaceMemoryListResponse,
+            crate::api::handlers::memory::CreateWorkspaceMemoryRequest,
+            crate::api::handlers::memory::UpdateWorkspaceMemoryRequest,
             crate::core::models::settings::BrowsersSettings,
             crate::core::models::settings::UpdateBrowsersSettingsRequest
         )
@@ -369,7 +393,6 @@ pub fn create_router(state: crate::AppState) -> Router {
             post(batch_delete_notifications),
         )
         .route("/system/notifications/dnd", put(set_notifications_dnd))
-        .route("/system/db/reset", post(reset_db))
         .route(
             "/system/workspaces",
             get(list_workspaces).post(create_workspace),
@@ -496,6 +519,20 @@ pub fn create_router(state: crate::AppState) -> Router {
                 .delete(delete_chat_thread),
         )
         .route("/chat/threads/{id}/checkpoints", post(add_chat_checkpoint))
+        .route("/chat/recall", get(recall_chat_threads))
+        .route("/skills", get(list_skills).post(save_skill))
+        .route(
+            "/skills/{id}",
+            get(get_skill).put(update_skill).delete(delete_skill),
+        )
+        .route(
+            "/memory",
+            get(list_workspace_memories).post(create_workspace_memory),
+        )
+        .route(
+            "/memory/{id}",
+            put(update_workspace_memory).delete(delete_workspace_memory),
+        )
         .route_layer(axum::middleware::from_fn_with_state(
             state.clone(),
             crate::api::middleware::require_gateway_auth,
@@ -616,7 +653,7 @@ mod tests {
             .clone()
             .oneshot(
                 Request::builder()
-                    .uri("/api/v1/system/db/reset")
+                    .uri("/api/v1/system/workspaces")
                     .method("POST")
                     .header("Authorization", "Bearer wrong-token")
                     .body(axum::body::Body::empty())
@@ -1204,5 +1241,228 @@ mod tests {
             })
             .await
             .unwrap();
+    }
+
+    #[tokio::test]
+    async fn test_skills_memory_and_chat_recall_roundtrip() {
+        let mut state = create_test_state();
+        let tmp_dir = std::env::temp_dir().join(format!("opn-api-skill-{}", uuid::Uuid::new_v4()));
+        let mut cfg = (*state.config).clone();
+        cfg.data_dir = tmp_dir.to_string_lossy().to_string();
+        state.config = std::sync::Arc::new(cfg);
+
+        let app = create_router(state.clone());
+
+        use axum::http::{Request, StatusCode};
+        use tower::ServiceExt;
+
+        // 1. Invalid slug is rejected (400)
+        let bad_skill = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/skills")
+                    .header("content-type", "application/json")
+                    .body(axum::body::Body::from(
+                        r#"{"workspaceId":"ws_default","slug":"../escape","name":"Bad","body":"x"}"#,
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(bad_skill.status(), StatusCode::BAD_REQUEST);
+
+        // 2. Save skill -> creates SKILL.md on disk + FTS5 searchable + refines version 1 -> 2
+        let create_skill = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/skills")
+                    .header("content-type", "application/json")
+                    .body(axum::body::Body::from(
+                        serde_json::json!({
+                            "workspaceId": "ws_default",
+                            "slug": "proxy-audit",
+                            "name": "Proxy Audit",
+                            "description": "Check SOCKS5 IP before launch",
+                            "triggers": ["proxy", "audit"],
+                            "body": "## Steps\n1. Probe proxy-eu-04"
+                        })
+                        .to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(create_skill.status(), StatusCode::OK);
+        let s_bytes = axum::body::to_bytes(create_skill.into_body(), 1024 * 64)
+            .await
+            .unwrap();
+        let s_json: serde_json::Value = serde_json::from_slice(&s_bytes).unwrap();
+        assert_eq!(s_json["version"], 1);
+        let skill_id = s_json["id"].as_str().unwrap().to_string();
+        assert!(std::path::Path::new(s_json["filePath"].as_str().unwrap()).exists());
+
+        let refine_skill = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("PUT")
+                    .uri(format!("/api/v1/skills/{skill_id}"))
+                    .header("content-type", "application/json")
+                    .body(axum::body::Body::from(
+                        serde_json::json!({
+                            "body": "## Steps\n1. Probe proxy-eu-04\n2. Enable fail-closed"
+                        })
+                        .to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(refine_skill.status(), StatusCode::OK);
+        let r_bytes = axum::body::to_bytes(refine_skill.into_body(), 1024 * 64)
+            .await
+            .unwrap();
+        let r_json: serde_json::Value = serde_json::from_slice(&r_bytes).unwrap();
+        assert_eq!(r_json["version"], 2);
+
+        let search_skills = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("GET")
+                    .uri("/api/v1/skills?workspaceId=ws_default&q=fail-closed")
+                    .body(axum::body::Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        let ls_bytes = axum::body::to_bytes(search_skills.into_body(), 1024 * 64)
+            .await
+            .unwrap();
+        let ls_json: serde_json::Value = serde_json::from_slice(&ls_bytes).unwrap();
+        assert_eq!(ls_json["skills"].as_array().unwrap().len(), 1);
+        assert!(ls_json["skills"][0].get("body").is_none());
+
+        let load_skill = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("GET")
+                    .uri(format!("/api/v1/skills/{skill_id}?trackUsage=true"))
+                    .body(axum::body::Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        let loaded_bytes = axum::body::to_bytes(load_skill.into_body(), 1024 * 64)
+            .await
+            .unwrap();
+        let loaded_json: serde_json::Value = serde_json::from_slice(&loaded_bytes).unwrap();
+        assert_eq!(loaded_json["usageCount"], 1);
+        assert!(
+            loaded_json["body"]
+                .as_str()
+                .unwrap()
+                .contains("fail-closed")
+        );
+
+        // 3. FTS5 cross-session chat recall matches body text even when title omits it
+        let save_chat = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("PUT")
+                    .uri("/api/v1/chat/threads/thread_recall_1")
+                    .header("content-type", "application/json")
+                    .body(axum::body::Body::from(
+                        r#"{"workspaceId":"ws_default","title":"Morning Check","state":{"messages":[{"id":"m1","role":"user","parts":[{"type":"text","content":"Verify proxy-eu-04 latency and stealth settings"}]}]}}"#,
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(save_chat.status(), StatusCode::OK);
+
+        let recall = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("GET")
+                    .uri("/api/v1/chat/recall?workspaceId=ws_default&q=proxy-eu-04")
+                    .body(axum::body::Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(recall.status(), StatusCode::OK);
+        let rc_bytes = axum::body::to_bytes(recall.into_body(), 1024 * 64)
+            .await
+            .unwrap();
+        let rc_json: serde_json::Value = serde_json::from_slice(&rc_bytes).unwrap();
+        assert_eq!(rc_json["matches"].as_array().unwrap().len(), 1);
+        assert_eq!(rc_json["matches"][0]["threadId"], "thread_recall_1");
+
+        // 4. Bounded workspace memory enforces 8000 char ceiling with 409 Conflict
+        let big_note = "a".repeat(7900);
+        let m1 = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/memory")
+                    .header("content-type", "application/json")
+                    .body(axum::body::Body::from(
+                        serde_json::json!({
+                            "workspaceId": "ws_default",
+                            "category": "rule",
+                            "content": big_note,
+                            "pinned": true
+                        })
+                        .to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(m1.status(), StatusCode::OK);
+
+        let overflow = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/memory")
+                    .header("content-type", "application/json")
+                    .body(axum::body::Body::from(
+                        serde_json::json!({
+                            "workspaceId": "ws_default",
+                            "category": "fact",
+                            "content": "b".repeat(200)
+                        })
+                        .to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(overflow.status(), StatusCode::CONFLICT);
+
+        let del_skill = app
+            .oneshot(
+                Request::builder()
+                    .method("DELETE")
+                    .uri(format!("/api/v1/skills/{skill_id}"))
+                    .body(axum::body::Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(del_skill.status(), StatusCode::OK);
+
+        let _ = std::fs::remove_dir_all(&tmp_dir);
     }
 }

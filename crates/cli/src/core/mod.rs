@@ -5,5 +5,6 @@ pub mod models;
 pub mod network;
 pub mod process;
 pub mod secrets;
+pub mod skills;
 pub mod system;
 pub mod workflows;

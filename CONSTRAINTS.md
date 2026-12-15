@@ -29,7 +29,7 @@ This document defines the strict architecture boundaries, system rules, and qual
 ## 2. Single Source of Truth (SSOT) & Fail-Fast Rules
 
 ### Invariant S1: Single Local Storage Root
-- Rule: Store system identity files, `browser driver` files, `browser profile` folders, databases, and logs under `~/.operon/` (or `$DATA_DIR/`). Use only the standard directories (`bin/`, `apps/desk/`, `browser/`, `data/`, `logs/`, `system/`).
+- Rule: Store system identity files, `browser driver` files, `browser profile` folders, databases, and logs under `~/.operon/` (or `$DATA_DIR/`). Use only the standard directories (`bin/`, `apps/desk/`, `apps/web/`, `browser/`, `data/`, `logs/`, `system/`).
 - Enforcement:
   - Do not save state in ungrouped root paths (`~/.operon/workflows`), legacy folders (`~/.tq`, `~/.automa`), or scattered temporary files.
 

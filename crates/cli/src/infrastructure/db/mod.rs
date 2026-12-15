@@ -8,12 +8,15 @@ pub mod access_tokens;
 pub mod browser_activity;
 pub mod browsers;
 pub mod chat;
+pub mod fts;
 pub mod jobs;
+pub mod memory;
 pub mod notifications;
 pub mod proxies;
 pub mod schema;
 pub mod seed;
 pub mod settings;
+pub mod skills;
 pub mod tasks;
 pub mod workspaces;
 
@@ -26,14 +29,21 @@ pub use browsers::{
     Browser, BrowserActivityLog, BrowserListQuery, CreateBrowserRecord, FingerprintConfig,
     MAX_BROWSER_ACTIVITY_LOGS_PER_PROFILE, PatchBrowserRecord, SqliteBrowserRepository,
 };
-pub use chat::{ChatEngineSettingsRecord, SqliteChatRepository, StoredChatThreadSummary};
+pub use chat::{
+    ChatEngineSettingsRecord, ChatRecallMatch, SqliteChatRepository, StoredChatThreadSummary,
+};
 pub use jobs::{JobDetails, JobHistoryItem, JobInfo, LogItem, SqliteJobRepository};
+pub use memory::{
+    MAX_WORKSPACE_MEMORY_CHARS, SqliteMemoryRepository, WorkspaceMemoryListResponse,
+    WorkspaceMemoryRecord,
+};
 pub use notifications::{SqliteNotificationRepository, StoredNotification};
 pub use proxies::{
     CreateProxyRecord, PatchProxyRecord, ProxyRecord, SqliteProxyRepository, parse_bulk_proxy_lines,
 };
 pub use seed::{SeedSummary, reset_and_seed};
 pub use settings::{OperatorProfileRecord, SqliteSettingsRepository};
+pub use skills::{SkillRecord, SkillSummary, SqliteSkillRepository, UpsertSkillRecord};
 pub use tasks::{
     BulkUpdateTasksRecord, CreateTaskRecord, SqliteTaskRepository, TaskRecord, UpdateTaskRecord,
 };
@@ -194,6 +204,14 @@ impl OperonDb {
 
     pub fn chat(&self) -> SqliteChatRepository<'_> {
         SqliteChatRepository::new(&self.conn)
+    }
+
+    pub fn skills(&self) -> SqliteSkillRepository<'_> {
+        SqliteSkillRepository::new(&self.conn)
+    }
+
+    pub fn memory(&self) -> SqliteMemoryRepository<'_> {
+        SqliteMemoryRepository::new(&self.conn)
     }
 }
 

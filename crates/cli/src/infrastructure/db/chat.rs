@@ -1,3 +1,4 @@
+use super::fts::{build_fts5_match_query, extract_chat_plain_text};
 use rusqlite::{Connection, OptionalExtension, Result, params};
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
@@ -9,9 +10,22 @@ const CHAT_SETTINGS_KEY: &str = "chat_engine_settings";
 #[serde(rename_all = "camelCase")]
 pub struct StoredChatThreadSummary {
     pub id: String,
+    #[serde(default)]
+    pub workspace_id: String,
     pub title: String,
     pub message_count: usize,
     pub created_at: String,
+    pub updated_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct ChatRecallMatch {
+    pub thread_id: String,
+    pub workspace_id: String,
+    pub title: String,
+    pub snippet: String,
+    pub message_count: usize,
     pub updated_at: String,
 }
 
@@ -54,6 +68,25 @@ pub struct SqliteChatRepository<'a> {
     conn: &'a Connection,
 }
 
+fn sync_thread_fts(
+    conn: &Connection,
+    thread_id: &str,
+    workspace_id: &str,
+    title: &str,
+    body_text: &str,
+) -> Result<()> {
+    conn.execute(
+        "DELETE FROM chat_threads_fts WHERE thread_id = ?1",
+        params![thread_id],
+    )?;
+    conn.execute(
+        "INSERT INTO chat_threads_fts (thread_id, workspace_id, title, body_text)
+         VALUES (?1, ?2, ?3, ?4)",
+        params![thread_id, workspace_id, title, body_text],
+    )?;
+    Ok(())
+}
+
 impl<'a> SqliteChatRepository<'a> {
     pub fn new(conn: &'a Connection) -> Self {
         Self { conn }
@@ -61,17 +94,60 @@ impl<'a> SqliteChatRepository<'a> {
 
     pub fn list_threads(&self) -> Result<Vec<StoredChatThreadSummary>> {
         let mut stmt = self.conn.prepare(
-            "SELECT id, title, message_count, created_at, updated_at
+            "SELECT id, workspace_id, title, message_count, created_at, updated_at
              FROM chat_threads
              ORDER BY updated_at DESC, rowid DESC",
         )?;
         let rows = stmt.query_map([], |row| {
             Ok(StoredChatThreadSummary {
                 id: row.get(0)?,
-                title: row.get(1)?,
-                message_count: row.get::<_, i64>(2)?.max(0) as usize,
-                created_at: row.get(3)?,
-                updated_at: row.get(4)?,
+                workspace_id: row.get(1)?,
+                title: row.get(2)?,
+                message_count: row.get::<_, i64>(3)?.max(0) as usize,
+                created_at: row.get(4)?,
+                updated_at: row.get(5)?,
+            })
+        })?;
+        rows.collect()
+    }
+
+    pub fn recall_threads(
+        &self,
+        query: &str,
+        workspace_id: Option<&str>,
+        limit: usize,
+    ) -> Result<Vec<ChatRecallMatch>> {
+        let Some(match_expr) = build_fts5_match_query(query) else {
+            return Ok(Vec::new());
+        };
+        let ws_filter = workspace_id.unwrap_or("").trim();
+        let bounded_limit = limit.clamp(1, 50) as i64;
+        let mut stmt = self.conn.prepare(
+            "SELECT f.thread_id, t.workspace_id, t.title,
+                    snippet(chat_threads_fts, 3, '[', ']', ' ... ', 20) AS snippet,
+                    t.message_count, t.updated_at
+             FROM chat_threads_fts f
+             JOIN chat_threads t ON t.id = f.thread_id
+             WHERE chat_threads_fts MATCH ?1
+               AND (?2 = '' OR t.workspace_id = ?2 OR t.workspace_id = '')
+             ORDER BY bm25(chat_threads_fts, 2.0, 1.0), t.updated_at DESC
+             LIMIT ?3",
+        )?;
+        let rows = stmt.query_map(params![match_expr, ws_filter, bounded_limit], |row| {
+            let snippet_raw: String = row.get(3)?;
+            let title: String = row.get(2)?;
+            let snippet = if snippet_raw.trim().is_empty() {
+                title.clone()
+            } else {
+                snippet_raw
+            };
+            Ok(ChatRecallMatch {
+                thread_id: row.get(0)?,
+                workspace_id: row.get(1)?,
+                title,
+                snippet,
+                message_count: row.get::<_, i64>(4)?.max(0) as usize,
+                updated_at: row.get(5)?,
             })
         })?;
         rows.collect()
@@ -145,21 +221,42 @@ impl<'a> SqliteChatRepository<'a> {
     }
 
     pub fn create_thread(&self, summary: &StoredChatThreadSummary) -> Result<()> {
-        self.conn.execute(
-            "INSERT INTO chat_threads (id, title, message_count, state_json, checkpoints_json, created_at, updated_at)
-             VALUES (?1, ?2, ?3, '{\"messages\":[]}', '[]', ?4, ?5)
+        let tx = self.conn.unchecked_transaction()?;
+        tx.execute(
+            "INSERT INTO chat_threads (id, workspace_id, title, message_count, state_json, checkpoints_json, created_at, updated_at)
+             VALUES (?1, ?2, ?3, ?4, '{\"messages\":[]}', '[]', ?5, ?6)
              ON CONFLICT(id) DO UPDATE SET
+                workspace_id = CASE WHEN excluded.workspace_id != '' THEN excluded.workspace_id ELSE chat_threads.workspace_id END,
                 title = excluded.title,
                 message_count = excluded.message_count,
                 updated_at = excluded.updated_at",
             params![
                 summary.id,
+                summary.workspace_id,
                 summary.title,
                 summary.message_count as i64,
                 summary.created_at,
                 summary.updated_at,
             ],
         )?;
+        let body_text = tx
+            .query_row(
+                "SELECT state_json FROM chat_threads WHERE id = ?1",
+                params![summary.id],
+                |row| row.get::<_, String>(0),
+            )
+            .ok()
+            .and_then(|s| serde_json::from_str::<serde_json::Value>(&s).ok())
+            .map(|v| extract_chat_plain_text(&v))
+            .unwrap_or_default();
+        sync_thread_fts(
+            &tx,
+            &summary.id,
+            &summary.workspace_id,
+            &summary.title,
+            &body_text,
+        )?;
+        tx.commit()?;
         Ok(())
     }
 
@@ -180,6 +277,7 @@ impl<'a> SqliteChatRepository<'a> {
         thread_id: &str,
         state: &serde_json::Value,
         title: Option<&str>,
+        workspace_id: Option<&str>,
     ) -> Result<()> {
         let state_json = serde_json::to_string(state)
             .map_err(|e| rusqlite::Error::ToSqlConversionFailure(Box::new(e)))?;
@@ -192,17 +290,21 @@ impl<'a> SqliteChatRepository<'a> {
             .map(str::trim)
             .filter(|s| !s.is_empty())
             .unwrap_or("New Session");
+        let resolved_ws = workspace_id.unwrap_or("").trim();
 
-        self.conn.execute(
-            "INSERT INTO chat_threads (id, title, message_count, state_json, checkpoints_json, created_at, updated_at)
-             VALUES (?1, ?2, ?3, ?4, '[]', ?5, ?5)
+        let tx = self.conn.unchecked_transaction()?;
+        tx.execute(
+            "INSERT INTO chat_threads (id, workspace_id, title, message_count, state_json, checkpoints_json, created_at, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, '[]', ?6, ?6)
              ON CONFLICT(id) DO UPDATE SET
-                title = COALESCE(?6, chat_threads.title),
+                workspace_id = CASE WHEN ?2 != '' THEN ?2 ELSE chat_threads.workspace_id END,
+                title = COALESCE(?7, chat_threads.title),
                 message_count = excluded.message_count,
                 state_json = excluded.state_json,
                 updated_at = excluded.updated_at",
             params![
                 thread_id,
+                resolved_ws,
                 resolved_title,
                 msg_count,
                 state_json,
@@ -210,6 +312,15 @@ impl<'a> SqliteChatRepository<'a> {
                 title.map(str::trim).filter(|s| !s.is_empty()),
             ],
         )?;
+
+        let (stored_ws, stored_title): (String, String) = tx.query_row(
+            "SELECT workspace_id, title FROM chat_threads WHERE id = ?1",
+            params![thread_id],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )?;
+        let body_text = extract_chat_plain_text(state);
+        sync_thread_fts(&tx, thread_id, &stored_ws, &stored_title, &body_text)?;
+        tx.commit()?;
         Ok(())
     }
 
@@ -238,8 +349,8 @@ impl<'a> SqliteChatRepository<'a> {
         let now = chrono::Utc::now().to_rfc3339();
 
         self.conn.execute(
-            "INSERT INTO chat_threads (id, title, message_count, state_json, checkpoints_json, created_at, updated_at)
-             VALUES (?1, 'New Session', 0, '{\"messages\":[]}', ?2, ?3, ?3)
+            "INSERT INTO chat_threads (id, workspace_id, title, message_count, state_json, checkpoints_json, created_at, updated_at)
+             VALUES (?1, '', 'New Session', 0, '{\"messages\":[]}', ?2, ?3, ?3)
              ON CONFLICT(id) DO UPDATE SET checkpoints_json = excluded.checkpoints_json, updated_at = excluded.updated_at",
             params![thread_id, json, now],
         )?;
@@ -248,9 +359,13 @@ impl<'a> SqliteChatRepository<'a> {
     }
 
     pub fn delete_thread(&self, thread_id: &str) -> Result<bool> {
-        let deleted = self
-            .conn
-            .execute("DELETE FROM chat_threads WHERE id = ?1", params![thread_id])?;
+        let tx = self.conn.unchecked_transaction()?;
+        tx.execute(
+            "DELETE FROM chat_threads_fts WHERE thread_id = ?1",
+            params![thread_id],
+        )?;
+        let deleted = tx.execute("DELETE FROM chat_threads WHERE id = ?1", params![thread_id])?;
+        tx.commit()?;
         Ok(deleted > 0)
     }
 }

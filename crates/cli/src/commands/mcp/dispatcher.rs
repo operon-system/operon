@@ -1,7 +1,7 @@
 use serde_json::{Value, json};
 
 use super::protocol::JsonRpcResponse;
-use super::tools::{browser, logs, status, tree};
+use super::tools::{browser, logs, skills_memory, status, tree};
 
 pub async fn handle_tools_call(id: Option<Value>, params: Option<Value>) -> JsonRpcResponse {
     let p = match params {
@@ -14,8 +14,15 @@ pub async fn handle_tools_call(id: Option<Value>, params: Option<Value>) -> Json
     let tool_name = p.get("name").and_then(|v| v.as_str()).unwrap_or("");
     let arguments = p.get("arguments").cloned().unwrap_or(json!({}));
 
-    if browser::is_browser_mcp_tool(tool_name) {
-        return match browser::execute_browser_tool(tool_name, &arguments).await {
+    if browser::is_browser_mcp_tool(tool_name)
+        || skills_memory::is_skills_memory_mcp_tool(tool_name)
+    {
+        let res = if browser::is_browser_mcp_tool(tool_name) {
+            browser::execute_browser_tool(tool_name, &arguments).await
+        } else {
+            skills_memory::execute_skills_memory_tool(tool_name, &arguments).await
+        };
+        return match res {
             Ok(content) => JsonRpcResponse::ok(
                 id,
                 json!({

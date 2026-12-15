@@ -164,6 +164,7 @@ pub fn init_db(conn: &Connection) -> Result<()> {
 
         CREATE TABLE IF NOT EXISTS chat_threads (
             id TEXT PRIMARY KEY,
+            workspace_id TEXT NOT NULL DEFAULT '',
             title TEXT NOT NULL DEFAULT 'New Session',
             message_count INTEGER NOT NULL DEFAULT 0,
             state_json TEXT NOT NULL DEFAULT '{"messages":[]}',
@@ -174,6 +175,60 @@ pub fn init_db(conn: &Connection) -> Result<()> {
 
         CREATE INDEX IF NOT EXISTS idx_chat_threads_updated
             ON chat_threads(updated_at DESC);
+
+        CREATE VIRTUAL TABLE IF NOT EXISTS chat_threads_fts USING fts5(
+            thread_id UNINDEXED,
+            workspace_id UNINDEXED,
+            title,
+            body_text,
+            tokenize='unicode61'
+        );
+
+        CREATE TABLE IF NOT EXISTS skills (
+            id TEXT PRIMARY KEY,
+            workspace_id TEXT NOT NULL,
+            slug TEXT NOT NULL,
+            name TEXT NOT NULL,
+            description TEXT NOT NULL DEFAULT '',
+            triggers_json TEXT NOT NULL DEFAULT '[]',
+            body TEXT NOT NULL DEFAULT '',
+            enabled INTEGER NOT NULL DEFAULT 1,
+            version INTEGER NOT NULL DEFAULT 1,
+            usage_count INTEGER NOT NULL DEFAULT 0,
+            source_thread_id TEXT,
+            file_path TEXT NOT NULL,
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL,
+            UNIQUE(workspace_id, slug)
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_skills_workspace
+            ON skills(workspace_id, enabled, updated_at DESC);
+
+        CREATE VIRTUAL TABLE IF NOT EXISTS skills_fts USING fts5(
+            skill_id UNINDEXED,
+            workspace_id UNINDEXED,
+            slug,
+            name,
+            description,
+            triggers_text,
+            body,
+            tokenize='unicode61'
+        );
+
+        CREATE TABLE IF NOT EXISTS workspace_memories (
+            id TEXT PRIMARY KEY,
+            workspace_id TEXT NOT NULL,
+            category TEXT NOT NULL DEFAULT 'fact' CHECK (category IN ('fact', 'preference', 'rule')),
+            content TEXT NOT NULL,
+            source_thread_id TEXT,
+            pinned INTEGER NOT NULL DEFAULT 0,
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_workspace_memories_workspace
+            ON workspace_memories(workspace_id, pinned DESC, updated_at DESC);
 
         "#,
     )?;
@@ -338,6 +393,60 @@ pub fn init_db(conn: &Connection) -> Result<()> {
                     rusqlite::params![fp_json, id],
                 )?;
             }
+        }
+        tx.commit()?;
+    }
+
+    let mut chat_stmt = conn.prepare("PRAGMA table_info(chat_threads)")?;
+    let chat_cols = chat_stmt
+        .query_map([], |row| row.get::<_, String>(1))?
+        .filter_map(Result::ok)
+        .collect::<Vec<String>>();
+    drop(chat_stmt);
+
+    if !chat_cols.iter().any(|c| c == "workspace_id") {
+        conn.execute(
+            "ALTER TABLE chat_threads ADD COLUMN workspace_id TEXT NOT NULL DEFAULT ''",
+            [],
+        )?;
+    }
+
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_chat_threads_workspace ON chat_threads(workspace_id, updated_at DESC)",
+        [],
+    )?;
+
+    // Idempotent backfill for existing chat threads absent from FTS5 index.
+    let mut fts_stmt = conn.prepare(
+        "SELECT t.id, t.workspace_id, t.title, t.state_json
+         FROM chat_threads t
+         WHERE NOT EXISTS (SELECT 1 FROM chat_threads_fts f WHERE f.thread_id = t.id)",
+    )?;
+    let missing_fts_rows = fts_stmt
+        .query_map([], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, String>(2)?,
+                row.get::<_, String>(3)?,
+            ))
+        })?
+        .filter_map(Result::ok)
+        .collect::<Vec<_>>();
+    drop(fts_stmt);
+
+    if !missing_fts_rows.is_empty() {
+        let tx = conn.unchecked_transaction()?;
+        for (id, workspace_id, title, state_raw) in missing_fts_rows {
+            let body_text = serde_json::from_str::<serde_json::Value>(&state_raw)
+                .ok()
+                .map(|v| crate::infrastructure::db::fts::extract_chat_plain_text(&v))
+                .unwrap_or_default();
+            tx.execute(
+                "INSERT INTO chat_threads_fts (thread_id, workspace_id, title, body_text)
+                 VALUES (?1, ?2, ?3, ?4)",
+                rusqlite::params![id, workspace_id, title, body_text],
+            )?;
         }
         tx.commit()?;
     }

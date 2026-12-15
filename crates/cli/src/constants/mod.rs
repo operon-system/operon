@@ -60,8 +60,10 @@ pub mod paths {
     pub const FILE_WORKER_PID: &str = "gateway.pid";
     pub const FILE_WORKER_LOG: &str = "gateway.log";
     pub const FILE_WORKER_TOKEN: &str = "gateway.token";
+    pub const FILE_SKILL_MD: &str = "SKILL.md";
 
     pub const DIR_DATA: &str = "data";
+    pub const DIR_SKILLS: &str = "skills";
     pub const DIR_WORKER: &str = "gateway";
     pub const DIR_RUNTIMES: &str = "runtimes";
     pub const DIR_PROFILES: &str = "profiles";

@@ -19,7 +19,6 @@ struct CdpRequest {
 }
 
 #[derive(Deserialize)]
-#[allow(dead_code)]
 struct CdpResponse {
     id: Option<u64>,
     result: Option<Value>,

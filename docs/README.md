@@ -26,6 +26,8 @@ Full lifecycle index and Business-First Spec Standard: [`specs/README.md`](specs
 | | `SPEC-0202` | [`02-platform/02-workspace.md`](specs/02-platform/02-workspace.md) | `implemented` | Multi-workspace project isolation, locked default workspace, and live context switch |
 | | `SPEC-0203` | [`02-platform/03-host-shell-kernel.md`](specs/02-platform/03-host-shell-kernel.md) | `implemented` | Decoupled workbench shell, bottom panel, non-blocking offline tables, and `@operon/kernel` boundary |
 | | `SPEC-0204` | [`02-platform/04-secrets-tokens-and-chat.md`](specs/02-platform/04-secrets-tokens-and-chat.md) | `implemented` | Local secret store, revocable access tokens, and workspace-aware AI chat |
+| | `SPEC-0205` | [`02-platform/05-workspace-skills.md`](specs/02-platform/05-workspace-skills.md) | `implemented` | Portable `SKILL.md` workspace procedures with on-demand disclosure and version refinement |
+| | `SPEC-0206` | [`02-platform/06-sqlite-fts5-memory.md`](specs/02-platform/06-sqlite-fts5-memory.md) | `implemented` | SQLite FTS5 cross-session recall and bounded workspace memory entries |
 | **03. Core Product** | `SPEC-0301` | [`03-core-product/01-browsers.md`](specs/03-core-product/01-browsers.md) | `implemented` | Drivers, profiles, live window/tab control, input sync, stealth audit, proxy tunnels, cookies, and trash |
 | | `SPEC-0302` | [`03-core-product/02-tasks-and-jobs.md`](specs/03-core-product/02-tasks-and-jobs.md) | `implemented` | Workspace task management linked to browser profiles; automated playback deferred |
 | | `SPEC-0303` | [`03-core-product/03-browser-settings.md`](specs/03-core-product/03-browser-settings.md) | `implemented` | Global admission caps, multi-monitor window grid, fail-closed flag, and unified stop cache cleanup |

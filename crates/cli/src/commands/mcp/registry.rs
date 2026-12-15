@@ -356,6 +356,98 @@ pub fn handle_tools_list(id: Option<Value>) -> JsonRpcResponse {
                 "required": ["id", "action"]
             }
         },
+        {
+            "name": "skill_list",
+            "description": "List compact metadata for workspace SKILL.md procedures or search skills via SQLite FTS5.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "workspaceId": { "type": "string" },
+                    "q": { "type": "string" },
+                    "enabledOnly": { "type": "boolean" }
+                }
+            }
+        },
+        {
+            "name": "skill_get",
+            "description": "Load the full body of a workspace SKILL.md procedure by ID or slug on demand.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "id": { "type": "string" },
+                    "workspaceId": { "type": "string" }
+                },
+                "required": ["id"]
+            }
+        },
+        {
+            "name": "skill_save",
+            "description": "Create or refine a workspace SKILL.md procedure after completing a task.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "workspaceId": { "type": "string" },
+                    "slug": { "type": "string" },
+                    "name": { "type": "string" },
+                    "description": { "type": "string" },
+                    "triggers": { "type": "array", "items": { "type": "string" } },
+                    "body": { "type": "string" },
+                    "enabled": { "type": "boolean" },
+                    "sourceThreadId": { "type": "string" }
+                },
+                "required": ["workspaceId", "slug", "name", "body"]
+            }
+        },
+        {
+            "name": "chat_recall",
+            "description": "Search past local chat sessions and message bodies via SQLite FTS5.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "q": { "type": "string" },
+                    "workspaceId": { "type": "string" },
+                    "limit": { "type": "integer" }
+                },
+                "required": ["q"]
+            }
+        },
+        {
+            "name": "memory_list",
+            "description": "List bounded workspace memory entries and remaining character budget.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "workspaceId": { "type": "string" }
+                },
+                "required": ["workspaceId"]
+            }
+        },
+        {
+            "name": "memory_save",
+            "description": "Save a bounded workspace memory entry (fact, preference, or rule) in local SQLite.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "workspaceId": { "type": "string" },
+                    "category": { "type": "string", "enum": ["fact", "preference", "rule"] },
+                    "content": { "type": "string" },
+                    "sourceThreadId": { "type": "string" },
+                    "pinned": { "type": "boolean" }
+                },
+                "required": ["workspaceId", "content"]
+            }
+        },
+        {
+            "name": "memory_delete",
+            "description": "Delete a workspace memory entry by ID.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "id": { "type": "string" }
+                },
+                "required": ["id"]
+            }
+        }
     ]);
 
     JsonRpcResponse::ok(id, json!({ "tools": tools }))
@@ -375,7 +467,7 @@ mod tests {
             .and_then(|r| r.get("tools"))
             .and_then(|v| v.as_array())
             .expect("tools array");
-        assert_eq!(list.len(), 22);
+        assert_eq!(list.len(), 29);
         let mut names = HashSet::new();
         for tool in list {
             let name = tool.get("name").and_then(|v| v.as_str()).unwrap();

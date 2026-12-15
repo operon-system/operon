@@ -1,12 +1,14 @@
 use crate::AppState;
 use crate::core::error::{ApiError, SystemResponse};
-use crate::infrastructure::db::{ChatEngineSettingsRecord, StoredChatThreadSummary};
+use crate::infrastructure::db::{
+    ChatEngineSettingsRecord, ChatRecallMatch, StoredChatThreadSummary,
+};
 use axum::{
     Json,
-    extract::{Path, State},
+    extract::{Path, Query, State},
 };
 use serde::{Deserialize, Serialize};
-use utoipa::ToSchema;
+use utoipa::{IntoParams, ToSchema};
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
@@ -29,6 +31,21 @@ pub struct UpdateChatWorkspaceRequest {
 pub struct SaveChatThreadStateRequest {
     pub state: serde_json::Value,
     pub title: Option<String>,
+    pub workspace_id: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize, IntoParams)]
+#[serde(rename_all = "camelCase")]
+pub struct RecallChatQuery {
+    pub q: String,
+    pub workspace_id: Option<String>,
+    pub limit: Option<usize>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ChatRecallResponse {
+    pub matches: Vec<ChatRecallMatch>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
@@ -186,8 +203,12 @@ pub async fn save_chat_thread_state(
     state
         .db
         .write(move |db| {
-            db.chat()
-                .save_thread_state(&id, &req.state, req.title.as_deref())?;
+            db.chat().save_thread_state(
+                &id,
+                &req.state,
+                req.title.as_deref(),
+                req.workspace_id.as_deref(),
+            )?;
             Ok(())
         })
         .await?;
@@ -195,6 +216,35 @@ pub async fn save_chat_thread_state(
         success: true,
         message: "Chat thread state saved".to_string(),
     }))
+}
+
+#[utoipa::path(
+    tag = "Chat",
+    get,
+    path = "/api/v1/chat/recall",
+    operation_id = "recall_chat_threads",
+    params(RecallChatQuery),
+    summary = "Search persisted chat threads and message bodies via SQLite FTS5",
+    responses(
+        (status = 200, description = "Ranked matching threads and snippets", body = ChatRecallResponse),
+        (status = 500, description = "Database query error", body = crate::core::error::ApiErrorResponse)
+    )
+)]
+pub async fn recall_chat_threads(
+    State(state): State<AppState>,
+    Query(query): Query<RecallChatQuery>,
+) -> Result<Json<ChatRecallResponse>, ApiError> {
+    let matches = state
+        .db
+        .read(move |db| {
+            Ok(db.chat().recall_threads(
+                &query.q,
+                query.workspace_id.as_deref(),
+                query.limit.unwrap_or(15),
+            )?)
+        })
+        .await?;
+    Ok(Json(ChatRecallResponse { matches }))
 }
 
 #[utoipa::path(

@@ -2,10 +2,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 #[derive(Debug, Deserialize)]
-#[allow(dead_code)]
 pub struct JsonRpcRequest {
-    #[serde(default)]
-    pub jsonrpc: String,
     pub id: Option<Value>,
     pub method: String,
     #[serde(default)]
