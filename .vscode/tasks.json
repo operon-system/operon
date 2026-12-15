@@ -152,9 +152,9 @@
       "problemMatcher": []
     },
     {
-      "label": "dev: welcome",
+      "label": "dev: landing",
       "type": "shell",
-      "command": "pnpm dev:welcome",
+      "command": "pnpm dev:landing",
       "options": { "cwd": "${workspaceFolder}/console" },
       "isBackground": true,
       "presentation": { "panel": "dedicated" },

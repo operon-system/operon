@@ -150,7 +150,7 @@ RestartSec=3
 [Install]
 WantedBy=default.target
 EOF
-        systemctl --user gateway-reload
+        systemctl --user daemon-reload
         systemctl --user enable --now operon-gateway.service >/dev/null 2>&1 || "${TARGET_EXE}" gateway start -H 127.0.0.1 -p 8765 -d
     else
         "${TARGET_EXE}" gateway start -H 127.0.0.1 -p 8765 -d
