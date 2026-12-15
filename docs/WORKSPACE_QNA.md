@@ -39,7 +39,7 @@ Deleting a non-default `workspace` requires the exact `slug` in UI or `--yes` in
 | `@operon/workspaces` | `/workspaces` | Workspace Admin | Lists, creates, edits, switches, and deletes workspaces. Locks edit/delete controls on `is_default` rows. |
 | `@operon/actions` | `/actions/runs` | Machine-Global | Runs local CI and reads `~/.operon/logs/ci/` across the machine. |
 | `@operon/system` | `/system/*` | Machine-Global | Manages local `secret` store, `gateway` settings, and host status. Displays `Current Workspace ID` for context. |
-| `apps/shell` Core and Analytics | `/dashboard/analytics` | Host Coordinator | Titlebar, `CommandCenter`, `StatusBar`, and Analytics count workspaces and pair UI with `gateway`. |
+| `apps/workbench` Core and Analytics | `/dashboard/analytics` | Host Coordinator | Titlebar, `CommandCenter`, `StatusBar`, and Analytics count workspaces and pair UI with `gateway`. |
 
 ### Can you move a browser profile to another workspace?
 Yes. In `@operon/browsers`, the Detail Inspector shows `Move to workspace` when two or more workspaces exist. Moving a `browser profile` updates `workspace_id`, unlinks cross-workspace `tasks` (`SPEC-0302`), and updates per-workspace `default_profile`.

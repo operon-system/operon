@@ -40,7 +40,7 @@ const SUITES = {
         ['test:unit', 'pnpm test:unit'],
         ['check:dep', 'pnpm check:dep'],
       ]),
-      ['build:shell', 'pnpm build:shell'],
+      ['build:workbench', 'pnpm build:workbench'],
     ],
   },
   docker: {

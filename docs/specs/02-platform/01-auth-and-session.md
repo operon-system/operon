@@ -35,5 +35,5 @@ Keep CLI, Web Console, Desktop, and editor tools authenticated against the local
 ## 5. Technical Anchors
 
 - **Auth Guard & Token Store:** `crates/cli/src/core/`, `crates/cli/src/api/`.
-- **Console Kernel Auth:** `console/apps/shell/src/kernel/`, `console/apps/system/`.
+- **Console Kernel Auth:** `console/apps/workbench/src/kernel/`, `console/apps/system/`.
 - **Verification:** `node scripts/local-ci.mjs core && node scripts/local-ci.mjs console`.

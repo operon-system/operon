@@ -35,6 +35,6 @@ Keep product domains modular and decoupled so micro-apps evolve independently in
 
 ## 5. Technical Anchors
 
-- **Shell & Kernel:** `console/apps/shell/src/kernel/`, `console/apps/shell/src/layouts/`, `console/apps/shell/src/components/common/`, `console/packages/kernel/`.
+- **Workbench & Kernel:** `console/apps/workbench/src/kernel/`, `console/apps/workbench/src/layouts/`, `console/apps/workbench/src/components/common/`, `console/packages/kernel/`.
 - **Micro-Apps:** `console/apps/{access-tokens,actions,browsers,chat,secrets,system,tasks,workspaces}/src/manifest.ts`.
 - **Verification:** `node scripts/local-ci.mjs console`.

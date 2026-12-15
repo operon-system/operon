@@ -36,5 +36,5 @@ Let operators organize `browser profiles`, `proxy pool` entries, and `tasks` int
 ## 5. Technical Anchors
 
 - **Backend & CLI:** `crates/cli/src/infrastructure/db/`, `crates/cli/src/api/handlers/system/`, `crates/cli/src/commands/workspace.rs`.
-- **Console UI:** `console/apps/shell/src/store/`, `console/apps/workspaces/`.
+- **Console UI:** `console/apps/workbench/src/store/`, `console/apps/workspaces/`.
 - **Verification:** `node scripts/local-ci.mjs core && node scripts/local-ci.mjs console`.

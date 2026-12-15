@@ -35,5 +35,5 @@ Provide one authenticated local gateway (`127.0.0.1:8765`) so CLI, Desktop, Web 
 
 ## 5. Technical Anchors
 
-- **Gateway & Auth:** `crates/cli/src/api/`, `crates/cli/openapi.json`, `console/apps/shell/public/openapi.json`.
+- **Gateway & Auth:** `crates/cli/src/api/`, `crates/cli/openapi.json`, `console/apps/workbench/public/openapi.json`.
 - **Verification:** `node scripts/local-ci.mjs core`.

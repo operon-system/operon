@@ -113,7 +113,7 @@
       "term": "host shell",
       "codeIdentifier": {
         "ts": "shell",
-        "package": "@operon/shell"
+        "package": "@operon/workbench"
       },
       "definition": "Main web and Desktop app frame that renders navigation, layouts, and micro-apps."
     },

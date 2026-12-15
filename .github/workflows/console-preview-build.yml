@@ -31,7 +31,7 @@ jobs:
         with:
           save-cache: ${{ github.ref == 'refs/heads/main' }}
       - name: Build preview without release signing credentials
-        working-directory: console/apps/shell
+        working-directory: console/apps/workbench
         env:
           OPERON_SKIP_WINRES: '1'
         shell: pwsh
