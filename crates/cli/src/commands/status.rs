@@ -1,7 +1,7 @@
 use crate::config::AppConfig;
 use crate::ui::{
-    OutputFormat, TabularRow, badge_ready, badge_unreachable, badge_warn,
-    create_network_topology_card, create_tabular_card, default_desktop_endpoints, respond_with,
+    OutputFormat, TabularRow, badge_ready, badge_unreachable, badge_warn, create_tabular_card,
+    respond_with,
 };
 use std::path::PathBuf;
 
@@ -80,7 +80,7 @@ pub async fn show_dashboard(format: OutputFormat) -> Result<(), Box<dyn std::err
         TabularRow::new(
             "Gateway HTTP API",
             format!("127.0.0.1:{}", port),
-            "Local Gateway Gateway",
+            "Local Gateway",
             gateway_status,
         ),
         TabularRow::new(
@@ -207,35 +207,6 @@ pub async fn show_dashboard(format: OutputFormat) -> Result<(), Box<dyn std::err
         72,
     );
 
-    // 4. NETWORK GATEWAY
-    let git_port = 1080;
-    let primary_ssh_port = 2222;
-    let http_port = 8118;
-    let (git_active, ssh_active, http_active) = tokio::join!(
-        crate::core::network::probe_port_async(git_port),
-        crate::core::network::probe_port_async(primary_ssh_port),
-        crate::core::network::probe_port_async(http_port),
-    );
-    let endpoints = default_desktop_endpoints(
-        git_port,
-        git_active,
-        http_port,
-        http_active,
-        primary_ssh_port,
-        ssh_active,
-        None,
-    );
-    let mut gateway_card = create_network_topology_card(
-        "NETWORK GATEWAY",
-        &endpoints,
-        Some("Manage with 'tunnel status' or 'tunnel on'"),
-    );
-    if git_active || ssh_active || http_active {
-        gateway_card.with_badge(badge_ready("CONNECTED"));
-    } else {
-        gateway_card.with_badge(badge_unreachable("DISCONNECTED"));
-    }
-
     let payload = serde_json::json!({
         "ecosystem": "operon",
         "mode": "local",
@@ -251,11 +222,6 @@ pub async fn show_dashboard(format: OutputFormat) -> Result<(), Box<dyn std::err
             "executable_path": browser_status.executable_path,
             "pinned_version": browser_status.pinned_version,
             "size_mb": browser_status.size_mb
-        },
-        "gateway": {
-            "git_1080": git_active,
-            "ssh_2222": ssh_active,
-            "http_8118": http_active
         }
     });
 
@@ -273,7 +239,6 @@ pub async fn show_dashboard(format: OutputFormat) -> Result<(), Box<dyn std::err
         system_card.print();
         gateway_card.print();
         browser_card.print();
-        gateway_card.print();
         crate::ui::prompt::clack_outro("Run 'opn tui' for full-screen live dashboard.");
     })
 }

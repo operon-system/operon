@@ -1,5 +1,5 @@
 use super::{
-    active_gateway_base_url, gateway_request_json, encode_query_component, fetch_gateway_browsers,
+    active_gateway_base_url, encode_query_component, fetch_gateway_browsers, gateway_request_json,
     resolve_gateway_browser,
 };
 use base64::Engine;

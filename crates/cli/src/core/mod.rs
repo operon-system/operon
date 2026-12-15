@@ -1,6 +1,6 @@
 pub mod browser;
-pub mod gateway_auth;
 pub mod error;
+pub mod gateway_auth;
 pub mod models;
 pub mod network;
 pub mod process;

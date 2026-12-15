@@ -1,5 +1,5 @@
 use crate::commands::browser::{
-    active_gateway_base_url, gateway_request_json, encode_query_component,
+    active_gateway_base_url, encode_query_component, gateway_request_json,
 };
 use crate::core::browser::profile_config::is_valid_id;
 use serde_json::{Value, json};

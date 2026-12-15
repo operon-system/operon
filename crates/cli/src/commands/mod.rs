@@ -1,10 +1,10 @@
 pub mod browser;
 pub mod code;
-pub mod gateway;
 pub mod desk;
 pub mod dev;
 pub mod doctor;
 pub mod env_cmd;
+pub mod gateway;
 pub mod git;
 pub mod mcp;
 pub mod port;

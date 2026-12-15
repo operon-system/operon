@@ -61,15 +61,11 @@ pub async fn handle(
                 if is_interactive_tty() && !json_output {
                     clack_intro("opn schema config", "Microservice JSON Schema Definitions");
                     let services = [
-                        (
-                            "gateway",
-                            "Network Gateway & Multi-VPS Mesh (gateway.schema.json)",
-                        ),
+                        ("gateway", "Local Gateway (gateway.schema.json)"),
                         (
                             "browser",
                             "Antidetect Chromium Runtime (browser.schema.json)",
                         ),
-                        ("gateway", "Local Gateway (gateway.schema.json)"),
                         ("system", "Machine Identity (system.schema.json)"),
                     ];
                     let opts: Vec<ClackOption> = services
@@ -376,7 +372,6 @@ fn show_config_overview() {
 
 const GATEWAY_SCHEMA: &str = include_str!("../../schema/config/gateway.schema.json");
 const BROWSER_SCHEMA: &str = include_str!("../../schema/config/browser.schema.json");
-const WORKER_SCHEMA: &str = include_str!("../../schema/config/gateway.schema.json");
 const SYSTEM_SCHEMA: &str = include_str!("../../schema/config/system.schema.json");
 
 pub fn get_dynamic_schema(service: &str) -> Option<String> {
@@ -388,7 +383,6 @@ pub fn get_config_schema(service: &str) -> Option<&'static str> {
     match crate::config::ConfigRegistry::canonical_service(service)? {
         "gateway" => Some(GATEWAY_SCHEMA),
         "browser" => Some(BROWSER_SCHEMA),
-        "gateway" => Some(WORKER_SCHEMA),
         "system" => Some(SYSTEM_SCHEMA),
         _ => None,
     }

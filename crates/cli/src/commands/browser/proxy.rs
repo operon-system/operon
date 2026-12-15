@@ -18,13 +18,13 @@ pub async fn handle_proxy(
                 );
                 let opts = vec![
                     ClackOption::new(
-                        "Probe Local SOCKS5 Gateway (127.0.0.1:1080)",
-                        "Verify SSH dynamic proxy tunnel egress",
+                        "Probe Local SOCKS5 Proxy (127.0.0.1:1080)",
+                        "Verify external SOCKS5 proxy egress on port 1080",
                         "socks5://127.0.0.1:1080",
                     ),
                     ClackOption::new(
-                        "Probe Local HTTP Relay (127.0.0.1:8118)",
-                        "Verify Embedded HTTP-to-SOCKS5 adapter on port 8118",
+                        "Probe Local HTTP Proxy (127.0.0.1:8118)",
+                        "Verify local HTTP proxy endpoint on port 8118",
                         "http://127.0.0.1:8118",
                     ),
                     ClackOption::new(

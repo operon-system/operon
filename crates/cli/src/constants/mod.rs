@@ -4,14 +4,8 @@
 pub mod ports {
     /// Default port for Local Gateway HTTP and WebSocket API server
     pub const DEFAULT_GATEWAY_PORT: u16 = 8765;
-    /// Default SOCKS5 proxy port
-    pub const DEFAULT_SOCKS5_PORT: u16 = 1080;
-    /// Default HTTP gateway proxy port
-    pub const DEFAULT_HTTP_GATEWAY_PORT: u16 = 8118;
     /// Default Chrome DevTools Protocol (CDP) port
     pub const DEFAULT_CDP_PORT: u16 = 9222;
-    /// Default local SSH tunnel port
-    pub const DEFAULT_SSH_TUNNEL_PORT: u16 = 2222;
 }
 
 pub mod protocols {
@@ -24,11 +18,9 @@ pub mod protocols {
 pub mod pillars {
     pub const PILLAR_GATEWAY: &str = "gateway";
     pub const PILLAR_BROWSER: &str = "browser";
-    pub const PILLAR_GATEWAY: &str = "gateway";
     pub const PILLAR_SYSTEM: &str = "system";
 
-    pub const ALL_PILLARS: &[&str] =
-        &[PILLAR_GATEWAY, PILLAR_BROWSER, PILLAR_GATEWAY, PILLAR_SYSTEM];
+    pub const ALL_PILLARS: &[&str] = &[PILLAR_GATEWAY, PILLAR_BROWSER, PILLAR_SYSTEM];
 }
 
 pub mod envs {

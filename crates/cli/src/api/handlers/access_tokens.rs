@@ -9,8 +9,8 @@ use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
 use crate::AppState;
-use crate::core::gateway_auth::generate_access_token;
 use crate::core::error::ApiError;
+use crate::core::gateway_auth::generate_access_token;
 use crate::infrastructure::db::AccessTokenRecord;
 
 #[derive(Debug, Serialize, ToSchema)]

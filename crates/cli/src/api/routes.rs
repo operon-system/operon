@@ -182,7 +182,7 @@ use utoipa_swagger_ui::SwaggerUi;
         )
     ),
     servers(
-        (url = "http://127.0.0.1:8765", description = "Local Gateway Gateway Server")
+        (url = "http://127.0.0.1:8765", description = "Local Gateway Server")
     ),
     components(
         schemas(

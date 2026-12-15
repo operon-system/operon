@@ -30,7 +30,6 @@ pub use response::{
 };
 pub use table::{
     Column, NetworkEndpoint, Table, TabularRow, create_network_topology_card, create_tabular_card,
-    default_desktop_endpoints,
 };
 
 #[cfg(test)]
@@ -39,40 +38,38 @@ mod tests {
 
     #[test]
     fn test_create_network_topology_card_standby() {
-        let endpoints =
-            default_desktop_endpoints(1080, false, 8118, false, 2222, false, Some((8765, false)));
-        assert_eq!(endpoints.len(), 4);
+        let endpoints = [NetworkEndpoint::new(
+            "Gateway API",
+            "127.0.0.1:8765",
+            "Local Gateway (HTTP/SSE/WS)",
+            false,
+        )];
 
-        let card = create_network_topology_card("NETWORK TOPOLOGY & LISTENERS", &endpoints, None);
+        let card = create_network_topology_card("LOCAL GATEWAY LISTENER", &endpoints, None);
         let rendered = card.render();
 
-        assert!(rendered.contains("NETWORK TOPOLOGY & LISTENERS"));
+        assert!(rendered.contains("LOCAL GATEWAY LISTENER"));
         assert!(rendered.contains("STANDBY"));
         assert!(rendered.contains("PROTOCOL"));
         assert!(rendered.contains("ENDPOINT"));
         assert!(rendered.contains("ROLE / TARGET"));
         assert!(rendered.contains("STATUS"));
-        assert!(rendered.contains("SOCKS5"));
-        assert!(rendered.contains("127.0.0.1:1080"));
-        assert!(rendered.contains("Dynamic Proxy (SSH)"));
-        assert!(rendered.contains("HTTP Relay"));
-        assert!(rendered.contains("127.0.0.1:8118"));
-        assert!(rendered.contains("HTTP-to-SOCKS5 (:1080)"));
-        assert!(rendered.contains("TCP Tunnel"));
-        assert!(rendered.contains("127.0.0.1:2222"));
-        assert!(rendered.contains("Local proxy access"));
         assert!(rendered.contains("Gateway API"));
         assert!(rendered.contains("127.0.0.1:8765"));
-        assert!(rendered.contains("Runner Worker (RPC/WS)"));
+        assert!(rendered.contains("Local Gateway (HTTP/SSE/WS)"));
     }
 
     #[test]
     fn test_create_network_topology_card_active() {
-        let endpoints = default_desktop_endpoints(1080, true, 8118, false, 2222, true, None);
-        assert_eq!(endpoints.len(), 3);
+        let endpoints = [NetworkEndpoint::new(
+            "Gateway API",
+            "127.0.0.1:8765",
+            "Local Gateway (HTTP/SSE/WS)",
+            true,
+        )];
 
         let card = create_network_topology_card(
-            "NETWORK GATEWAY & LISTENERS",
+            "LOCAL GATEWAY LISTENER",
             &endpoints,
             Some("Custom footer tip"),
         );

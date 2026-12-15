@@ -5,7 +5,6 @@ use std::time::Instant;
 pub enum ActiveTab {
     Gateway,
     Browser,
-    Gateway,
 }
 
 impl ActiveTab {
@@ -13,15 +12,13 @@ impl ActiveTab {
         match self {
             Self::Gateway => Self::Browser,
             Self::Browser => Self::Gateway,
-            Self::Gateway => Self::Gateway,
         }
     }
 
     pub fn prev(self) -> Self {
         match self {
-            Self::Gateway => Self::Gateway,
-            Self::Browser => Self::Gateway,
             Self::Gateway => Self::Browser,
+            Self::Browser => Self::Gateway,
         }
     }
 
@@ -29,36 +26,6 @@ impl ActiveTab {
         match self {
             Self::Gateway => "[1] GATEWAY",
             Self::Browser => "[2] BROWSER",
-            Self::Gateway => "[3] GATEWAY",
-        }
-    }
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct GatewayState {
-    pub socks5_reachable: bool,
-    pub socks5_port: u16,
-    pub http_reachable: bool,
-    pub http_port: u16,
-    pub ssh_reachable: bool,
-    pub ssh_port: u16,
-    pub default_server: String,
-    pub active_servers: usize,
-    pub total_servers: usize,
-}
-
-impl Default for GatewayState {
-    fn default() -> Self {
-        Self {
-            socks5_reachable: false,
-            socks5_port: 1080,
-            http_reachable: false,
-            http_port: 8118,
-            ssh_reachable: false,
-            ssh_port: 2222,
-            default_server: "my-vps".to_string(),
-            active_servers: 0,
-            total_servers: 1,
         }
     }
 }
@@ -104,7 +71,6 @@ impl Default for RunnerState {
 #[derive(Debug, Clone)]
 pub struct TuiState {
     pub active_tab: ActiveTab,
-    pub gateway: GatewayState,
     pub browser: BrowserState,
     pub runner: RunnerState,
     pub status_message: String,
@@ -116,11 +82,9 @@ impl Default for TuiState {
     fn default() -> Self {
         Self {
             active_tab: ActiveTab::Gateway,
-            gateway: GatewayState::default(),
             browser: BrowserState::default(),
             runner: RunnerState::default(),
-            status_message: "Ready. Hotkeys: (b) Toggle Gateway, (r) Refresh, (q) Quit."
-                .to_string(),
+            status_message: "Ready. Hotkeys: (r) Refresh, (k) Kill Browsers, (q) Quit.".to_string(),
             last_tick: Instant::now(),
             tick_count: 0,
         }
@@ -132,33 +96,7 @@ impl TuiState {
         self.tick_count = self.tick_count.wrapping_add(1);
         self.last_tick = Instant::now();
 
-        // 1. Probe Gateway
-        let git_port = 1080;
-        let http_port = 8118;
-        let ssh_port = 2222;
-        let (git_active, http_active, ssh_active) = tokio::join!(
-            crate::core::network::probe_port_async(git_port),
-            crate::core::network::probe_port_async(http_port),
-            crate::core::network::probe_port_async(ssh_port),
-        );
-
-        self.gateway = GatewayState {
-            socks5_reachable: git_active,
-            socks5_port: git_port,
-            http_reachable: http_active,
-            http_port,
-            ssh_reachable: ssh_active,
-            ssh_port,
-            default_server: "my-vps".to_string(),
-            active_servers: if git_active || ssh_active || http_active {
-                1
-            } else {
-                0
-            },
-            total_servers: 1,
-        };
-
-        // 2. Probe Browser Profile Pool
+        // 1. Probe Browser Profile Pool
         let base_dir = crate::core::browser::resolve_data_dir();
         let browser_status = crate::core::browser::resolver::get_runtime_status();
         let sessions = crate::core::browser::pid_tracker::list_sessions(&base_dir, true);

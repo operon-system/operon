@@ -5,8 +5,8 @@ use crate::config::{AppConfig, canonical_dir};
 use crate::core::network::find_executable;
 use crate::core::network::probe_port;
 use crate::ui::{
-    Card, Column, Table, badge_error, badge_ready, badge_warn, create_network_topology_card,
-    default_desktop_endpoints,
+    Card, Column, NetworkEndpoint, Table, badge_error, badge_ready, badge_warn,
+    create_network_topology_card,
 };
 
 pub fn check_tools(missing_actions: &mut Vec<String>) -> (Table, bool) {
@@ -237,8 +237,8 @@ pub fn check_storage_pillars() -> Table {
         ),
         (
             crate::constants::PILLAR_GATEWAY,
-            "operon/gateway (Mesh)",
-            "Multi-VPS mesh configuration (gateway.json), PID locks",
+            "operon/gateway (Gateway)",
+            "Local Gateway configuration (gateway.json) and PID locks",
         ),
     ];
 
@@ -289,30 +289,20 @@ pub fn check_storage_pillars() -> Table {
 
 pub fn check_network_topology() -> Card {
     let app_cfg = AppConfig::load();
-    let runner_port = app_cfg.server_port;
-    let runner_active = probe_port(runner_port);
+    let gateway_port = app_cfg.server_port;
+    let gateway_active = probe_port(gateway_port);
 
-    let git_port = 1080;
-    let git_active = probe_port(git_port);
-    let ssh_port = 2222;
-    let ssh_active = probe_port(ssh_port);
-    let http_port = 8118;
-    let http_active = probe_port(http_port);
-
-    let endpoints = default_desktop_endpoints(
-        git_port,
-        git_active,
-        http_port,
-        http_active,
-        ssh_port,
-        ssh_active,
-        Some((runner_port, runner_active)),
-    );
+    let endpoints = [NetworkEndpoint::new(
+        "Gateway API",
+        format!("127.0.0.1:{gateway_port}"),
+        "Local Gateway (HTTP/SSE/WS)",
+        gateway_active,
+    )];
 
     create_network_topology_card(
-        "NETWORK TOPOLOGY & LISTENERS",
+        "LOCAL GATEWAY LISTENER",
         &endpoints,
-        Some("Tunnels run on demand. Start with 'tunnel on' or 'opn gateway start'"),
+        Some("Manage Local Gateway with 'opn gateway start' or 'opn gateway status'"),
     )
 }
 
@@ -328,7 +318,7 @@ pub fn check_verdict(
         verdict_card.with_badge(badge_ready("ALL SYSTEMS OPERATIONAL"));
         verdict_card
             .add_line("All required ecosystem dependencies and runtimes are properly provisioned.");
-        verdict_card.add_line("Your desktop is ready for isolated antidetect browser sessions, tasks, and gateway meshes.");
+        verdict_card.add_line("Your desktop is ready for isolated antidetect browser sessions, tasks, and the local gateway.");
         verdict_card.with_footer(
             "Tip: Run 'operon' to launch interactive shell, or 'opn status' for dashboard.",
         );

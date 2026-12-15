@@ -1,12 +1,12 @@
 ---
 id: SPEC-0103
-title: Local Gateway Gateway & Live Event Stream
+title: Local Gateway & Live Event Stream
 status: implemented
 updated: 2026-12-10
 depends_on: [SPEC-0102]
 ---
 
-# SPEC-0103: Local Gateway Gateway & Live Event Stream
+# SPEC-0103: Local Gateway & Live Event Stream
 
 ## 1. Purpose
 

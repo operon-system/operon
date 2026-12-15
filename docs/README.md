@@ -20,7 +20,7 @@ Full lifecycle index and Business-First Spec Standard: [`specs/README.md`](specs
 | **01. Foundations** | `SPEC-0100` | [`01-foundations/00-coding-conventions.md`](specs/01-foundations/00-coding-conventions.md) | `implemented` | Canonical terms, Simple English rules, and workspace quality gates |
 | | `SPEC-0101` | [`01-foundations/01-design-system.md`](specs/01-foundations/01-design-system.md) | `implemented` | Consistent visual tokens, compact forms, interactive tables, empty states, and overlay layering |
 | | `SPEC-0102` | [`01-foundations/02-data-and-sync.md`](specs/01-foundations/02-data-and-sync.md) | `implemented` | 100% local SQLite storage and AES-256-GCM encrypted secrets under `~/.operon/` |
-| | `SPEC-0103` | [`01-foundations/03-gateway-gateway.md`](specs/01-foundations/03-gateway-gateway.md) | `implemented` | Single local HTTP gateway (`:8765`), bearer token guard, live SSE events, and PTY terminal WebSocket |
+| | `SPEC-0103` | [`01-foundations/03-local-gateway.md`](specs/01-foundations/03-local-gateway.md) | `implemented` | Single local HTTP gateway (`:8765`), bearer token guard, live SSE events, and PTY terminal WebSocket |
 | | `SPEC-0104` | [`01-foundations/04-operon-sdk.md`](specs/01-foundations/04-operon-sdk.md) | `implemented` | One typed TypeScript client (`@operon/sdk`) matching the local API schema |
 | **02. Platform** | `SPEC-0201` | [`02-platform/01-auth-and-session.md`](specs/02-platform/01-auth-and-session.md) | `implemented` | Single local operator identity with zero remote account or multi-tenant roles |
 | | `SPEC-0202` | [`02-platform/02-workspace.md`](specs/02-platform/02-workspace.md) | `implemented` | Multi-workspace project isolation, locked default workspace, and live context switch |

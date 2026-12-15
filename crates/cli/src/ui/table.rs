@@ -215,47 +215,6 @@ impl NetworkEndpoint {
     }
 }
 
-/// Helper to build standard desktop endpoints for services
-pub fn default_desktop_endpoints(
-    socks5_port: u16,
-    socks5_active: bool,
-    http_port: u16,
-    http_active: bool,
-    ssh_port: u16,
-    ssh_active: bool,
-    runner: Option<(u16, bool)>,
-) -> Vec<NetworkEndpoint> {
-    let mut items = vec![
-        NetworkEndpoint::new(
-            "SOCKS5",
-            format!("127.0.0.1:{socks5_port}"),
-            "Dynamic Proxy (SSH)",
-            socks5_active,
-        ),
-        NetworkEndpoint::new(
-            "HTTP Relay",
-            format!("127.0.0.1:{http_port}"),
-            format!("HTTP-to-SOCKS5 (:{socks5_port})"),
-            http_active,
-        ),
-        NetworkEndpoint::new(
-            "TCP Tunnel",
-            format!("127.0.0.1:{ssh_port}"),
-            "Local proxy access",
-            ssh_active,
-        ),
-    ];
-    if let Some((r_port, r_active)) = runner {
-        items.push(NetworkEndpoint::new(
-            "Gateway API",
-            format!("127.0.0.1:{r_port}"),
-            "Runner Worker (RPC/WS)",
-            r_active,
-        ));
-    }
-    items
-}
-
 /// Represents a row entry in a standardized 4-column tabular card
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TabularRow {
@@ -388,24 +347,7 @@ pub fn create_network_topology_card(
     let dynamic_footer = if let Some(footer) = custom_footer {
         footer.to_string()
     } else {
-        let socks5_active = endpoints
-            .iter()
-            .find(|e| e.protocol == "SOCKS5")
-            .map(|e| e.active)
-            .unwrap_or(false);
-        let http_active = endpoints
-            .iter()
-            .find(|e| e.protocol == "HTTP Relay")
-            .map(|e| e.active)
-            .unwrap_or(false);
-
-        if socks5_active && http_active {
-            "Local egress active for SOCKS5 and HTTP relays".to_string()
-        } else if socks5_active {
-            "SOCKS5 relay active. Run 'opn gateway start --http' to add HTTP relay".to_string()
-        } else {
-            "Tunnels run on demand. Start with 'opn gateway start'".to_string()
-        }
+        "Manage Local Gateway with 'opn gateway start'".to_string()
     };
 
     create_tabular_card(

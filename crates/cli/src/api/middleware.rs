@@ -1,6 +1,6 @@
 use crate::AppState;
-use crate::core::gateway_auth::{ACCESS_TOKEN_PREFIX, constant_time_eq, hash_access_token};
 use crate::core::error::{ApiError, ApiErrorResponse};
+use crate::core::gateway_auth::{ACCESS_TOKEN_PREFIX, constant_time_eq, hash_access_token};
 use crate::infrastructure::db::is_timestamp_expired;
 use axum::Json;
 use axum::extract::{Request, State};

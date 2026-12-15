@@ -337,7 +337,7 @@ pub async fn handle_ext(
                 "Launch command: chrome.exe --load-extension=\"{}\"",
                 load_arg
             ));
-            card.with_footer("Ready to launch and attach to gateway gateway");
+            card.with_footer("Ready to launch and attach to Gateway");
             println!();
             card.print();
             println!();

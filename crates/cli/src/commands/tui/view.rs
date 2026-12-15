@@ -48,7 +48,7 @@ impl TuiView {
 
         // 2. Navigation Tabs (Flat SSOT matching --help)
         crossterm::queue!(stdout, terminal::Clear(terminal::ClearType::UntilNewLine))?;
-        let tabs = [ActiveTab::Gateway, ActiveTab::Browser, ActiveTab::Gateway];
+        let tabs = [ActiveTab::Gateway, ActiveTab::Browser];
         write!(stdout, " ")?;
         for tab in tabs {
             if tab == state.active_tab {
@@ -77,7 +77,6 @@ impl TuiView {
         let rendered_rows = match state.active_tab {
             ActiveTab::Gateway => Self::render_gateway_details(state, width, &mut stdout)?,
             ActiveTab::Browser => Self::render_browser_details(state, width, &mut stdout)?,
-            ActiveTab::Gateway => Self::render_gateway_details(state, width, &mut stdout)?,
         };
 
         // Fill remaining height with blank box rows down to footer
@@ -179,7 +178,7 @@ impl TuiView {
         Self::print_box_line(
             stdout,
             width,
-            "  • opn gateway start  : Start local gateway gateway (:8765)",
+            "  • opn gateway start  : Start local Gateway (:8765)",
         )?;
         count += 1;
         Self::print_box_line(
@@ -274,102 +273,6 @@ impl TuiView {
             stdout,
             width,
             "  • opn browser list   : Inspect registered browser profiles and PIDs",
-        )?;
-        count += 1;
-        Ok(count)
-    }
-
-    fn render_gateway_details(
-        state: &TuiState,
-        width: usize,
-        stdout: &mut io::Stdout,
-    ) -> io::Result<usize> {
-        let mut count = 0;
-        Self::print_box_line(stdout, width, "● NETWORK GATEWAY & MULTI-VPS MESH")?;
-        count += 1;
-        Self::print_box_line(stdout, width, "")?;
-        count += 1;
-        Self::print_box_line(
-            stdout,
-            width,
-            &format!(
-                "  SOCKS5 Dynamic Proxy  : 127.0.0.1:{} -> {}",
-                state.gateway.socks5_port,
-                if state.gateway.socks5_reachable {
-                    "[RUNNING] (Operational)"
-                } else {
-                    "[STOPPED] (Standby)"
-                }
-            ),
-        )?;
-        count += 1;
-        Self::print_box_line(
-            stdout,
-            width,
-            &format!(
-                "  Embedded HTTP Adapter : 127.0.0.1:{} -> {}",
-                state.gateway.http_port,
-                if state.gateway.http_reachable {
-                    "[RUNNING] (Active)"
-                } else {
-                    "[STOPPED] (Standby)"
-                }
-            ),
-        )?;
-        count += 1;
-        Self::print_box_line(
-            stdout,
-            width,
-            &format!(
-                "  SSH Tunnel : 127.0.0.1:{} -> {}",
-                state.gateway.ssh_port,
-                if state.gateway.ssh_reachable {
-                    "[RUNNING] (Tunnel Up)"
-                } else {
-                    "[STOPPED] (Tunnel Down)"
-                }
-            ),
-        )?;
-        count += 1;
-        Self::print_box_line(
-            stdout,
-            width,
-            &format!("  Default Egress Node   : {}", state.gateway.default_server),
-        )?;
-        count += 1;
-        Self::print_box_line(
-            stdout,
-            width,
-            &format!(
-                "  Active Mesh Nodes     : {}/{} server(s) reachable",
-                state.gateway.active_servers, state.gateway.total_servers
-            ),
-        )?;
-        count += 1;
-        Self::print_box_line(stdout, width, "")?;
-        count += 1;
-        Self::print_box_line(
-            stdout,
-            width,
-            "─ COMMANDS & SHORTCUTS ────────────────────────────────────────────────────────",
-        )?;
-        count += 1;
-        Self::print_box_line(
-            stdout,
-            width,
-            "  • 'b' / 'B'         : Start / Stop Operon Gateway tunnel gateways",
-        )?;
-        count += 1;
-        Self::print_box_line(
-            stdout,
-            width,
-            "  • opn gateway status  : Inspect multi-VPS mesh topology and latency",
-        )?;
-        count += 1;
-        Self::print_box_line(
-            stdout,
-            width,
-            "  • opn git <repo> push-gateway : Route git push operations through mesh",
         )?;
         count += 1;
         Ok(count)

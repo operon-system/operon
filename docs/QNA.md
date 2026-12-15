@@ -10,7 +10,7 @@ For deep workspace rules and micro-app scope boundaries, see [`WORKSPACE_QNA.md`
 
 ### Q1. What is Operon and how do its parts work together local-only?
 Operon runs completely on one local machine:
-- **Gateway gateway (`opn gateway`)**: Local HTTP and SSE service on port `8765` backed by local SQLite storage and Rust automation crates (`kernel`, browser manager, proxy forwarder, secret store).
+- **Gateway (`opn gateway`)**: Local HTTP and SSE service on port `8765` backed by local SQLite storage and Rust automation crates (`kernel`, browser manager, proxy forwarder, secret store).
 - **Web Console & Desktop (`console`, `opn web`, `opn desk`)**: Vue 3 `host shell` and micro-app pages (or Tauri v2 `desktop` wrapper) communicating directly with `:8765/api/v1`.
 - **CLI (`opn`) & MCP (`opn mcp`)**: Terminal interface for scripting and local JSON-RPC 2.0 `mcp server` over stdio for IDEs and AI assistants.
 
