@@ -1,5 +1,5 @@
 use crate::commands::browser::{
-    active_daemon_base_url, daemon_request_json, encode_query_component,
+    active_gateway_base_url, gateway_request_json, encode_query_component,
 };
 use crate::core::browser::profile_config::is_valid_id;
 use serde_json::{Value, json};
@@ -22,15 +22,15 @@ fn require_id<'a>(args: &'a Value, key: &str) -> Result<&'a str, String> {
     Ok(raw)
 }
 
-async fn call_daemon(
+async fn call_gateway(
     method: reqwest::Method,
     path: &str,
     body: Option<Value>,
 ) -> Result<Value, String> {
-    let base_url = active_daemon_base_url().await.ok_or_else(|| {
-        "Local daemon is not running on port 8765. Start it with 'opn daemon start'.".to_string()
+    let base_url = active_gateway_base_url().await.ok_or_else(|| {
+        "Local gateway is not running on port 8765. Start it with 'opn gateway start'.".to_string()
     })?;
-    daemon_request_json(&base_url, 60, method, path, body).await
+    gateway_request_json(&base_url, 60, method, path, body).await
 }
 
 fn text_blocks(val: &Value) -> Result<Vec<Value>, String> {
@@ -79,12 +79,12 @@ pub async fn execute_browser_tool(name: &str, args: &Value) -> Result<Vec<Value>
                 format!("?{}", params.join("&"))
             };
             let res =
-                call_daemon(reqwest::Method::GET, &format!("/api/v1/browsers{qs}"), None).await?;
+                call_gateway(reqwest::Method::GET, &format!("/api/v1/browsers{qs}"), None).await?;
             text_blocks(&res)
         }
         "browser_get" => {
             let id = require_id(args, "id")?;
-            let res = call_daemon(
+            let res = call_gateway(
                 reqwest::Method::GET,
                 &format!("/api/v1/browsers/{id}"),
                 None,
@@ -94,7 +94,7 @@ pub async fn execute_browser_tool(name: &str, args: &Value) -> Result<Vec<Value>
         }
         "browser_create" => {
             require_str(args, "name")?;
-            let res = call_daemon(
+            let res = call_gateway(
                 reqwest::Method::POST,
                 "/api/v1/browsers",
                 Some(args.clone()),
@@ -106,7 +106,7 @@ pub async fn execute_browser_tool(name: &str, args: &Value) -> Result<Vec<Value>
             let id = require_id(args, "id")?;
             let mut body = args.as_object().cloned().unwrap_or_default();
             body.remove("id");
-            let res = call_daemon(
+            let res = call_gateway(
                 reqwest::Method::PATCH,
                 &format!("/api/v1/browsers/{id}"),
                 Some(Value::Object(body)),
@@ -122,12 +122,12 @@ pub async fn execute_browser_tool(name: &str, args: &Value) -> Result<Vec<Value>
                 .and_then(|v| v.as_bool())
                 .unwrap_or(false);
             let path = format!("/api/v1/browsers/{id}?force={force}&permanent={permanent}");
-            let res = call_daemon(reqwest::Method::DELETE, &path, None).await?;
+            let res = call_gateway(reqwest::Method::DELETE, &path, None).await?;
             text_blocks(&res)
         }
         "browser_restore" => {
             let id = require_id(args, "id")?;
-            let res = call_daemon(
+            let res = call_gateway(
                 reqwest::Method::POST,
                 &format!("/api/v1/browsers/{id}/restore"),
                 None,
@@ -139,7 +139,7 @@ pub async fn execute_browser_tool(name: &str, args: &Value) -> Result<Vec<Value>
             let id = require_id(args, "id")?;
             let mut body = args.as_object().cloned().unwrap_or_default();
             body.remove("id");
-            let res = call_daemon(
+            let res = call_gateway(
                 reqwest::Method::POST,
                 &format!("/api/v1/browsers/{id}/session"),
                 Some(Value::Object(body)),
@@ -150,7 +150,7 @@ pub async fn execute_browser_tool(name: &str, args: &Value) -> Result<Vec<Value>
         "browser_stop" => {
             let id = require_id(args, "id")?;
             let force = args.get("force").and_then(|v| v.as_bool()).unwrap_or(false);
-            let res = call_daemon(
+            let res = call_gateway(
                 reqwest::Method::DELETE,
                 &format!("/api/v1/browsers/{id}/session?force={force}"),
                 None,
@@ -160,7 +160,7 @@ pub async fn execute_browser_tool(name: &str, args: &Value) -> Result<Vec<Value>
         }
         "browser_focus" => {
             let id = require_id(args, "id")?;
-            let res = call_daemon(
+            let res = call_gateway(
                 reqwest::Method::POST,
                 &format!("/api/v1/browsers/{id}/focus"),
                 None,
@@ -169,7 +169,7 @@ pub async fn execute_browser_tool(name: &str, args: &Value) -> Result<Vec<Value>
             text_blocks(&res)
         }
         "browser_tile" => {
-            let res = call_daemon(
+            let res = call_gateway(
                 reqwest::Method::POST,
                 "/api/v1/browsers/grid/tile",
                 Some(args.clone()),
@@ -184,12 +184,12 @@ pub async fn execute_browser_tool(name: &str, args: &Value) -> Result<Vec<Value>
                 .unwrap_or("status");
             let res = match action {
                 "status" => {
-                    call_daemon(reqwest::Method::GET, "/api/v1/browsers/sync", None).await?
+                    call_gateway(reqwest::Method::GET, "/api/v1/browsers/sync", None).await?
                 }
                 "start" => {
                     let mut body = args.as_object().cloned().unwrap_or_default();
                     body.remove("action");
-                    call_daemon(
+                    call_gateway(
                         reqwest::Method::POST,
                         "/api/v1/browsers/sync/start",
                         Some(Value::Object(body)),
@@ -197,7 +197,7 @@ pub async fn execute_browser_tool(name: &str, args: &Value) -> Result<Vec<Value>
                     .await?
                 }
                 "stop" => {
-                    call_daemon(reqwest::Method::POST, "/api/v1/browsers/sync/stop", None).await?
+                    call_gateway(reqwest::Method::POST, "/api/v1/browsers/sync/stop", None).await?
                 }
                 other => {
                     return Err(format!(
@@ -209,7 +209,7 @@ pub async fn execute_browser_tool(name: &str, args: &Value) -> Result<Vec<Value>
         }
         "browser_tabs" => {
             let id = require_id(args, "id")?;
-            let res = call_daemon(
+            let res = call_gateway(
                 reqwest::Method::GET,
                 &format!("/api/v1/browsers/{id}/tabs"),
                 None,
@@ -226,7 +226,7 @@ pub async fn execute_browser_tool(name: &str, args: &Value) -> Result<Vec<Value>
             let res = match action {
                 "activate" => {
                     let tid = require_str(args, "targetId")?;
-                    call_daemon(
+                    call_gateway(
                         reqwest::Method::POST,
                         &format!(
                             "/api/v1/browsers/{id}/tabs/{}/activate",
@@ -238,7 +238,7 @@ pub async fn execute_browser_tool(name: &str, args: &Value) -> Result<Vec<Value>
                 }
                 "close" => {
                     let tid = require_str(args, "targetId")?;
-                    call_daemon(
+                    call_gateway(
                         reqwest::Method::DELETE,
                         &format!("/api/v1/browsers/{id}/tabs/{}", encode_query_component(tid)),
                         None,
@@ -248,7 +248,7 @@ pub async fn execute_browser_tool(name: &str, args: &Value) -> Result<Vec<Value>
                 _ => {
                     let mut body = args.as_object().cloned().unwrap_or_default();
                     body.remove("id");
-                    call_daemon(
+                    call_gateway(
                         reqwest::Method::POST,
                         &format!("/api/v1/browsers/{id}/tabs"),
                         Some(Value::Object(body)),
@@ -264,7 +264,7 @@ pub async fn execute_browser_tool(name: &str, args: &Value) -> Result<Vec<Value>
             require_str(args, "script")?;
             let mut body = args.as_object().cloned().unwrap_or_default();
             body.remove("id");
-            let res = call_daemon(
+            let res = call_gateway(
                 reqwest::Method::POST,
                 &format!("/api/v1/browsers/{id}/evaluate"),
                 Some(Value::Object(body)),
@@ -276,7 +276,7 @@ pub async fn execute_browser_tool(name: &str, args: &Value) -> Result<Vec<Value>
             let id = require_id(args, "id")?;
             let mut body = args.as_object().cloned().unwrap_or_default();
             body.remove("id");
-            let res = call_daemon(
+            let res = call_gateway(
                 reqwest::Method::POST,
                 &format!("/api/v1/browsers/{id}/storage/clear"),
                 Some(Value::Object(body)),
@@ -296,7 +296,7 @@ pub async fn execute_browser_tool(name: &str, args: &Value) -> Result<Vec<Value>
                         .get("format")
                         .and_then(|v| v.as_str())
                         .unwrap_or("json");
-                    call_daemon(
+                    call_gateway(
                         reqwest::Method::GET,
                         &format!(
                             "/api/v1/browsers/{id}/cookies?format={}",
@@ -310,7 +310,7 @@ pub async fn execute_browser_tool(name: &str, args: &Value) -> Result<Vec<Value>
                     let mut body = args.as_object().cloned().unwrap_or_default();
                     body.remove("id");
                     body.remove("action");
-                    call_daemon(
+                    call_gateway(
                         reqwest::Method::POST,
                         &format!("/api/v1/browsers/{id}/cookies/import"),
                         Some(Value::Object(body)),
@@ -353,7 +353,7 @@ async fn execute_screenshot_tool(args: &Value) -> Result<Vec<Value>, String> {
     } else {
         format!("?{}", query.join("&"))
     };
-    let res = call_daemon(
+    let res = call_gateway(
         reqwest::Method::GET,
         &format!("/api/v1/browsers/{id}/screenshot{qs}"),
         None,
@@ -398,7 +398,7 @@ async fn execute_screenshot_tool(args: &Value) -> Result<Vec<Value>, String> {
 }
 
 async fn yield_sync_if_involved(profile_id: &str) {
-    if let Ok(status) = call_daemon(reqwest::Method::GET, "/api/v1/browsers/sync", None).await
+    if let Ok(status) = call_gateway(reqwest::Method::GET, "/api/v1/browsers/sync", None).await
         && status.get("active").and_then(|v| v.as_bool()) == Some(true)
     {
         let is_master = status.get("masterId").and_then(|v| v.as_str()) == Some(profile_id);
@@ -407,7 +407,7 @@ async fn yield_sync_if_involved(profile_id: &str) {
             .and_then(|v| v.as_array())
             .is_some_and(|arr| arr.iter().any(|s| s.as_str() == Some(profile_id)));
         if is_master || is_slave {
-            let _ = call_daemon(reqwest::Method::POST, "/api/v1/browsers/sync/stop", None).await;
+            let _ = call_gateway(reqwest::Method::POST, "/api/v1/browsers/sync/stop", None).await;
         }
     }
 }
@@ -478,7 +478,7 @@ async fn execute_interact_tool(args: &Value) -> Result<Vec<Value>, String> {
 
     yield_sync_if_involved(id).await;
 
-    let tabs_res = call_daemon(
+    let tabs_res = call_gateway(
         reqwest::Method::GET,
         &format!("/api/v1/browsers/{id}/tabs"),
         None,
@@ -487,7 +487,7 @@ async fn execute_interact_tool(args: &Value) -> Result<Vec<Value>, String> {
     let tabs = tabs_res
         .get("tabs")
         .and_then(|v| v.as_array())
-        .ok_or_else(|| "No tabs returned by daemon".to_string())?;
+        .ok_or_else(|| "No tabs returned by gateway".to_string())?;
     let requested_tid = args
         .get("targetId")
         .and_then(|v| v.as_str())

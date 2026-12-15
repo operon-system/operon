@@ -5,14 +5,14 @@ networks:
     driver: bridge
 
 volumes:
-  daemon_data:
+  gateway_data:
 
 services:
   # ============================================================================
-  # 1. CORE STACK (Default): Daemon API & Web Console
+  # 1. CORE STACK (Default): Gateway API & Web Console
   # ============================================================================
-  daemon:
-    container_name: daemon
+  gateway:
+    container_name: gateway
     build:
       context: .
       dockerfile: crates/cli/deploy/Dockerfile
@@ -20,17 +20,17 @@ services:
         - HTTP_PROXY=${BUILD_HTTP_PROXY:-}
         - HTTPS_PROXY=${BUILD_HTTPS_PROXY:-}
         - NO_PROXY=localhost,127.0.0.1
-    command: ["daemon", "start", "-H", "0.0.0.0", "-p", "8765"]
+    command: ["gateway", "start", "-H", "0.0.0.0", "-p", "8765"]
     restart: unless-stopped
     ports:
-      - "127.0.0.1:${DAEMON_PORT:-8765}:8765"
+      - "127.0.0.1:${GATEWAY_PORT:-8765}:8765"
     environment:
-      - DAEMON_HOST=0.0.0.0
-      - DAEMON_PORT=8765
+      - GATEWAY_HOST=0.0.0.0
+      - GATEWAY_PORT=8765
       - RUST_LOG=${RUST_LOG:-info}
       - DATA_DIR=/home/operon/.operon
     volumes:
-      - daemon_data:/home/operon/.operon
+      - gateway_data:/home/operon/.operon
     networks:
       - operon-net
     logging:
@@ -54,15 +54,15 @@ services:
         - HTTP_PROXY=${BUILD_HTTP_PROXY:-}
         - HTTPS_PROXY=${BUILD_HTTPS_PROXY:-}
         - NO_PROXY=localhost,127.0.0.1
-        - VITE_DAEMON_PORT=${DAEMON_PORT:-8765}
+        - VITE_GATEWAY_PORT=${GATEWAY_PORT:-8765}
     restart: unless-stopped
     ports:
       - "127.0.0.1:${VITE_PORT:-5666}:80"
     environment:
       - VITE_PORT=80
-      - VITE_DAEMON_PORT=${DAEMON_PORT:-8765}
+      - VITE_GATEWAY_PORT=${GATEWAY_PORT:-8765}
     depends_on:
-      daemon:
+      gateway:
         condition: service_healthy
     networks:
       - operon-net

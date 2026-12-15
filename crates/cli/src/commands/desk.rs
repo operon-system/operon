@@ -36,9 +36,9 @@ pub struct DeskArgs {
     #[arg(long, value_name = "PORT")]
     pub port: Option<u16>,
 
-    /// Skip background daemon verification and auto-start
+    /// Skip background gateway verification and auto-start
     #[arg(long)]
-    pub no_daemon: bool,
+    pub no_gateway: bool,
 
     /// Open Web host shell in system browser instead of Operon Desktop
     #[arg(long)]
@@ -53,14 +53,14 @@ pub struct DeskArgs {
     pub yes: bool,
 }
 
-pub fn resolve_daemon_port() -> u16 {
-    std::env::var(crate::constants::ENV_DAEMON_PORT)
+pub fn resolve_gateway_port() -> u16 {
+    std::env::var(crate::constants::ENV_GATEWAY_PORT)
         .ok()
         .and_then(|p| p.parse().ok())
-        .unwrap_or(crate::constants::DEFAULT_DAEMON_PORT)
+        .unwrap_or(crate::constants::DEFAULT_GATEWAY_PORT)
 }
 
-pub async fn is_daemon_healthy(port: u16) -> bool {
+pub async fn is_gateway_healthy(port: u16) -> bool {
     let Ok(client) = reqwest::Client::builder()
         .timeout(std::time::Duration::from_millis(1200))
         .build()
@@ -76,18 +76,18 @@ pub async fn is_daemon_healthy(port: u16) -> bool {
         .unwrap_or(false)
 }
 
-/// Ensure the local daemon is reachable, spawning it detached and polling `/api/v1/health` if needed.
-pub async fn ensure_daemon_reachable(port: u16) -> Result<(), Box<dyn std::error::Error>> {
-    if is_daemon_healthy(port).await {
-        clack_step_ok(format!("daemon reachable at 127.0.0.1:{port}"));
+/// Ensure the local gateway is reachable, spawning it detached and polling `/api/v1/health` if needed.
+pub async fn ensure_gateway_reachable(port: u16) -> Result<(), Box<dyn std::error::Error>> {
+    if is_gateway_healthy(port).await {
+        clack_step_ok(format!("gateway reachable at 127.0.0.1:{port}"));
         return Ok(());
     }
 
-    let sp = ClackSpinner::start(format!("Starting daemon on 127.0.0.1:{port}..."));
+    let sp = ClackSpinner::start(format!("Starting gateway on 127.0.0.1:{port}..."));
     let current_exe = std::env::current_exe()?;
     let mut cmd = std::process::Command::new(&current_exe);
     cmd.args([
-        "daemon",
+        "gateway",
         "start",
         "-H",
         "127.0.0.1",
@@ -107,15 +107,15 @@ pub async fn ensure_daemon_reachable(port: u16) -> Result<(), Box<dyn std::error
     cmd.spawn()?;
     for _ in 0..8 {
         tokio::time::sleep(std::time::Duration::from_millis(500)).await;
-        if is_daemon_healthy(port).await {
-            sp.finish(format!("daemon started on 127.0.0.1:{port}"));
+        if is_gateway_healthy(port).await {
+            sp.finish(format!("gateway started on 127.0.0.1:{port}"));
             return Ok(());
         }
     }
 
     sp.clear();
     clack_step_warn(format!(
-        "daemon spawned on 127.0.0.1:{port} (still warming up)"
+        "gateway spawned on 127.0.0.1:{port} (still warming up)"
     ));
     Ok(())
 }
@@ -150,10 +150,10 @@ pub fn resolve_route(args: &DeskArgs) -> &str {
 pub async fn handle(args: DeskArgs) -> Result<(), Box<dyn std::error::Error>> {
     clack_intro("opn desk", "Operon Desktop & Host Shell");
 
-    if !args.no_daemon {
-        let port = resolve_daemon_port();
-        if let Err(e) = ensure_daemon_reachable(port).await {
-            clack_step_warn(format!("Failed to auto-start daemon: {e}"));
+    if !args.no_gateway {
+        let port = resolve_gateway_port();
+        if let Err(e) = ensure_gateway_reachable(port).await {
+            clack_step_warn(format!("Failed to auto-start gateway: {e}"));
         }
     }
 
@@ -288,15 +288,15 @@ fn encode_fragment_value(value: &str) -> String {
     encoded
 }
 
-fn attach_daemon_token_fragment(url: &str, token: Option<&str>) -> String {
+fn attach_gateway_token_fragment(url: &str, token: Option<&str>) -> String {
     let Some(clean) = token.map(str::trim).filter(|t| !t.is_empty()) else {
         return url.to_string();
     };
     let encoded = encode_fragment_value(clean);
     match url.split_once('#') {
-        Some((base, "")) => format!("{base}#daemonToken={encoded}"),
-        Some((base, hash)) => format!("{base}#{hash}&daemonToken={encoded}"),
-        None => format!("{url}#daemonToken={encoded}"),
+        Some((base, "")) => format!("{base}#gatewayToken={encoded}"),
+        Some((base, hash)) => format!("{base}#{hash}&gatewayToken={encoded}"),
+        None => format!("{url}#gatewayToken={encoded}"),
     }
 }
 
@@ -305,8 +305,8 @@ async fn launch_web_shell(
     route: &str,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let target_url = resolve_web_url(explicit_port, route).await?;
-    let token = crate::core::daemon_auth::read_local_daemon_token();
-    let launch_url = attach_daemon_token_fragment(&target_url, token.as_deref());
+    let token = crate::core::gateway_auth::read_local_gateway_token();
+    let launch_url = attach_gateway_token_fragment(&target_url, token.as_deref());
     clack_step_ok(format!("Opening Web host shell: {target_url}"));
     open_in_system_browser(&launch_url)?;
     clack_outro("Host shell opened.");
@@ -346,7 +346,7 @@ mod tests {
             browsers: false,
             tasks: false,
             port: None,
-            no_daemon: false,
+            no_gateway: false,
             web: false,
             channel: "stable".to_string(),
             yes: false,
@@ -374,22 +374,22 @@ mod tests {
     }
 
     #[test]
-    fn test_attach_daemon_token_fragment() {
+    fn test_attach_gateway_token_fragment() {
         assert_eq!(
-            attach_daemon_token_fragment("http://localhost:5666/actions/runs", None),
+            attach_gateway_token_fragment("http://localhost:5666/actions/runs", None),
             "http://localhost:5666/actions/runs"
         );
         assert_eq!(
-            attach_daemon_token_fragment("http://localhost:5666/actions/runs", Some("   ")),
+            attach_gateway_token_fragment("http://localhost:5666/actions/runs", Some("   ")),
             "http://localhost:5666/actions/runs"
         );
         assert_eq!(
-            attach_daemon_token_fragment("http://localhost:5666/actions/runs", Some(" abc123 ")),
-            "http://localhost:5666/actions/runs#daemonToken=abc123"
+            attach_gateway_token_fragment("http://localhost:5666/actions/runs", Some(" abc123 ")),
+            "http://localhost:5666/actions/runs#gatewayToken=abc123"
         );
         assert_eq!(
-            attach_daemon_token_fragment("http://localhost:5666/#tab=1", Some("a+b=c&d")),
-            "http://localhost:5666/#tab=1&daemonToken=a%2Bb%3Dc%26d"
+            attach_gateway_token_fragment("http://localhost:5666/#tab=1", Some("a+b=c&d")),
+            "http://localhost:5666/#tab=1&gatewayToken=a%2Bb%3Dc%26d"
         );
     }
 }

@@ -54,10 +54,10 @@ function resolveDevBinary(shouldBuild) {
   return candidates.find((p) => fs.existsSync(p)) ?? null;
 }
 
-function stopRunningDaemon() {
+function stopRunningGateway() {
   for (const bin of [PRIMARY_BIN, ALIAS_BIN]) {
     if (!fs.existsSync(bin)) continue;
-    spawnSync(bin, ['daemon', 'stop', '--force'], { stdio: 'ignore', windowsHide: true });
+    spawnSync(bin, ['gateway', 'stop', '--force'], { stdio: 'ignore', windowsHide: true });
   }
   if (IS_WIN) {
     for (let i = 0; i < 12; i++) {
@@ -141,7 +141,7 @@ function switchToDev(shouldBuild) {
   const devBin = resolveDevBinary(shouldBuild || !resolveDevBinary(false));
   if (!devBin) throw new Error('Debug operon binary not found after build.');
 
-  stopRunningDaemon();
+  stopRunningGateway();
   if (readMode() !== 'dev' && !fs.existsSync(BACKUP_BIN)) {
     const existing = fs.existsSync(PRIMARY_BIN) ? PRIMARY_BIN : fs.existsSync(ALIAS_BIN) ? ALIAS_BIN : null;
     if (existing) {
@@ -161,7 +161,7 @@ function switchToRelease() {
     console.error('[switch] No backed-up release binary found. Reinstall via install.ps1 / install.sh.');
     process.exit(1);
   }
-  stopRunningDaemon();
+  stopRunningGateway();
   installBinary(BACKUP_BIN);
   fs.rmSync(BACKUP_DIR, { recursive: true, force: true });
   fs.writeFileSync(MODE_FILE, 'release\n');

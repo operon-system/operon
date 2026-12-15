@@ -35,7 +35,7 @@ pub fn handle_tools_list(id: Option<Value>) -> JsonRpcResponse {
     let tools = json!([
         {
             "name": "status",
-            "description": "Inspect unified status across local subsystems: local daemon health and isolated Chromium runtime.",
+            "description": "Inspect unified status across local subsystems: local gateway health and isolated Chromium runtime.",
             "inputSchema": {
                 "type": "object",
                 "properties": {},
@@ -73,14 +73,14 @@ pub fn handle_tools_list(id: Option<Value>) -> JsonRpcResponse {
         },
         {
             "name": "logs_read",
-            "description": "Read and filter local SSOT logs in ~/.operon/logs/ (CI suite logs in ci/ci-*.log or daemon.log).",
+            "description": "Read and filter local SSOT logs in ~/.operon/logs/ (CI suite logs in ci/ci-*.log or gateway.log).",
             "inputSchema": {
                 "type": "object",
                 "properties": {
                     "source": {
                         "type": "string",
-                        "enum": ["ci", "daemon"],
-                        "description": "Log source under ~/.operon/logs/ ('ci' or 'daemon'). Defaults to 'ci'."
+                        "enum": ["ci", "gateway"],
+                        "description": "Log source under ~/.operon/logs/ ('ci' or 'gateway'). Defaults to 'ci'."
                     },
                     "suite": {
                         "type": "string",
@@ -103,7 +103,7 @@ pub fn handle_tools_list(id: Option<Value>) -> JsonRpcResponse {
         },
         {
             "name": "browser_list",
-            "description": "List local browser profiles from the active daemon, optionally filtering by workspaceId, status, or search text.",
+            "description": "List local browser profiles from the active gateway, optionally filtering by workspaceId, status, or search text.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -128,7 +128,7 @@ pub fn handle_tools_list(id: Option<Value>) -> JsonRpcResponse {
         },
         {
             "name": "browser_create",
-            "description": "Create a new browser profile with optional proxy, fingerprint, driver version, group, and tags through the local daemon.",
+            "description": "Create a new browser profile with optional proxy, fingerprint, driver version, group, and tags through the local gateway.",
             "inputSchema": {
                 "type": "object",
                 "properties": {

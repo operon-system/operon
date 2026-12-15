@@ -123,7 +123,7 @@ mod tests {
             db,
             config,
             tx,
-            daemon_token: None,
+            gateway_token: None,
         }
     }
 

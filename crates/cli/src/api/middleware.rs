@@ -1,5 +1,5 @@
 use crate::AppState;
-use crate::core::daemon_auth::{ACCESS_TOKEN_PREFIX, constant_time_eq, hash_access_token};
+use crate::core::gateway_auth::{ACCESS_TOKEN_PREFIX, constant_time_eq, hash_access_token};
 use crate::core::error::{ApiError, ApiErrorResponse};
 use crate::infrastructure::db::is_timestamp_expired;
 use axum::Json;
@@ -73,19 +73,19 @@ async fn verify_access_token(state: &AppState, bearer: &str) -> bool {
     true
 }
 
-/// Verifies a raw bearer secret against the daemon token or active SQLite access tokens.
+/// Verifies a raw bearer secret against the gateway token or active SQLite access tokens.
 pub(crate) async fn verify_bearer_secret(state: &AppState, expected: &str, bearer: &str) -> bool {
     constant_time_eq(bearer, expected) || verify_access_token(state, bearer).await
 }
 
-/// Enforces loopback daemon bearer token or persistent SQLite access token authentication on `/api/v1/*`
-/// when `AppState.daemon_token` is configured.
-pub async fn require_daemon_auth(
+/// Enforces loopback gateway bearer token or persistent SQLite access token authentication on `/api/v1/*`
+/// when `AppState.gateway_token` is configured.
+pub async fn require_gateway_auth(
     State(state): State<AppState>,
     req: Request,
     next: Next,
 ) -> Response {
-    let Some(ref expected) = state.daemon_token else {
+    let Some(ref expected) = state.gateway_token else {
         return next.run(req).await;
     };
 
@@ -107,7 +107,7 @@ pub async fn require_daemon_auth(
     (
         StatusCode::UNAUTHORIZED,
         Json(ApiErrorResponse {
-            error: "Unauthorized: valid local daemon token required".to_string(),
+            error: "Unauthorized: valid local gateway token required".to_string(),
             status: StatusCode::UNAUTHORIZED.as_u16(),
         }),
     )

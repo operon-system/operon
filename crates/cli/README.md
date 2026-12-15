@@ -1,6 +1,6 @@
 # Operon CLI (`operon` / `opn`)
 
-Command-line tool (`operon`, alias `opn`) and local `daemon` API (`:8765`).
+Command-line tool (`operon`, alias `opn`) and local `gateway` API (`:8765`).
 
 ## Install
 

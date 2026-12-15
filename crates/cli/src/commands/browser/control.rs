@@ -1,31 +1,31 @@
 use super::{
-    active_daemon_base_url, daemon_request_json, encode_query_component, fetch_daemon_browsers,
-    resolve_daemon_browser,
+    active_gateway_base_url, gateway_request_json, encode_query_component, fetch_gateway_browsers,
+    resolve_gateway_browser,
 };
 use base64::Engine;
 use serde_json::{Value, json};
 use std::path::PathBuf;
 
-async fn resolve_target_id_via_daemon(base_url: &str, query: &str) -> Result<String, String> {
-    let entries = fetch_daemon_browsers(base_url)
+async fn resolve_target_id_via_gateway(base_url: &str, query: &str) -> Result<String, String> {
+    let entries = fetch_gateway_browsers(base_url)
         .await
-        .map_err(|e| format!("Failed to list profiles from daemon: {e}"))?;
-    let entry = resolve_daemon_browser(&entries, query)
+        .map_err(|e| format!("Failed to list profiles from gateway: {e}"))?;
+    let entry = resolve_gateway_browser(&entries, query)
         .ok_or_else(|| format!("Browser profile '{query}' not found in active workspace"))?;
     Ok(entry.id.clone())
 }
 
-async fn require_daemon_and_profile(query: &str) -> Result<(String, String), String> {
-    let base_url = active_daemon_base_url().await.ok_or_else(|| {
-        "Local daemon is not running. Start it with 'opn daemon start'.".to_string()
+async fn require_gateway_and_profile(query: &str) -> Result<(String, String), String> {
+    let base_url = active_gateway_base_url().await.ok_or_else(|| {
+        "Local gateway is not running. Start it with 'opn gateway start'.".to_string()
     })?;
-    let id = resolve_target_id_via_daemon(&base_url, query).await?;
+    let id = resolve_target_id_via_gateway(&base_url, query).await?;
     Ok((base_url, id))
 }
 
 pub async fn handle_focus(profile: String) -> Result<(), Box<dyn std::error::Error>> {
-    let (base_url, id) = require_daemon_and_profile(&profile).await?;
-    let res = daemon_request_json(
+    let (base_url, id) = require_gateway_and_profile(&profile).await?;
+    let res = gateway_request_json(
         &base_url,
         30,
         reqwest::Method::POST,
@@ -48,16 +48,16 @@ pub async fn handle_tile(
     columns: Option<u32>,
     rows: Option<u32>,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let base_url = active_daemon_base_url()
+    let base_url = active_gateway_base_url()
         .await
-        .ok_or("Local daemon is not running. Start it with 'opn daemon start'.")?;
+        .ok_or("Local gateway is not running. Start it with 'opn gateway start'.")?;
 
     let mut payload = serde_json::Map::new();
     if !ids.is_empty() {
-        let entries = fetch_daemon_browsers(&base_url).await?;
+        let entries = fetch_gateway_browsers(&base_url).await?;
         let mut resolved = Vec::with_capacity(ids.len());
         for q in &ids {
-            let entry = resolve_daemon_browser(&entries, q)
+            let entry = resolve_gateway_browser(&entries, q)
                 .ok_or_else(|| format!("Browser profile '{q}' not found"))?;
             resolved.push(entry.id.clone());
         }
@@ -73,7 +73,7 @@ pub async fn handle_tile(
         payload.insert("rows".to_string(), json!(r));
     }
 
-    let res = daemon_request_json(
+    let res = gateway_request_json(
         &base_url,
         30,
         reqwest::Method::POST,
@@ -86,8 +86,8 @@ pub async fn handle_tile(
 }
 
 pub async fn handle_tabs(profile: String) -> Result<(), Box<dyn std::error::Error>> {
-    let (base_url, id) = require_daemon_and_profile(&profile).await?;
-    let res = daemon_request_json(
+    let (base_url, id) = require_gateway_and_profile(&profile).await?;
+    let res = gateway_request_json(
         &base_url,
         30,
         reqwest::Method::GET,
@@ -108,7 +108,7 @@ pub async fn handle_nav(
     forward: bool,
     target_id: Option<String>,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let (base_url, id) = require_daemon_and_profile(&profile).await?;
+    let (base_url, id) = require_gateway_and_profile(&profile).await?;
     let action = if reload {
         "reload"
     } else if back {
@@ -127,7 +127,7 @@ pub async fn handle_nav(
     if let Some(tid) = target_id {
         payload["targetId"] = json!(tid);
     }
-    let res = daemon_request_json(
+    let res = gateway_request_json(
         &base_url,
         30,
         reqwest::Method::POST,
@@ -146,7 +146,7 @@ pub async fn handle_screenshot(
     full_page: bool,
     target_id: Option<String>,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let (base_url, id) = require_daemon_and_profile(&profile).await?;
+    let (base_url, id) = require_gateway_and_profile(&profile).await?;
     let fmt = if format.eq_ignore_ascii_case("png") {
         "png"
     } else {
@@ -160,7 +160,7 @@ pub async fn handle_screenshot(
         query_parts.push(format!("targetId={}", encode_query_component(tid.trim())));
     }
     let path = format!("/api/v1/browsers/{id}/screenshot?{}", query_parts.join("&"));
-    let res = daemon_request_json(&base_url, 30, reqwest::Method::GET, &path, None).await?;
+    let res = gateway_request_json(&base_url, 30, reqwest::Method::GET, &path, None).await?;
     let data_url = res
         .get("dataUrl")
         .and_then(|v| v.as_str())

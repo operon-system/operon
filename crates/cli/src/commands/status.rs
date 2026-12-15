@@ -43,19 +43,19 @@ pub async fn show_dashboard(format: OutputFormat) -> Result<(), Box<dyn std::err
         72,
     );
 
-    // 2. DAEMON & SQLITE STATE
-    let host = std::env::var(crate::constants::ENV_DAEMON_HOST)
+    // 2. GATEWAY & SQLITE STATE
+    let host = std::env::var(crate::constants::ENV_GATEWAY_HOST)
         .unwrap_or_else(|_| crate::constants::DEFAULT_HOST.to_string());
-    let port = std::env::var(crate::constants::ENV_DAEMON_PORT)
+    let port = std::env::var(crate::constants::ENV_GATEWAY_PORT)
         .unwrap_or_else(|_| config.server_port.to_string());
-    let daemon_url = format!("http://{}:{}", host, port);
-    let health_url = format!("{}/api/v1/health", daemon_url);
+    let gateway_url = format!("http://{}:{}", host, port);
+    let health_url = format!("{}/api/v1/health", gateway_url);
 
     let client = reqwest::Client::builder()
         .timeout(std::time::Duration::from_millis(500))
         .build()?;
 
-    let daemon_running = match client.get(&health_url).send().await {
+    let gateway_running = match client.get(&health_url).send().await {
         Ok(res) => res.status().is_success(),
         _ => false,
     };
@@ -71,17 +71,17 @@ pub async fn show_dashboard(format: OutputFormat) -> Result<(), Box<dyn std::err
         "Not initialized".to_string()
     };
 
-    let daemon_status = if daemon_running {
+    let gateway_status = if gateway_running {
         badge_ready("REACHABLE")
     } else {
         badge_unreachable("UNREACHABLE")
     };
-    let daemon_rows = vec![
+    let gateway_rows = vec![
         TabularRow::new(
-            "Daemon HTTP API",
+            "Gateway HTTP API",
             format!("127.0.0.1:{}", port),
-            "Local Daemon Gateway",
-            daemon_status,
+            "Local Gateway Gateway",
+            gateway_status,
         ),
         TabularRow::new(
             "SQLite State",
@@ -95,9 +95,9 @@ pub async fn show_dashboard(format: OutputFormat) -> Result<(), Box<dyn std::err
         ),
     ];
 
-    let daemon_card = create_tabular_card(
-        "DAEMON",
-        Some(if daemon_running {
+    let gateway_card = create_tabular_card(
+        "GATEWAY",
+        Some(if gateway_running {
             badge_ready("RUNNING")
         } else {
             badge_unreachable("STANDBY")
@@ -108,11 +108,11 @@ pub async fn show_dashboard(format: OutputFormat) -> Result<(), Box<dyn std::err
             "ROLE / DETAILS",
             "STATUS",
         ],
-        &daemon_rows,
-        Some(if daemon_running {
-            "Daemon active on local endpoint"
+        &gateway_rows,
+        Some(if gateway_running {
+            "Gateway active on local endpoint"
         } else {
-            "Start daemon with 'opn daemon start --port 8765'"
+            "Start gateway with 'opn gateway start --port 8765'"
         }),
         72,
     );
@@ -239,9 +239,9 @@ pub async fn show_dashboard(format: OutputFormat) -> Result<(), Box<dyn std::err
     let payload = serde_json::json!({
         "ecosystem": "operon",
         "mode": "local",
-        "daemon": {
-            "reachable": daemon_running,
-            "endpoint": daemon_url,
+        "gateway": {
+            "reachable": gateway_running,
+            "endpoint": gateway_url,
             "port": port,
             "database": db_size_str
         },
@@ -271,7 +271,7 @@ pub async fn show_dashboard(format: OutputFormat) -> Result<(), Box<dyn std::err
         }
 
         system_card.print();
-        daemon_card.print();
+        gateway_card.print();
         browser_card.print();
         gateway_card.print();
         crate::ui::prompt::clack_outro("Run 'opn tui' for full-screen live dashboard.");

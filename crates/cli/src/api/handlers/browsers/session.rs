@@ -159,7 +159,7 @@ pub(super) mod tests {
             db,
             config,
             tx,
-            daemon_token: None,
+            gateway_token: None,
         }
     }
 
@@ -263,7 +263,7 @@ pub(super) mod tests {
             db: OperonDbPool::new_in_memory().unwrap(),
             config: Arc::new(cfg),
             tx,
-            daemon_token: None,
+            gateway_token: None,
         };
 
         state

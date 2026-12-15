@@ -5,8 +5,8 @@ pub mod tools;
 
 pub use logs::show_logs;
 pub use supervisor::{
-    check_status, get_log_file_path, get_pid_file_path, is_valid_daemon_name, restart_daemon,
-    run_server, stop_daemon,
+    check_status, get_log_file_path, get_pid_file_path, is_valid_gateway_name, restart_gateway,
+    run_server, stop_gateway,
 };
 pub use tools::{export_openapi, manage_config, print_probe_manifest};
 
@@ -21,14 +21,14 @@ pub async fn handle(command: WorkerSubcommands) -> Result<(), Box<dyn std::error
             data_dir,
             log_level,
         } => run_server(host, port, detach, data_dir, log_level).await,
-        WorkerSubcommands::Stop { force } => stop_daemon(force).await,
-        WorkerSubcommands::Restart { detach } => restart_daemon(detach).await,
+        WorkerSubcommands::Stop { force } => stop_gateway(force).await,
+        WorkerSubcommands::Restart { detach } => restart_gateway(detach).await,
         WorkerSubcommands::Status { url, format } => {
             let target_url = url.unwrap_or_else(|| {
-                let host = std::env::var(crate::constants::ENV_DAEMON_HOST)
+                let host = std::env::var(crate::constants::ENV_GATEWAY_HOST)
                     .unwrap_or_else(|_| crate::constants::DEFAULT_HOST.to_string());
-                let port = std::env::var(crate::constants::ENV_DAEMON_PORT)
-                    .unwrap_or_else(|_| crate::constants::DEFAULT_DAEMON_PORT.to_string());
+                let port = std::env::var(crate::constants::ENV_GATEWAY_PORT)
+                    .unwrap_or_else(|_| crate::constants::DEFAULT_GATEWAY_PORT.to_string());
                 format!("http://{}:{}", host, port)
             });
             check_status(&target_url, format.resolve()).await
@@ -45,22 +45,22 @@ mod tests {
     use super::*;
 
     #[test]
-    fn test_is_valid_daemon_name() {
-        // Valid daemon binary names: operon (primary) and opn (CLI alias), case-insensitive
-        assert!(is_valid_daemon_name("operon"));
-        assert!(is_valid_daemon_name("operon.exe"));
-        assert!(is_valid_daemon_name("OPERON.EXE"));
-        assert!(is_valid_daemon_name("opn"));
-        assert!(is_valid_daemon_name("opn.exe"));
-        assert!(is_valid_daemon_name("OPN.EXE"));
-        assert!(is_valid_daemon_name("  opn.exe  "));
+    fn test_is_valid_gateway_name() {
+        // Valid gateway binary names: operon (primary) and opn (CLI alias), case-insensitive
+        assert!(is_valid_gateway_name("operon"));
+        assert!(is_valid_gateway_name("operon.exe"));
+        assert!(is_valid_gateway_name("OPERON.EXE"));
+        assert!(is_valid_gateway_name("opn"));
+        assert!(is_valid_gateway_name("opn.exe"));
+        assert!(is_valid_gateway_name("OPN.EXE"));
+        assert!(is_valid_gateway_name("  opn.exe  "));
 
-        // Non-daemon applications must be rejected
-        assert!(!is_valid_daemon_name("chrome.exe"));
-        assert!(!is_valid_daemon_name("notepad.exe"));
-        assert!(!is_valid_daemon_name("svchost.exe"));
-        assert!(!is_valid_daemon_name("cmd.exe"));
-        assert!(!is_valid_daemon_name("powershell.exe"));
+        // Non-gateway applications must be rejected
+        assert!(!is_valid_gateway_name("chrome.exe"));
+        assert!(!is_valid_gateway_name("notepad.exe"));
+        assert!(!is_valid_gateway_name("svchost.exe"));
+        assert!(!is_valid_gateway_name("cmd.exe"));
+        assert!(!is_valid_gateway_name("powershell.exe"));
     }
 
     #[tokio::test]

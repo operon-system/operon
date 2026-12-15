@@ -10,12 +10,12 @@ depends_on: [SPEC-0102, SPEC-0103, SPEC-0201, SPEC-0202]
 
 ## 1. Purpose
 
-Give power users and automation scripts one fast terminal tool (`operon` / `opn`) to manage the local `daemon`, `browser profiles`, `workspaces`, `secrets`, Desktop/Web launch, and verified self-updates.
+Give power users and automation scripts one fast terminal tool (`operon` / `opn`) to manage the local `gateway`, `browser profiles`, `workspaces`, `secrets`, Desktop/Web launch, and verified self-updates.
 
 ## 2. Scope
 
 - **In-Scope:**
-  - Unified CLI (`operon` + `opn` alias) covering `daemon`, `browser`, `workspace`, `secret`, `web`, `update`, `version`, and internal tooling commands (`desk`, `env`, `schema`, `mcp`).
+  - Unified CLI (`operon` + `opn` alias) covering `gateway`, `browser`, `workspace`, `secret`, `web`, `update`, `version`, and internal tooling commands (`desk`, `env`, `schema`, `mcp`).
   - SHA-256 verified self-updates (`opn update`) and installer checksum checks when release checksum manifests and OS hash utilities exist.
   - Launching Desktop on Windows (`opn desk`) with fallback to local Web Console on other hosts.
 - **Out-of-Scope:**
@@ -23,8 +23,8 @@ Give power users and automation scripts one fast terminal tool (`operon` / `opn`
 
 ## 3. Business Rules
 
-- **BR-1 (Verified Install & Updates):** Self-update (`opn update`) enforces SHA-256 checksums strictly, install scripts verify digests whenever checksums and OS hash tools exist, and upgrades stop running `daemon` processes safely before swapping binaries.
-- **BR-2 (Synchronized Command Contract):** Core `daemon` and `browser` command trees align with the exported CLI schema manifest so docs and scripts remain reliable.
+- **BR-1 (Verified Install & Updates):** Self-update (`opn update`) enforces SHA-256 checksums strictly, install scripts verify digests whenever checksums and OS hash tools exist, and upgrades stop running `gateway` processes safely before swapping binaries.
+- **BR-2 (Synchronized Command Contract):** Core `gateway` and `browser` command trees align with the exported CLI schema manifest so docs and scripts remain reliable.
 
 ## 4. Acceptance Scenarios
 

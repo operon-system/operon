@@ -17,7 +17,7 @@ Give operators encrypted local credential storage (`secrets`), revocable bearer 
 - **In-Scope:**
   - Local `secret` CRUD with safe clipboard copy and optional delete confirmation.
   - Local `access token` management (`opn_tok_*`) with one-time creation reveal, preview prefix, expiry check, and instant revocation.
-  - `@operon/chat` threads, checkpoints, AI settings persisted in daemon storage, and active-workspace query tools (`list_browser_profiles`, `list_tasks`).
+  - `@operon/chat` threads, checkpoints, AI settings persisted in gateway storage, and active-workspace query tools (`list_browser_profiles`, `list_tasks`).
 - **Out-of-Scope:**
   - External secret servers, cloud secret syncing, or shared team token sharing.
 

@@ -468,7 +468,7 @@ pub struct SetDefaultBrowserResponse {
     path = "/api/v1/browsers/{id}/set-default",
     operation_id = "set_default_browser",
     summary = "Set default browser profile for its workspace",
-    description = "Updates per-workspace default browser profile in daemon settings.",
+    description = "Updates per-workspace default browser profile in gateway settings.",
     params(
         ("id" = String, Path, description = "Unique browser profile identifier")
     ),

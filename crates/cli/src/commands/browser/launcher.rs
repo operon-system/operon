@@ -20,16 +20,16 @@ pub async fn launch_browser(
     let profiles_dir = base_dir.join(crate::constants::DIR_PROFILES);
     let _ = std::fs::create_dir_all(&profiles_dir);
 
-    // Single Daemon Singleton: when daemon (:8765) is reachable and CLI wasn't asked for foreground/--force,
-    // route launch through the daemon API so Console UI, SQLite state, proxy forwarder, and SSE stay unified.
+    // Single Gateway Singleton: when gateway (:8765) is reachable and CLI wasn't asked for foreground/--force,
+    // route launch through the gateway API so Console UI, SQLite state, proxy forwarder, and SSE stay unified.
     if !foreground
         && !force
-        && let Some(base_url) = super::active_daemon_base_url().await
+        && let Some(base_url) = super::active_gateway_base_url().await
     {
-        let daemon_entries = super::fetch_daemon_browsers(&base_url)
+        let gateway_entries = super::fetch_gateway_browsers(&base_url)
             .await
             .unwrap_or_default();
-        let matched = super::resolve_daemon_browser(&daemon_entries, &profile_arg);
+        let matched = super::resolve_gateway_browser(&gateway_entries, &profile_arg);
         let has_local_json = profiles_dir.join(format!("{}.json", profile_arg)).exists();
 
         if matched.is_some() || profile_arg == "default" || !has_local_json {
@@ -43,7 +43,7 @@ pub async fn launch_browser(
             }
 
             let target_id = matched.map(|m| m.id.as_str()).unwrap_or("default");
-            let client = super::daemon_http_client(30)?;
+            let client = super::gateway_http_client(30)?;
             let body = serde_json::json!({
                 "headless": headless,
                 "startUrl": url_opt,
@@ -58,7 +58,7 @@ pub async fn launch_browser(
                 let status = resp.status();
                 let detail = resp.text().await.unwrap_or_default();
                 return Err(format!(
-                    "Daemon failed to start profile '{target_id}' ({status}): {detail}"
+                    "Gateway failed to start profile '{target_id}' ({status}): {detail}"
                 )
                 .into());
             }
@@ -77,11 +77,11 @@ pub async fn launch_browser(
                 println!("{}", serde_json::to_string(&payload)?);
             } else if dbg_port > 0 {
                 println!(
-                    "Started browser [{}] via daemon (pid: {}, cdp: http://127.0.0.1:{}).",
+                    "Started browser [{}] via gateway (pid: {}, cdp: http://127.0.0.1:{}).",
                     bid, pid, dbg_port
                 );
             } else {
-                println!("Started browser [{}] via daemon (pid: {}).", bid, pid);
+                println!("Started browser [{}] via gateway (pid: {}).", bid, pid);
             }
             return Ok(());
         }
@@ -226,7 +226,7 @@ pub async fn launch_browser(
         .and_then(|pxy| browser::ProxyEndpoint::parse(pxy).ok())
         .is_some_and(|ep| ep.has_credentials());
     if effective_detach && has_auth_proxy {
-        return Err("Detached local launch is not supported for authenticated proxies because the local proxy bridge exits with the CLI process. Run with the daemon ('opn daemon start') or pass '--foreground'.".into());
+        return Err("Detached local launch is not supported for authenticated proxies because the local proxy bridge exits with the CLI process. Run with the gateway ('opn gateway start') or pass '--foreground'.".into());
     }
 
     let _cli_forwarder = if !effective_detach

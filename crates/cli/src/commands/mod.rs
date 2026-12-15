@@ -1,6 +1,6 @@
 pub mod browser;
 pub mod code;
-pub mod daemon;
+pub mod gateway;
 pub mod desk;
 pub mod dev;
 pub mod doctor;

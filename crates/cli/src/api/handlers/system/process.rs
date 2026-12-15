@@ -78,7 +78,7 @@ mod tests {
             db,
             config,
             tx,
-            daemon_token: None,
+            gateway_token: None,
         };
         let resp = kill_browsers(State(state)).await.into_response();
         assert_eq!(resp.status(), StatusCode::OK);

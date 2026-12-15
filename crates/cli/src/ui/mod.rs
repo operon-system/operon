@@ -61,7 +61,7 @@ mod tests {
         assert!(rendered.contains("TCP Tunnel"));
         assert!(rendered.contains("127.0.0.1:2222"));
         assert!(rendered.contains("Local proxy access"));
-        assert!(rendered.contains("Daemon API"));
+        assert!(rendered.contains("Gateway API"));
         assert!(rendered.contains("127.0.0.1:8765"));
         assert!(rendered.contains("Runner Worker (RPC/WS)"));
     }
@@ -102,7 +102,7 @@ mod tests {
                 badge_ready("READY"),
             ),
             TabularRow::new(
-                "Daemon Target",
+                "Gateway Target",
                 "127.0.0.1:8765",
                 "Local Gateway API",
                 badge_ready("REACHABLE"),

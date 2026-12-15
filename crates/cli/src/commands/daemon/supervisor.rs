@@ -18,7 +18,7 @@ pub fn get_log_file_path(data_dir: &str) -> PathBuf {
         .join(crate::constants::FILE_WORKER_LOG)
 }
 
-pub fn is_valid_daemon_name(raw_name: &str) -> bool {
+pub fn is_valid_gateway_name(raw_name: &str) -> bool {
     let name = raw_name.trim().to_lowercase();
     let base = name.strip_suffix(".exe").unwrap_or(&name);
     base == "operon" || base == "opn"
@@ -32,7 +32,7 @@ fn lookup_process_name(pid: u32) -> Option<String> {
         .map(|p| p.name().to_string_lossy().to_string())
 }
 
-fn find_live_daemon_pid_with<F>(pid_file: &Path, self_pid: u32, lookup_name: F) -> Option<u32>
+fn find_live_gateway_pid_with<F>(pid_file: &Path, self_pid: u32, lookup_name: F) -> Option<u32>
 where
     F: FnOnce(u32) -> Option<String>,
 {
@@ -42,18 +42,18 @@ where
         return None;
     }
     let name = lookup_name(pid)?;
-    if is_valid_daemon_name(&name) {
+    if is_valid_gateway_name(&name) {
         Some(pid)
     } else {
         None
     }
 }
 
-pub fn find_live_daemon_pid(pid_file: &Path) -> Option<u32> {
-    find_live_daemon_pid_with(pid_file, std::process::id(), lookup_process_name)
+pub fn find_live_gateway_pid(pid_file: &Path) -> Option<u32> {
+    find_live_gateway_pid_with(pid_file, std::process::id(), lookup_process_name)
 }
 
-fn ensure_no_live_daemon_with<F>(
+fn ensure_no_live_gateway_with<F>(
     pid_file: &Path,
     self_pid: u32,
     lookup_name: F,
@@ -61,14 +61,14 @@ fn ensure_no_live_daemon_with<F>(
 where
     F: FnOnce(u32) -> Option<String>,
 {
-    if let Some(pid) = find_live_daemon_pid_with(pid_file, self_pid, lookup_name) {
-        return Err(format!("Daemon is already running (PID {})", pid).into());
+    if let Some(pid) = find_live_gateway_pid_with(pid_file, self_pid, lookup_name) {
+        return Err(format!("Gateway is already running (PID {})", pid).into());
     }
     Ok(())
 }
 
-pub fn ensure_no_live_daemon(pid_file: &Path) -> Result<(), Box<dyn std::error::Error>> {
-    ensure_no_live_daemon_with(pid_file, std::process::id(), lookup_process_name)
+pub fn ensure_no_live_gateway(pid_file: &Path) -> Result<(), Box<dyn std::error::Error>> {
+    ensure_no_live_gateway_with(pid_file, std::process::id(), lookup_process_name)
 }
 
 use crate::ui::{OutputFormat, respond_with};
@@ -94,7 +94,7 @@ pub async fn check_status(
             respond_with(format, &out, |_| {
                 let rows = vec![
                     crate::ui::TabularRow::new(
-                        "Worker Daemon",
+                        "Worker Gateway",
                         url,
                         "CDP Browser Gateway",
                         crate::ui::badge_ready("REACHABLE"),
@@ -113,11 +113,11 @@ pub async fn check_status(
                     ),
                 ];
                 let card = crate::ui::create_tabular_card(
-                    "DAEMON",
+                    "GATEWAY",
                     Some(crate::ui::badge_ready("REACHABLE (HTTP 200)")),
                     ["COMPONENT", "ENDPOINT / ROUTE", "ROLE / DETAILS", "STATUS"],
                     &rows,
-                    Some("Daemon is ready to receive and execute tasks"),
+                    Some("Gateway is ready to receive and execute tasks"),
                     72,
                 );
                 println!();
@@ -135,7 +135,7 @@ pub async fn check_status(
             respond_with(format, &out, |_| {
                 let rows = vec![
                     crate::ui::TabularRow::new(
-                        "Worker Daemon",
+                        "Worker Gateway",
                         url,
                         "CDP Extension Worker",
                         crate::ui::badge_error(&format!("HTTP {}", res.status())),
@@ -152,7 +152,7 @@ pub async fn check_status(
                     Some(crate::ui::badge_error(&format!("HTTP {}", res.status()))),
                     ["COMPONENT", "ENDPOINT / ROUTE", "ROLE / DETAILS", "STATUS"],
                     &rows,
-                    Some("Server responded with error status. Inspect daemon logs."),
+                    Some("Server responded with error status. Inspect gateway logs."),
                     72,
                 );
                 println!();
@@ -169,7 +169,7 @@ pub async fn check_status(
             respond_with(format, &out, |_| {
                 let rows = vec![
                     crate::ui::TabularRow::new(
-                        "Worker Daemon",
+                        "Worker Gateway",
                         url,
                         "CDP Extension Worker",
                         crate::ui::badge_unreachable("UNREACHABLE"),
@@ -186,7 +186,7 @@ pub async fn check_status(
                     Some(crate::ui::badge_unreachable("UNREACHABLE")),
                     ["COMPONENT", "ENDPOINT / ROUTE", "ROLE / DETAILS", "STATUS"],
                     &rows,
-                    Some("Start local daemon with 'opn daemon start -d'"),
+                    Some("Start local gateway with 'opn gateway start -d'"),
                     72,
                 );
                 println!();
@@ -197,16 +197,16 @@ pub async fn check_status(
     }
 }
 
-pub fn is_daemon_start_cmd(args: &[String]) -> bool {
+pub fn is_gateway_start_cmd(args: &[String]) -> bool {
     args.windows(2)
-        .any(|pair| matches!(pair[0].as_str(), "daemon" | "worker") && pair[1].as_str() == "start")
+        .any(|pair| matches!(pair[0].as_str(), "gateway" | "worker") && pair[1].as_str() == "start")
 }
 
 fn is_port_free(host: &str, port: u16) -> bool {
     std::net::TcpListener::bind((host, port)).is_ok()
 }
 
-async fn wait_for_daemon_stopped(pids: &[u32], host: &str, port: u16) {
+async fn wait_for_gateway_stopped(pids: &[u32], host: &str, port: u16) {
     let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(5);
     loop {
         let any_alive = if pids.is_empty() {
@@ -230,11 +230,11 @@ async fn wait_for_daemon_stopped(pids: &[u32], host: &str, port: u16) {
     }
 }
 
-pub async fn stop_daemon(force: bool) -> Result<(), Box<dyn std::error::Error>> {
-    stop_daemon_inner(force).await.map(|_| ())
+pub async fn stop_gateway(force: bool) -> Result<(), Box<dyn std::error::Error>> {
+    stop_gateway_inner(force).await.map(|_| ())
 }
 
-async fn stop_daemon_inner(force: bool) -> Result<Vec<u32>, Box<dyn std::error::Error>> {
+async fn stop_gateway_inner(force: bool) -> Result<Vec<u32>, Box<dyn std::error::Error>> {
     let config = AppConfig::load();
     let pid_file = get_pid_file_path(&config.data_dir);
 
@@ -257,13 +257,13 @@ async fn stop_daemon_inner(force: bool) -> Result<Vec<u32>, Box<dyn std::error::
             continue;
         }
         let name = proc.name().to_string_lossy();
-        if is_valid_daemon_name(&name) {
+        if is_valid_gateway_name(&name) {
             let args: Vec<String> = proc
                 .cmd()
                 .iter()
                 .map(|s| s.to_string_lossy().to_string())
                 .collect();
-            if is_daemon_start_cmd(&args) && !found_pids.contains(&p_u32) {
+            if is_gateway_start_cmd(&args) && !found_pids.contains(&p_u32) {
                 found_pids.push(p_u32);
             }
         }
@@ -284,11 +284,11 @@ async fn stop_daemon_inner(force: bool) -> Result<Vec<u32>, Box<dyn std::error::
             .map(|r| r.status().is_success())
             .unwrap_or(false);
         if !is_running {
-            let mut card = crate::ui::Card::new("DAEMON");
+            let mut card = crate::ui::Card::new("GATEWAY");
             card.with_badge(crate::ui::badge_unreachable("NOT RUNNING"));
             card.with_min_width(64);
-            card.add_line("No active daemon process found on this machine.");
-            card.with_footer("Start daemon with 'opn daemon start -d'");
+            card.add_line("No active gateway process found on this machine.");
+            card.with_footer("Start gateway with 'opn gateway start -d'");
             println!();
             card.print();
             println!();
@@ -313,7 +313,7 @@ async fn stop_daemon_inner(force: bool) -> Result<Vec<u32>, Box<dyn std::error::
         };
 
         let raw_name = proc.name().to_string_lossy();
-        if !is_valid_daemon_name(&raw_name) {
+        if !is_valid_gateway_name(&raw_name) {
             tracing::warn!(
                 "Stale PID {} detected: process name '{}' does not match opn. Skipping kill.",
                 pid,
@@ -354,7 +354,7 @@ async fn stop_daemon_inner(force: bool) -> Result<Vec<u32>, Box<dyn std::error::
 
     let _ = std::fs::remove_file(&pid_file);
 
-    let mut card = crate::ui::Card::new("DAEMON");
+    let mut card = crate::ui::Card::new("GATEWAY");
     card.with_badge(crate::ui::badge_ready("STOPPED"));
     card.with_min_width(64);
     if !terminated_pids.is_empty() {
@@ -365,8 +365,8 @@ async fn stop_daemon_inner(force: bool) -> Result<Vec<u32>, Box<dyn std::error::
             .join(", ");
         card.add_kv("Terminated PID(s)", pids_str);
     }
-    card.add_line("Daemon has been gracefully terminated.");
-    card.with_footer("Start daemon again with 'opn daemon start -d'");
+    card.add_line("Gateway has been gracefully terminated.");
+    card.with_footer("Start gateway again with 'opn gateway start -d'");
     println!();
     card.print();
     println!();
@@ -374,11 +374,11 @@ async fn stop_daemon_inner(force: bool) -> Result<Vec<u32>, Box<dyn std::error::
     Ok(terminated_pids)
 }
 
-pub async fn restart_daemon(detach: bool) -> Result<(), Box<dyn std::error::Error>> {
+pub async fn restart_gateway(detach: bool) -> Result<(), Box<dyn std::error::Error>> {
     let config = AppConfig::load();
     crate::ui::Notify::info(crate::constants::MSG_SERVER_STOPPING);
-    let stopped_pids = stop_daemon_inner(false).await.unwrap_or_default();
-    wait_for_daemon_stopped(&stopped_pids, &config.server_host, config.server_port).await;
+    let stopped_pids = stop_gateway_inner(false).await.unwrap_or_default();
+    wait_for_gateway_stopped(&stopped_pids, &config.server_host, config.server_port).await;
     crate::ui::Notify::info(crate::constants::MSG_SERVER_STARTING);
     run_server(None, None, detach, None, None).await
 }
@@ -407,13 +407,13 @@ pub async fn run_server(
     let pid_file_path = get_pid_file_path(&config.data_dir);
 
     if detach {
-        ensure_no_live_daemon(&pid_file_path)?;
+        ensure_no_live_gateway(&pid_file_path)?;
         let log_file_path = get_log_file_path(&config.data_dir);
         if let Some(parent) = log_file_path.parent() {
             let _ = std::fs::create_dir_all(parent);
         }
         let exe = std::env::current_exe()?;
-        let mut args = vec!["daemon".to_string(), "start".to_string()];
+        let mut args = vec!["gateway".to_string(), "start".to_string()];
         if let Some(ref h) = host_override {
             args.push("-H".to_string());
             args.push(h.clone());
@@ -451,7 +451,7 @@ pub async fn run_server(
 
         let child = cmd.spawn()?;
         let child_pid = child.id();
-        if find_live_daemon_pid(&pid_file_path).is_none() {
+        if find_live_gateway_pid(&pid_file_path).is_none() {
             if let Some(parent) = pid_file_path.parent() {
                 std::fs::create_dir_all(parent)?;
             }
@@ -460,17 +460,17 @@ pub async fn run_server(
 
         tokio::time::sleep(std::time::Duration::from_millis(600)).await;
 
-        let mut card = crate::ui::Card::new("DAEMON");
+        let mut card = crate::ui::Card::new("GATEWAY");
         card.with_badge(crate::ui::badge_ready("STARTED (DETACHED)"));
         card.with_min_width(64);
-        card.add_kv("Mode", "Background Daemon (Detached)");
+        card.add_kv("Mode", "Background Gateway (Detached)");
         card.add_kv("PID", child_pid.to_string());
         card.add_kv(
             "Endpoint",
             format!("http://{}:{}", config.server_host, config.server_port),
         );
         card.add_kv("Log File", log_file_path.display().to_string());
-        card.with_footer("Stop daemon with 'opn daemon stop'");
+        card.with_footer("Stop gateway with 'opn gateway stop'");
         println!();
         card.print();
         println!();
@@ -492,7 +492,7 @@ pub async fn run_server(
     info!("Environment: {}", config.environment);
     info!("Data Directory: {}", config.data_dir);
 
-    ensure_no_live_daemon(&pid_file_path)?;
+    ensure_no_live_gateway(&pid_file_path)?;
     std::fs::create_dir_all(&config.data_dir)?;
 
     let addr_str = format!("{}:{}", config.server_host, config.server_port);
@@ -524,9 +524,9 @@ pub async fn run_server(
     let pid = std::process::id();
     std::fs::write(&pid_file_path, pid.to_string())?;
 
-    let daemon_token = crate::core::daemon_auth::generate_daemon_token();
+    let gateway_token = crate::core::gateway_auth::generate_gateway_token();
     let token_file_path =
-        crate::core::daemon_auth::write_canonical_daemon_token_file(&daemon_token)?;
+        crate::core::gateway_auth::write_canonical_gateway_token_file(&gateway_token)?;
     info!(
         "Loopback auth token written to {}",
         token_file_path.display()
@@ -559,7 +559,7 @@ pub async fn run_server(
         db,
         config: Arc::new(config.clone()),
         tx,
-        daemon_token: Some(daemon_token),
+        gateway_token: Some(gateway_token),
     };
 
     let app = crate::api::routes::create_router(state.clone());
@@ -743,51 +743,51 @@ mod tests {
     use super::*;
 
     #[test]
-    fn test_stale_and_live_daemon_pid_guard() {
+    fn test_stale_and_live_gateway_pid_guard() {
         let base = std::env::temp_dir().join(format!("operon_pid_guard_{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&base).unwrap();
-        let pid_file = base.join("daemon.pid");
+        let pid_file = base.join("gateway.pid");
 
         // Missing PID file is recoverable
-        assert!(ensure_no_live_daemon(&pid_file).is_ok());
+        assert!(ensure_no_live_gateway(&pid_file).is_ok());
 
         // Stale non-existent PID is recoverable via real sysinfo lookup
         std::fs::write(&pid_file, "99999999").unwrap();
-        assert_eq!(find_live_daemon_pid(&pid_file), None);
-        assert!(ensure_no_live_daemon(&pid_file).is_ok());
+        assert_eq!(find_live_gateway_pid(&pid_file), None);
+        assert!(ensure_no_live_gateway(&pid_file).is_ok());
 
         // Unrelated live process name is recoverable
         std::fs::write(&pid_file, "424242").unwrap();
         assert!(
-            ensure_no_live_daemon_with(&pid_file, 1, |_| Some("notepad.exe".to_string())).is_ok()
+            ensure_no_live_gateway_with(&pid_file, 1, |_| Some("notepad.exe".to_string())).is_ok()
         );
 
         // Self PID (e.g. written by detached parent before child binds) does not block self
         assert!(
-            ensure_no_live_daemon_with(&pid_file, 424242, |_| Some("operon.exe".to_string()))
+            ensure_no_live_gateway_with(&pid_file, 424242, |_| Some("operon.exe".to_string()))
                 .is_ok()
         );
 
         // Live operon/opn process fails fast with explicit error
-        let err = ensure_no_live_daemon_with(&pid_file, 1, |_| Some("operon.exe".to_string()))
+        let err = ensure_no_live_gateway_with(&pid_file, 1, |_| Some("operon.exe".to_string()))
             .unwrap_err();
         assert!(
             err.to_string()
-                .contains("Daemon is already running (PID 424242)"),
+                .contains("Gateway is already running (PID 424242)"),
             "unexpected error: {err}"
         );
-        assert!(ensure_no_live_daemon_with(&pid_file, 1, |_| Some("opn".to_string())).is_err());
+        assert!(ensure_no_live_gateway_with(&pid_file, 1, |_| Some("opn".to_string())).is_err());
 
         let _ = std::fs::remove_dir_all(&base);
     }
 
     #[test]
-    fn test_is_daemon_start_cmd_matches_only_daemon_start() {
-        let ok1: Vec<String> = ["operon", "daemon", "start"]
+    fn test_is_gateway_start_cmd_matches_only_gateway_start() {
+        let ok1: Vec<String> = ["operon", "gateway", "start"]
             .into_iter()
             .map(String::from)
             .collect();
-        let ok2: Vec<String> = ["opn", "daemon", "start", "-p", "8765"]
+        let ok2: Vec<String> = ["opn", "gateway", "start", "-p", "8765"]
             .into_iter()
             .map(String::from)
             .collect();
@@ -795,15 +795,15 @@ mod tests {
             .into_iter()
             .map(String::from)
             .collect();
-        let bad2: Vec<String> = ["operon", "daemon", "status"]
+        let bad2: Vec<String> = ["operon", "gateway", "status"]
             .into_iter()
             .map(String::from)
             .collect();
 
-        assert!(is_daemon_start_cmd(&ok1));
-        assert!(is_daemon_start_cmd(&ok2));
-        assert!(!is_daemon_start_cmd(&bad1));
-        assert!(!is_daemon_start_cmd(&bad2));
+        assert!(is_gateway_start_cmd(&ok1));
+        assert!(is_gateway_start_cmd(&ok2));
+        assert!(!is_gateway_start_cmd(&bad1));
+        assert!(!is_gateway_start_cmd(&bad2));
     }
 
     #[test]

@@ -171,7 +171,7 @@ pub async fn terminal_ws(
     Query(query): Query<TerminalWsQuery>,
     ws: WebSocketUpgrade,
 ) -> Response {
-    let pre_authenticated = match (&state.daemon_token, extract_bearer_from_headers(&headers)) {
+    let pre_authenticated = match (&state.gateway_token, extract_bearer_from_headers(&headers)) {
         (Some(expected), Some(bearer)) => verify_bearer_secret(&state, expected, bearer).await,
         (None, _) => true,
         _ => false,
@@ -193,7 +193,7 @@ async fn handle_terminal_socket(
     let mut cwd_override = query.cwd;
 
     if !pre_authenticated {
-        let expected = state.daemon_token.as_deref().unwrap_or("");
+        let expected = state.gateway_token.as_deref().unwrap_or("");
         let auth_result = tokio::time::timeout(AUTH_TIMEOUT, async {
             while let Some(msg_res) = ws_rx.next().await {
                 let Ok(msg) = msg_res else { return false };
@@ -233,7 +233,7 @@ async fn handle_terminal_socket(
             let _ = send_frame(
                 &mut ws_tx,
                 &ServerFrame::Error {
-                    message: "Unauthorized: valid local daemon token required".to_string(),
+                    message: "Unauthorized: valid local gateway token required".to_string(),
                 },
             )
             .await;
@@ -464,7 +464,7 @@ mod tests {
             db,
             config,
             tx,
-            daemon_token: Some("tok-123".to_string()),
+            gateway_token: Some("tok-123".to_string()),
         });
 
         let res = app

@@ -312,7 +312,7 @@ pub fn check_network_topology() -> Card {
     create_network_topology_card(
         "NETWORK TOPOLOGY & LISTENERS",
         &endpoints,
-        Some("Tunnels run on demand. Start with 'tunnel on' or 'opn daemon start'"),
+        Some("Tunnels run on demand. Start with 'tunnel on' or 'opn gateway start'"),
     )
 }
 

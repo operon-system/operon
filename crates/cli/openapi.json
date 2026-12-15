@@ -15,7 +15,7 @@
   "servers": [
     {
       "url": "http://127.0.0.1:8765",
-      "description": "Local Daemon Gateway Server"
+      "description": "Local Gateway Gateway Server"
     }
   ],
   "paths": {
@@ -2715,7 +2715,7 @@
           "Browsers"
         ],
         "summary": "Set default browser profile for its workspace",
-        "description": "Updates per-workspace default browser profile in daemon settings.",
+        "description": "Updates per-workspace default browser profile in gateway settings.",
         "operationId": "set_default_browser",
         "parameters": [
           {
@@ -3419,12 +3419,12 @@
         "tags": [
           "System"
         ],
-        "summary": "Check daemon health status",
-        "description": "Returns active operational health status, daemon version, and server readiness for clients.",
+        "summary": "Check gateway health status",
+        "description": "Returns active operational health status, gateway version, and server readiness for clients.",
         "operationId": "get_health",
         "responses": {
           "200": {
-            "description": "Daemon is healthy and accepting requests",
+            "description": "Gateway is healthy and accepting requests",
             "content": {
               "application/json": {
                 "schema": {
@@ -8164,7 +8164,7 @@
       },
       "HealthResponse": {
         "type": "object",
-        "description": "Daemon health check response",
+        "description": "Gateway health check response",
         "required": [
           "status",
           "version",
@@ -8181,11 +8181,11 @@
           },
           "version": {
             "type": "string",
-            "description": "Semantic version of the running daemon binary"
+            "description": "Semantic version of the running gateway binary"
           }
         },
         "example": {
-          "message": "Daemon is running",
+          "message": "Gateway is running",
           "status": "ok",
           "version": "1.0.0"
         }
@@ -9254,7 +9254,7 @@
           "serverPort": {
             "type": "integer",
             "format": "int32",
-            "description": "Daemon listening port",
+            "description": "Gateway listening port",
             "minimum": 0
           },
           "service": {
@@ -9267,7 +9267,7 @@
           },
           "version": {
             "type": "string",
-            "description": "Version of operon daemon"
+            "description": "Version of operon gateway"
           }
         }
       },

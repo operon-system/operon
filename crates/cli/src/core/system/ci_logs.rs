@@ -94,8 +94,8 @@ pub fn resolve_ci_logs_dir() -> PathBuf {
         .join("ci")
 }
 
-/// Resolves the canonical SSOT daemon log file (`~/.operon/logs/daemon.log`).
-pub fn resolve_daemon_log_path() -> PathBuf {
+/// Resolves the canonical SSOT gateway log file (`~/.operon/logs/gateway.log`).
+pub fn resolve_gateway_log_path() -> PathBuf {
     crate::config::canonical_ssot_dir()
         .join(crate::constants::DIR_LOGS)
         .join(crate::constants::FILE_WORKER_LOG)

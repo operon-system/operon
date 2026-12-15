@@ -18,7 +18,7 @@
 - **Priority**: P2
 - **Effort**: M
 - **Risk**: LOW
-- **Depends on**: plans/002-harden-daemon-auth-callback-and-session-inputs.md
+- **Depends on**: plans/002-harden-gateway-auth-callback-and-session-inputs.md
 - **Category**: tests
 - **Planned at**: commit `7c7a3dd8`, 2026-12-03
 

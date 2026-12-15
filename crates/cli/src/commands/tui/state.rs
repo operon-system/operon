@@ -3,7 +3,7 @@ use std::time::Instant;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ActiveTab {
-    Daemon,
+    Gateway,
     Browser,
     Gateway,
 }
@@ -11,23 +11,23 @@ pub enum ActiveTab {
 impl ActiveTab {
     pub fn next(self) -> Self {
         match self {
-            Self::Daemon => Self::Browser,
+            Self::Gateway => Self::Browser,
             Self::Browser => Self::Gateway,
-            Self::Gateway => Self::Daemon,
+            Self::Gateway => Self::Gateway,
         }
     }
 
     pub fn prev(self) -> Self {
         match self {
-            Self::Daemon => Self::Gateway,
-            Self::Browser => Self::Daemon,
+            Self::Gateway => Self::Gateway,
+            Self::Browser => Self::Gateway,
             Self::Gateway => Self::Browser,
         }
     }
 
     pub fn label(self) -> &'static str {
         match self {
-            Self::Daemon => "[1] DAEMON",
+            Self::Gateway => "[1] GATEWAY",
             Self::Browser => "[2] BROWSER",
             Self::Gateway => "[3] GATEWAY",
         }
@@ -86,7 +86,7 @@ impl Default for BrowserState {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RunnerState {
-    pub daemon_reachable: bool,
+    pub gateway_reachable: bool,
     pub port: u16,
     pub db_size_str: String,
 }
@@ -94,7 +94,7 @@ pub struct RunnerState {
 impl Default for RunnerState {
     fn default() -> Self {
         Self {
-            daemon_reachable: false,
+            gateway_reachable: false,
             port: 8765,
             db_size_str: "N/A".to_string(),
         }
@@ -115,7 +115,7 @@ pub struct TuiState {
 impl Default for TuiState {
     fn default() -> Self {
         Self {
-            active_tab: ActiveTab::Daemon,
+            active_tab: ActiveTab::Gateway,
             gateway: GatewayState::default(),
             browser: BrowserState::default(),
             runner: RunnerState::default(),
@@ -174,11 +174,11 @@ impl TuiState {
             profile_count,
         };
 
-        // 3. Probe Local Daemon
+        // 3. Probe Local Gateway
         let config = crate::config::AppConfig::load();
-        let host = std::env::var(crate::constants::ENV_DAEMON_HOST)
+        let host = std::env::var(crate::constants::ENV_GATEWAY_HOST)
             .unwrap_or_else(|_| crate::constants::DEFAULT_HOST.to_string());
-        let port = std::env::var(crate::constants::ENV_DAEMON_PORT)
+        let port = std::env::var(crate::constants::ENV_GATEWAY_PORT)
             .unwrap_or_else(|_| config.server_port.to_string());
         let port_u16 = port.parse::<u16>().unwrap_or(8765);
         let health_url = format!("http://{}:{}/api/v1/health", host, port);
@@ -186,7 +186,7 @@ impl TuiState {
         let client = reqwest::Client::builder()
             .timeout(std::time::Duration::from_millis(400))
             .build();
-        let daemon_running = match client {
+        let gateway_running = match client {
             Ok(c) => match c.get(&health_url).send().await {
                 Ok(res) => res.status().is_success(),
                 _ => false,
@@ -206,7 +206,7 @@ impl TuiState {
         };
 
         self.runner = RunnerState {
-            daemon_reachable: daemon_running,
+            gateway_reachable: gateway_running,
             port: port_u16,
             db_size_str,
         };

@@ -1,5 +1,5 @@
 pub mod browser;
-pub mod daemon_auth;
+pub mod gateway_auth;
 pub mod error;
 pub mod models;
 pub mod network;

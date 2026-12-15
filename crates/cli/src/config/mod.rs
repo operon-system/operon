@@ -26,13 +26,13 @@ pub struct AppConfig {
 
 impl AppConfig {
     pub fn load() -> Self {
-        let mut server_host = env::var(crate::constants::ENV_DAEMON_HOST)
+        let mut server_host = env::var(crate::constants::ENV_GATEWAY_HOST)
             .unwrap_or_else(|_| crate::constants::DEFAULT_HOST.to_string());
 
-        let mut server_port = env::var(crate::constants::ENV_DAEMON_PORT)
-            .unwrap_or_else(|_| crate::constants::DEFAULT_DAEMON_PORT.to_string())
+        let mut server_port = env::var(crate::constants::ENV_GATEWAY_PORT)
+            .unwrap_or_else(|_| crate::constants::DEFAULT_GATEWAY_PORT.to_string())
             .parse()
-            .unwrap_or(crate::constants::DEFAULT_DAEMON_PORT);
+            .unwrap_or(crate::constants::DEFAULT_GATEWAY_PORT);
 
         // Check command line arguments for --port / -p, --host / -H
         let args: Vec<String> = env::args().collect();

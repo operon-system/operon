@@ -38,5 +38,5 @@ Give operators machine-level controls for launch defaults, host crash protection
 ## 5. Technical Anchors
 
 - **Grid & Settings:** `crates/cli/src/core/models/settings.rs`, `crates/cli/src/core/browser/admission.rs`, `crates/cli/src/core/system/monitors.rs`, `crates/browser/src/cdp/`.
-- **Lifecycle & UI:** `crates/cli/src/commands/daemon/supervisor.rs`, `console/packages/effects/grid-view/`, `console/apps/browsers/src/components/browsers/`.
+- **Lifecycle & UI:** `crates/cli/src/commands/gateway/supervisor.rs`, `console/packages/effects/grid-view/`, `console/apps/browsers/src/components/browsers/`.
 - **Verification:** `node scripts/local-ci.mjs glossary && node scripts/local-ci.mjs core && node scripts/local-ci.mjs console`.

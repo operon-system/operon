@@ -34,8 +34,8 @@ pub struct Cli {
 
 #[derive(Subcommand, Debug)]
 pub enum Commands {
-    /// Manage the local daemon
-    #[command(name = "daemon")]
+    /// Manage the local gateway
+    #[command(name = "gateway")]
     Worker {
         #[command(subcommand)]
         command: Option<WorkerSubcommands>,
@@ -93,7 +93,7 @@ pub enum Commands {
     #[command(name = "desk", alias = "desktop", hide = true)]
     Desk(crate::commands::desk::DeskArgs),
 
-    /// Open the web host shell in your browser and start the local daemon
+    /// Open the web host shell in your browser and start the local gateway
     #[command(name = "web")]
     Web(crate::commands::desk::DeskArgs),
 
@@ -192,7 +192,7 @@ pub enum SchemaSubcommands {
     /// List or export all commands declared in the schema manifest
     #[command(name = "commands", aliases = ["cmds"])]
     Commands {
-        /// Filter commands by microservice pillar domain (system, browser, daemon)
+        /// Filter commands by microservice pillar domain (system, browser, gateway)
         #[arg(short, long)]
         pillar: Option<String>,
 
@@ -203,7 +203,7 @@ pub enum SchemaSubcommands {
     /// Export the JSON Schema definition for a microservice configuration file
     #[command(name = "config")]
     Config {
-        /// Service configuration schema to output (browser, daemon, system)
+        /// Service configuration schema to output (browser, gateway, system)
         #[arg(value_name = "SERVICE")]
         service: Option<String>,
     },
@@ -336,7 +336,7 @@ pub enum FakerSubcommands {
 
 #[derive(Subcommand, Debug)]
 pub enum WorkerSubcommands {
-    /// Start the local daemon server
+    /// Start the local gateway server
     #[command(name = "start")]
     Start {
         /// HTTP server listening host IP (e.g. 127.0.0.1, 0.0.0.0)
@@ -347,7 +347,7 @@ pub enum WorkerSubcommands {
         #[arg(short, long)]
         port: Option<u16>,
 
-        /// Run in background as detached daemon process
+        /// Run in background as detached gateway process
         #[arg(short = 'd', long)]
         detach: bool,
 
@@ -360,23 +360,23 @@ pub enum WorkerSubcommands {
         log_level: Option<String>,
     },
 
-    /// Stop the running local daemon
+    /// Stop the running local gateway
     Stop {
         /// Force stop without waiting for active jobs
         #[arg(short, long)]
         force: bool,
     },
 
-    /// Restart the local daemon
+    /// Restart the local gateway
     Restart {
-        /// Run in background as detached daemon process
+        /// Run in background as detached gateway process
         #[arg(short = 'd', long)]
         detach: bool,
     },
 
-    /// Inspect local daemon status and health check endpoint
+    /// Inspect local gateway status and health check endpoint
     Status {
-        /// Daemon server base URL (defaults to http://{DAEMON_HOST}:{DAEMON_PORT} or http://127.0.0.1:8765)
+        /// Gateway server base URL (defaults to http://{GATEWAY_HOST}:{GATEWAY_PORT} or http://127.0.0.1:8765)
         #[arg(short, long)]
         url: Option<String>,
 
@@ -384,7 +384,7 @@ pub enum WorkerSubcommands {
         format: crate::ui::FormatArgs,
     },
 
-    /// View or follow daemon logs
+    /// View or follow gateway logs
     Logs {
         /// Follow / stream log output continuously
         #[arg(short = 'f', long)]
@@ -406,7 +406,7 @@ pub enum WorkerSubcommands {
         output: PathBuf,
     },
 
-    /// Display, inspect, or edit Daemon configuration (~/.operon/daemon/daemon.json)
+    /// Display, inspect, or edit Gateway configuration (~/.operon/gateway/gateway.json)
     #[command(name = "config")]
     Config {
         /// Optional option key and value (e.g. 'key', 'key value', or 'set key value')
@@ -965,7 +965,7 @@ pub struct UpdateArgs {
     #[arg(long, default_value = "stable", value_name = "CHANNEL")]
     pub channel: String,
 
-    /// Auto-confirm prompts (e.g. restarting daemon after update)
+    /// Auto-confirm prompts (e.g. restarting gateway after update)
     #[arg(short = 'y', long)]
     pub yes: bool,
 }

@@ -90,7 +90,7 @@
       },
       {
         "command": "operon.checkConnection",
-        "title": "Operon: Check Daemon Connection"
+        "title": "Operon: Check Gateway Connection"
       }
     ],
     "menus": {
@@ -142,10 +142,10 @@
     "configuration": {
       "title": "Operon",
       "properties": {
-        "operon.daemonUrl": {
+        "operon.gatewayUrl": {
           "type": "string",
           "default": "http://127.0.0.1:8765",
-          "description": "Local Operon daemon base URL."
+          "description": "Local Operon gateway base URL."
         },
         "operon.consoleUrl": {
           "type": "string",

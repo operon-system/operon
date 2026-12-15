@@ -192,17 +192,17 @@ fn test_runtime_manifest_queries() {
         "Expected browser commands in manifest"
     );
 
-    let daemon_cmd = find_by_route(&["daemon", "status"]);
+    let gateway_cmd = find_by_route(&["gateway", "status"]);
     assert!(
-        daemon_cmd.is_some(),
-        "Expected 'opn daemon status' to resolve via find_by_route"
+        gateway_cmd.is_some(),
+        "Expected 'opn gateway status' to resolve via find_by_route"
     );
-    assert_eq!(daemon_cmd.unwrap().id, "operon.runner.status");
+    assert_eq!(gateway_cmd.unwrap().id, "operon.runner.status");
 }
 
 #[test]
 fn test_config_schemas_contract() {
-    let services = ["browser", "daemon", "system"];
+    let services = ["browser", "gateway", "system"];
     for s in services {
         let path = std::path::Path::new("schema/config").join(format!("{}.schema.json", s));
         assert!(path.exists(), "Schema file {:?} must exist", path);

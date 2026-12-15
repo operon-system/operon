@@ -3,16 +3,16 @@ use std::path::Path;
 pub fn print_probe_manifest() -> Result<(), Box<dyn std::error::Error>> {
     let manifest = serde_json::json!({
         "protocol": crate::constants::PROTOCOL_BROWSER_V1,
-        "name": "daemon",
+        "name": "gateway",
         "version": env!("CARGO_PKG_VERSION"),
-        "engine": "operon-local-daemon",
+        "engine": "operon-local-gateway",
         "status": "ready",
         "capabilities": [
             "browser:chromium",
             "isolation:profile_sandbox",
             "headless"
         ],
-        "plugin_type": "local_daemon"
+        "plugin_type": "local_gateway"
     });
     println!("{}", serde_json::to_string(&manifest)?);
     Ok(())

@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
 use crate::AppState;
-use crate::core::daemon_auth::generate_access_token;
+use crate::core::gateway_auth::generate_access_token;
 use crate::core::error::ApiError;
 use crate::infrastructure::db::AccessTokenRecord;
 
@@ -206,7 +206,7 @@ mod tests {
     use crate::AppState;
     use crate::api::routes::create_router;
     use crate::config::AppConfig;
-    use crate::core::daemon_auth::hash_access_token;
+    use crate::core::gateway_auth::hash_access_token;
     use crate::infrastructure::db::OperonDbPool;
     use axum::body::Body;
     use axum::http::{Request, StatusCode};
@@ -223,7 +223,7 @@ mod tests {
             db,
             config,
             tx,
-            daemon_token: Some("internal-loopback-daemon-token".to_string()),
+            gateway_token: Some("internal-loopback-gateway-token".to_string()),
         }
     }
 
@@ -232,14 +232,14 @@ mod tests {
         let state = create_protected_state();
         let app = create_router(state.clone());
 
-        // Create token via internal daemon token
+        // Create token via internal gateway token
         let create_res = app
             .clone()
             .oneshot(
                 Request::builder()
                     .method("POST")
                     .uri("/api/v1/access-tokens")
-                    .header("Authorization", "Bearer internal-loopback-daemon-token")
+                    .header("Authorization", "Bearer internal-loopback-gateway-token")
                     .header("Content-Type", "application/json")
                     .body(Body::from(
                         json!({
@@ -310,7 +310,7 @@ mod tests {
                 Request::builder()
                     .method("POST")
                     .uri(format!("/api/v1/access-tokens/{token_id}/revoke"))
-                    .header("Authorization", "Bearer internal-loopback-daemon-token")
+                    .header("Authorization", "Bearer internal-loopback-gateway-token")
                     .body(Body::empty())
                     .unwrap(),
             )
@@ -380,7 +380,7 @@ mod tests {
                 Request::builder()
                     .method("DELETE")
                     .uri(format!("/api/v1/access-tokens/{token_id}"))
-                    .header("Authorization", "Bearer internal-loopback-daemon-token")
+                    .header("Authorization", "Bearer internal-loopback-gateway-token")
                     .body(Body::empty())
                     .unwrap(),
             )

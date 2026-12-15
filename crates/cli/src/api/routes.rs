@@ -182,7 +182,7 @@ use utoipa_swagger_ui::SwaggerUi;
         )
     ),
     servers(
-        (url = "http://127.0.0.1:8765", description = "Local Daemon Gateway Server")
+        (url = "http://127.0.0.1:8765", description = "Local Gateway Gateway Server")
     ),
     components(
         schemas(
@@ -498,7 +498,7 @@ pub fn create_router(state: crate::AppState) -> Router {
         .route("/chat/threads/{id}/checkpoints", post(add_chat_checkpoint))
         .route_layer(axum::middleware::from_fn_with_state(
             state.clone(),
-            crate::api::middleware::require_daemon_auth,
+            crate::api::middleware::require_gateway_auth,
         ))
         .route(
             "/terminal/ws",
@@ -572,7 +572,7 @@ mod tests {
             db,
             config,
             tx,
-            daemon_token: None,
+            gateway_token: None,
         }
     }
 
@@ -582,7 +582,7 @@ mod tests {
         use tower::ServiceExt;
 
         let mut state = create_test_state();
-        state.daemon_token = Some("ephemeral-test-token-123".to_string());
+        state.gateway_token = Some("ephemeral-test-token-123".to_string());
         let app = create_router(state);
 
         // /api/v1/health stays accessible for liveness checks
@@ -746,7 +746,7 @@ mod tests {
             let res = app.clone().oneshot(req).await.unwrap();
             assert!(
                 res.headers().get("access-control-allow-origin").is_none(),
-                "Remote origin '{}' must not receive CORS access to local daemon",
+                "Remote origin '{}' must not receive CORS access to local gateway",
                 remote_origin
             );
         }
@@ -775,7 +775,7 @@ mod tests {
             assert_eq!(
                 committed.replace("\r\n", "\n"),
                 json_str.replace("\r\n", "\n"),
-                "crates/cli/openapi.json is out of sync with ApiDoc; run `OPERON_UPDATE_OPENAPI=1 cargo test -p operon --lib test_openapi_spec_generation` (or `opn daemon export-openapi`)"
+                "crates/cli/openapi.json is out of sync with ApiDoc; run `OPERON_UPDATE_OPENAPI=1 cargo test -p operon --lib test_openapi_spec_generation` (or `opn gateway export-openapi`)"
             );
         }
     }

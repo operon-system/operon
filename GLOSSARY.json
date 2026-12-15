@@ -12,7 +12,7 @@
     ],
     "rules": [
       "Use the canonical term from terms[] everywhere instead of inventing synonyms.",
-      "Write short, direct sentences in active voice (for example: 'Start daemon' rather than 'Initiate daemon execution').",
+      "Write short, direct sentences in active voice (for example: 'Start gateway' rather than 'Initiate gateway execution').",
       "Use everyday verbs (run, start, stop, save, check, connect, share, use) and state plainly what the feature does.",
       "Do not mix programming-language file naming rules here; Rust, TypeScript, and Vue each follow their own idioms.",
       "Keep all content free of marketing hype, vague corporate jargon, and ornate adjectives."
@@ -106,7 +106,7 @@
         "ts": "kernel",
         "package": "@operon/kernel"
       },
-      "definition": "Shared bridge that gives each micro-app access to active workspace, auth, and daemon APIs."
+      "definition": "Shared bridge that gives each micro-app access to active workspace, auth, and gateway APIs."
     },
     {
       "id": "host_shell",
@@ -126,12 +126,12 @@
       "definition": "Feature module mounted inside host shell that talks to host state through kernel."
     },
     {
-      "id": "daemon",
-      "term": "daemon",
+      "id": "gateway",
+      "term": "gateway",
       "codeIdentifier": {
-        "ts": "daemon",
-        "rust": "daemon",
-        "cli": "opn daemon"
+        "ts": "gateway",
+        "rust": "gateway",
+        "cli": "opn gateway"
       },
       "definition": "Local background service (opn, port 8765) that owns SQLite state, browser launches, and local APIs."
     },
@@ -221,7 +221,7 @@
         "rust": "device",
         "sql": "devices"
       },
-      "definition": "Registered machine running the Operon daemon."
+      "definition": "Registered machine running the Operon gateway."
     },
     {
       "id": "secret",
@@ -267,14 +267,14 @@
       "definition": "Saved output log under ~/.operon/logs/ci/ created by scripts/local-ci.mjs."
     },
     {
-      "id": "daemon_token",
-      "term": "daemon token",
+      "id": "gateway_token",
+      "term": "gateway token",
       "codeIdentifier": {
-        "ts": "daemonToken",
-        "rust": "daemon_token",
-        "file": "daemon.token"
+        "ts": "gatewayToken",
+        "rust": "gateway_token",
+        "file": "gateway.token"
       },
-      "definition": "Per-boot bearer token stored at ~/.operon/daemon/daemon.token to guard local :8765 routes."
+      "definition": "Per-boot bearer token stored at ~/.operon/gateway/gateway.token to guard local :8765 routes."
     },
     {
       "id": "sdk",
@@ -327,7 +327,7 @@
         "cli": "opn desk",
         "exe": "Operon.exe"
       },
-      "definition": "Tauri v2 desktop app that wraps host shell and pairs with the local daemon."
+      "definition": "Tauri v2 desktop app that wraps host shell and pairs with the local gateway."
     },
     {
       "id": "fingerprint",

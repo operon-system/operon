@@ -15,10 +15,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let result = match cli.command {
         Some(Commands::Worker { command }) => match command {
-            Some(cmd) => commands::daemon::handle(cmd).await,
+            Some(cmd) => commands::gateway::handle(cmd).await,
             None => {
                 let mut cmd = Cli::command();
-                if let Some(sub) = cmd.find_subcommand_mut("daemon") {
+                if let Some(sub) = cmd.find_subcommand_mut("gateway") {
                     let _ = sub.print_help();
                 }
                 Ok(())

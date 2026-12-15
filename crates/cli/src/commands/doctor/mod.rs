@@ -63,7 +63,7 @@ pub async fn run(fix: bool, format: OutputFormat) -> Result<(), Box<dyn std::err
         clack_step_info("CANONICAL MICROSERVICE STORAGE PILLARS (SSOT)");
         pillar_table.print();
 
-        // 4. Port Availability & Daemon Probes
+        // 4. Port Availability & Gateway Probes
         let port_card = checks::check_network_topology();
         port_card.print();
 

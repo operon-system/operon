@@ -21,7 +21,7 @@ pub use verify::verify_stealth_presentation;
 
 #[derive(Debug, Clone, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub(super) struct DaemonBrowserEntry {
+pub(super) struct GatewayBrowserEntry {
     pub id: String,
     pub name: String,
     pub is_running: bool,
@@ -31,18 +31,18 @@ pub(super) struct DaemonBrowserEntry {
     pub proxy: Option<String>,
 }
 
-pub(crate) async fn active_daemon_base_url() -> Option<String> {
-    let port = crate::commands::desk::resolve_daemon_port();
-    if crate::commands::desk::is_daemon_healthy(port).await {
+pub(crate) async fn active_gateway_base_url() -> Option<String> {
+    let port = crate::commands::desk::resolve_gateway_port();
+    if crate::commands::desk::is_gateway_healthy(port).await {
         Some(format!("http://127.0.0.1:{port}"))
     } else {
         None
     }
 }
 
-pub(crate) fn daemon_http_client(timeout_secs: u64) -> Result<reqwest::Client, reqwest::Error> {
+pub(crate) fn gateway_http_client(timeout_secs: u64) -> Result<reqwest::Client, reqwest::Error> {
     let mut headers = reqwest::header::HeaderMap::new();
-    if let Some(token) = crate::core::daemon_auth::read_local_daemon_token()
+    if let Some(token) = crate::core::gateway_auth::read_local_gateway_token()
         && let Ok(val) = reqwest::header::HeaderValue::from_str(&format!("Bearer {token}"))
     {
         headers.insert(reqwest::header::AUTHORIZATION, val);
@@ -66,14 +66,14 @@ pub(crate) fn encode_query_component(raw: &str) -> String {
     out
 }
 
-pub(crate) async fn daemon_request_json(
+pub(crate) async fn gateway_request_json(
     base_url: &str,
     timeout_secs: u64,
     method: reqwest::Method,
     path: &str,
     body: Option<serde_json::Value>,
 ) -> Result<serde_json::Value, String> {
-    let client = daemon_http_client(timeout_secs).map_err(|e| e.to_string())?;
+    let client = gateway_http_client(timeout_secs).map_err(|e| e.to_string())?;
     let url = format!("{base_url}{path}");
     let mut req = client.request(method, &url);
     if let Some(payload) = body {
@@ -82,7 +82,7 @@ pub(crate) async fn daemon_request_json(
     let resp = req
         .send()
         .await
-        .map_err(|e| format!("Daemon request failed: {e}"))?;
+        .map_err(|e| format!("Gateway request failed: {e}"))?;
     let status = resp.status();
     let text = resp.text().await.unwrap_or_default();
     if !status.is_success() {
@@ -92,27 +92,27 @@ pub(crate) async fn daemon_request_json(
         return Ok(serde_json::json!({ "status": "success" }));
     }
     serde_json::from_str::<serde_json::Value>(&text)
-        .map_err(|e| format!("Invalid JSON response from daemon: {e}"))
+        .map_err(|e| format!("Invalid JSON response from gateway: {e}"))
 }
 
-pub(super) async fn fetch_daemon_browsers(
+pub(super) async fn fetch_gateway_browsers(
     base_url: &str,
-) -> Result<Vec<DaemonBrowserEntry>, Box<dyn std::error::Error>> {
-    let client = daemon_http_client(5)?;
+) -> Result<Vec<GatewayBrowserEntry>, Box<dyn std::error::Error>> {
+    let client = gateway_http_client(5)?;
     let resp = client
         .get(format!("{base_url}/api/v1/browsers"))
         .send()
         .await?;
     if !resp.status().is_success() {
-        return Err(format!("Daemon returned HTTP {} listing browsers", resp.status()).into());
+        return Err(format!("Gateway returned HTTP {} listing browsers", resp.status()).into());
     }
-    Ok(resp.json::<Vec<DaemonBrowserEntry>>().await?)
+    Ok(resp.json::<Vec<GatewayBrowserEntry>>().await?)
 }
 
-pub(super) fn resolve_daemon_browser<'a>(
-    entries: &'a [DaemonBrowserEntry],
+pub(super) fn resolve_gateway_browser<'a>(
+    entries: &'a [GatewayBrowserEntry],
     query: &str,
-) -> Option<&'a DaemonBrowserEntry> {
+) -> Option<&'a GatewayBrowserEntry> {
     entries
         .iter()
         .find(|e| e.id == query)

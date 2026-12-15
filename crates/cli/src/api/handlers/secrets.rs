@@ -205,7 +205,7 @@ mod tests {
             db,
             config: Arc::new(cfg),
             tx,
-            daemon_token: None,
+            gateway_token: None,
         };
         (state, TempDirGuard(dir))
     }

@@ -9,8 +9,8 @@ pub async fn show_logs(follow: bool, lines: usize) -> Result<(), Box<dyn std::er
         card.with_badge(crate::ui::badge_warn("NO LOGS FOUND"));
         card.with_min_width(64);
         card.add_kv("Expected Log File", log_file.display().to_string());
-        card.add_line("Daemon has not written any background logs yet.");
-        card.with_footer("Start daemon in background with 'opn daemon start -d'");
+        card.add_line("Gateway has not written any background logs yet.");
+        card.with_footer("Start gateway in background with 'opn gateway start -d'");
         println!();
         card.print();
         println!();

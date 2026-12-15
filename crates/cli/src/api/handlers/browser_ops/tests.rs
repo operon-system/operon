@@ -148,7 +148,7 @@ async fn export_and_import_browser_bundle_roundtrips_db_and_storage() {
         db,
         config: std::sync::Arc::new(config),
         tx,
-        daemon_token: None,
+        gateway_token: None,
     };
 
     let exported = export_browser_bundle(
@@ -214,7 +214,7 @@ async fn live_tabs_and_batch_navigate_validate_inputs_and_state() {
         db,
         config: std::sync::Arc::new(config),
         tx,
-        daemon_token: None,
+        gateway_token: None,
     };
 
     let not_running = list_browser_tabs(State(state.clone()), Path("prf_stopped_tabs".to_string()))
@@ -294,7 +294,7 @@ async fn screenshot_storage_and_evaluate_validate_inputs_and_state() {
         db,
         config: std::sync::Arc::new(config),
         tx,
-        daemon_token: None,
+        gateway_token: None,
     };
 
     let bad_fmt = capture_browser_screenshot(

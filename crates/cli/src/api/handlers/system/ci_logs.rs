@@ -3,7 +3,7 @@ use crate::core::process::{ProcessEngine, ProcessSpawnSpec};
 pub use crate::core::system::ci_logs::{
     CiCacheEntry, CiLogFileEntry, CiLogsResponse, CiRunHistoryEntry, collect_ci_logs,
     collect_ci_logs_with_options, format_modified_iso, is_safe_log_filename, is_whitelisted_ci_log,
-    read_run_history, resolve_ci_logs_dir, resolve_ci_repo_root, resolve_daemon_log_path,
+    read_run_history, resolve_ci_logs_dir, resolve_ci_repo_root, resolve_gateway_log_path,
 };
 use crate::core::workflows::{WorkflowCategory, scan_github_workflows};
 use axum::Json;

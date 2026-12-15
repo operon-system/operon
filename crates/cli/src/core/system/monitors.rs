@@ -108,7 +108,7 @@ pub async fn collect_connected_monitors_async() -> Vec<DisplayMonitorInfo> {
 
 #[cfg(target_os = "windows")]
 fn collect_os_monitors() -> Vec<RawMonitorInput> {
-    // Run on a short-lived worker thread so temporary Per-Monitor DPI v2 context never alters daemon thread state.
+    // Run on a short-lived worker thread so temporary Per-Monitor DPI v2 context never alters gateway thread state.
     std::thread::spawn(windows_impl::enumerate_monitors)
         .join()
         .unwrap_or_default()

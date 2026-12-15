@@ -59,7 +59,7 @@ pub struct RunnerIdentityResponse {
     pub service: String,
     /// Protocol contract version for Runner
     pub protocol: String,
-    /// Version of operon daemon
+    /// Version of operon gateway
     pub version: String,
     /// Runner operational lifecycle status
     pub status: String,
@@ -67,7 +67,7 @@ pub struct RunnerIdentityResponse {
     pub machine: MachineInfo,
     /// Number of connected active browser workers
     pub active_runners: usize,
-    /// Daemon listening port
+    /// Gateway listening port
     pub server_port: u16,
     /// Data storage directory path
     pub data_dir: String,

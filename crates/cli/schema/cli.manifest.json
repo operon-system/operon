@@ -928,12 +928,12 @@
     {
       "id": "operon.runner.logs",
       "route": [
-        "daemon",
+        "gateway",
         "logs"
       ],
       "pillar": "runner",
       "title": "View Runner Logs",
-      "description": "View or tail runner daemon execution and telemetry logs.",
+      "description": "View or tail runner gateway execution and telemetry logs.",
       "options": [
         {
           "name": "follow",
@@ -954,7 +954,7 @@
     {
       "id": "operon.runner.probe",
       "route": [
-        "daemon",
+        "gateway",
         "probe"
       ],
       "pillar": "runner",
@@ -968,31 +968,31 @@
     {
       "id": "operon.runner.restart",
       "route": [
-        "daemon",
+        "gateway",
         "restart"
       ],
       "pillar": "runner",
-      "title": "Restart Runner Daemon",
-      "description": "Restart the local runner daemon.",
+      "title": "Restart Runner Gateway",
+      "description": "Restart the local runner gateway.",
       "options": [
         {
           "name": "detach",
           "short": "d",
           "type": "boolean",
           "default": false,
-          "description": "Run in background as detached daemon process."
+          "description": "Run in background as detached gateway process."
         }
       ]
     },
     {
       "id": "operon.runner.start",
       "route": [
-        "daemon",
+        "gateway",
         "start"
       ],
       "pillar": "runner",
-      "title": "Start Runner Daemon",
-      "description": "Start the local runner daemon HTTP server on port 8765.",
+      "title": "Start Runner Gateway",
+      "description": "Start the local runner gateway HTTP server on port 8765.",
       "options": [
         {
           "name": "port",
@@ -1006,19 +1006,19 @@
           "short": "d",
           "type": "boolean",
           "default": false,
-          "description": "Run in background as detached daemon process."
+          "description": "Run in background as detached gateway process."
         }
       ]
     },
     {
       "id": "operon.runner.status",
       "route": [
-        "daemon",
+        "gateway",
         "status"
       ],
       "pillar": "runner",
-      "title": "Runner Daemon Status",
-      "description": "Inspect local runner daemon status and health check endpoint.",
+      "title": "Runner Gateway Status",
+      "description": "Inspect local runner gateway status and health check endpoint.",
       "options": [
         {
           "name": "format",
@@ -1052,12 +1052,12 @@
     {
       "id": "operon.runner.stop",
       "route": [
-        "daemon",
+        "gateway",
         "stop"
       ],
       "pillar": "runner",
-      "title": "Stop Runner Daemon",
-      "description": "Gracefully stop the running runner daemon.",
+      "title": "Stop Runner Gateway",
+      "description": "Gracefully stop the running runner gateway.",
       "options": [
         {
           "name": "force",

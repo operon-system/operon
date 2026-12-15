@@ -24,7 +24,7 @@ fn default_host() -> String {
     crate::constants::DEFAULT_HOST.to_string()
 }
 fn default_port() -> u16 {
-    crate::constants::DEFAULT_DAEMON_PORT
+    crate::constants::DEFAULT_GATEWAY_PORT
 }
 fn default_log_level() -> String {
     "info".to_string()
@@ -54,7 +54,7 @@ impl Default for RunnerConfig {
 
 impl RunnerConfig {
     pub fn config_path() -> PathBuf {
-        let dir = canonical_dir().join(crate::constants::PILLAR_DAEMON);
+        let dir = canonical_dir().join(crate::constants::PILLAR_GATEWAY);
         let _ = fs::create_dir_all(&dir);
         dir.join(crate::constants::FILE_WORKER_JSON)
     }

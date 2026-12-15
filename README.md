@@ -46,7 +46,7 @@ cp .env.example .env
 ```bash
 docker compose up -d
 ```
-- Daemon API: `http://localhost:8765` | Console: `http://localhost:5666`
+- Gateway API: `http://localhost:8765` | Console: `http://localhost:5666`
 
 ### Local development
 ```bash
@@ -68,8 +68,8 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for local CI checks, `db-reset` flags, an
 ## CLI
 
 ```bash
-opn daemon status
-opn daemon start
+opn gateway status
+opn gateway start
 opn browser launch "Campaign-US" --proxy socks5://127.0.0.1:1080
 opn secret list
 ```

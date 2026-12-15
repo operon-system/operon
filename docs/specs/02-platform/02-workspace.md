@@ -26,7 +26,7 @@ Let operators organize `browser profiles`, `proxy pool` entries, and `tasks` int
 - **BR-1 (Scoped vs Machine-Global Data):** Switching the active `workspace` filters `browser profiles`, Trash, `proxy pool`, `tasks`, and per-workspace defaults. Machine-global modules (`browser drivers`, `secrets`, `browser settings`, `actions`, background `browser sessions`) remain shared across workspaces.
 - **BR-2 (Default Workspace Hard Lock):** The seeded default `workspace` cannot be deleted (`409 Conflict`), archived, disabled, or renamed (`slug` stays locked).
 - **BR-3 (Safe Workspace Deletion):** Deleting a non-default workspace requires typing its exact `slug` (or `--yes` in CLI), rejects deleting the final remaining workspace (`400 Bad Request`) or any workspace owning running `browser sessions` (`409 Conflict`), and cascades owned profiles, proxies, tasks, logs, and profile folders.
-- **BR-4 (Fail-Fast Switching):** When the local `daemon` is unreachable, Console holds zero fallback workspace IDs and blocks workspace writes.
+- **BR-4 (Fail-Fast Switching):** When the local `gateway` is unreachable, Console holds zero fallback workspace IDs and blocks workspace writes.
 
 ## 4. Acceptance Scenarios
 

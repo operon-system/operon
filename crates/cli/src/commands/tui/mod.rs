@@ -65,7 +65,7 @@ async fn run_loop(
                             KeyCode::BackTab | KeyCode::Left => {
                                 state.active_tab = state.active_tab.prev();
                             }
-                            KeyCode::Char('1') => state.active_tab = state::ActiveTab::Daemon,
+                            KeyCode::Char('1') => state.active_tab = state::ActiveTab::Gateway,
                             KeyCode::Char('2') => state.active_tab = state::ActiveTab::Browser,
                             KeyCode::Char('3') => state.active_tab = state::ActiveTab::Gateway,
                             KeyCode::Char('r') | KeyCode::Char('R') => {

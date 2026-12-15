@@ -16,7 +16,7 @@ fn create_test_state() -> AppState {
         db,
         config,
         tx,
-        daemon_token: None,
+        gateway_token: None,
     }
 }
 
@@ -327,7 +327,7 @@ async fn test_browser_proxy_credentials_encrypted_in_db_and_redacted_in_api() {
         db: OperonDbPool::new_in_memory().unwrap(),
         config: Arc::new(cfg),
         tx,
-        daemon_token: None,
+        gateway_token: None,
     };
 
     let res = create_browser(
@@ -385,7 +385,7 @@ async fn clone_copy_storage_and_move_workspace_boundaries() {
         db: OperonDbPool::new_in_memory().unwrap(),
         config: Arc::new(cfg),
         tx,
-        daemon_token: None,
+        gateway_token: None,
     };
     seed_test_workspaces(&state, &["ws_src", "ws_dst"]).await;
 

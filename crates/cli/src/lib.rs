@@ -16,5 +16,5 @@ pub struct AppState {
     pub db: OperonDbPool,
     pub config: Arc<AppConfig>,
     pub tx: tokio::sync::broadcast::Sender<String>,
-    pub daemon_token: Option<String>,
+    pub gateway_token: Option<String>,
 }

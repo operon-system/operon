@@ -141,13 +141,13 @@ async fn run_cli_update(yes: bool) -> Result<(), Box<dyn std::error::Error>> {
         }
     }
 
-    let daemon_port = crate::commands::desk::resolve_daemon_port();
-    let daemon_was_reachable = crate::commands::desk::is_daemon_healthy(daemon_port).await;
-    if daemon_was_reachable {
-        clack_step_info("Stopping active daemon before binary replacement...");
-        let _ = crate::commands::daemon::stop_daemon(true).await;
+    let gateway_port = crate::commands::desk::resolve_gateway_port();
+    let gateway_was_reachable = crate::commands::desk::is_gateway_healthy(gateway_port).await;
+    if gateway_was_reachable {
+        clack_step_info("Stopping active gateway before binary replacement...");
+        let _ = crate::commands::gateway::stop_gateway(true).await;
         for _ in 0..20 {
-            if !crate::commands::desk::is_daemon_healthy(daemon_port).await {
+            if !crate::commands::desk::is_gateway_healthy(gateway_port).await {
                 break;
             }
             tokio::time::sleep(std::time::Duration::from_millis(250)).await;
@@ -157,19 +157,19 @@ async fn run_cli_update(yes: bool) -> Result<(), Box<dyn std::error::Error>> {
     // 2. Perform native in-place self-update
     perform_in_place_self_update(&info, &current_exe).await?;
 
-    if daemon_was_reachable {
+    if gateway_was_reachable {
         let should_restart = if yes {
             true
         } else if crate::ui::is_interactive_tty() {
-            clack_confirm("Restart daemon now?", true)?.unwrap_or(false)
+            clack_confirm("Restart gateway now?", true)?.unwrap_or(false)
         } else {
             false
         };
 
         if should_restart {
-            crate::commands::desk::ensure_daemon_reachable(daemon_port).await?;
+            crate::commands::desk::ensure_gateway_reachable(gateway_port).await?;
         } else {
-            clack_step_info("Daemon stopped; start later with 'opn daemon start -d'.");
+            clack_step_info("Gateway stopped; start later with 'opn gateway start -d'.");
         }
     }
 

@@ -4,8 +4,8 @@ pub async fn handle_ps(format: OutputFormat) -> Result<(), Box<dyn std::error::E
     let base_dir = crate::core::browser::resolve_data_dir();
     let mut sessions = crate::core::browser::pid_tracker::list_sessions(&base_dir, true);
 
-    if let Some(base_url) = super::active_daemon_base_url().await
-        && let Ok(entries) = super::fetch_daemon_browsers(&base_url).await
+    if let Some(base_url) = super::active_gateway_base_url().await
+        && let Ok(entries) = super::fetch_gateway_browsers(&base_url).await
     {
         for e in entries.into_iter().filter(|e| e.is_running) {
             if !sessions.iter().any(|s| s.profile_id == e.id) {

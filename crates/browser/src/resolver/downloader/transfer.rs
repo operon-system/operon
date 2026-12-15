@@ -27,7 +27,7 @@ pub(super) fn progress_broadcaster() -> &'static broadcast::Sender<DownloadProgr
     })
 }
 
-/// Subscribes to daemon-wide driver download and failure events.
+/// Subscribes to gateway-wide driver download and failure events.
 pub fn subscribe_driver_downloads() -> broadcast::Receiver<DownloadProgressEvent> {
     progress_broadcaster().subscribe()
 }

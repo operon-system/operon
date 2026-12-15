@@ -2,7 +2,7 @@ use std::path::Path;
 
 use serde_json::{Value, json};
 
-use crate::core::system::ci_logs::{collect_ci_logs, resolve_ci_logs_dir, resolve_daemon_log_path};
+use crate::core::system::ci_logs::{collect_ci_logs, resolve_ci_logs_dir, resolve_gateway_log_path};
 
 fn matches_error_line(line: &str) -> bool {
     let lower = line.to_ascii_lowercase();
@@ -37,7 +37,7 @@ fn filter_log_lines(
 
 pub fn read_ssot_logs_payload(
     ci_dir: &Path,
-    daemon_log_path: &Path,
+    gateway_log_path: &Path,
     args: &Value,
 ) -> Result<String, String> {
     let source = args.get("source").and_then(|v| v.as_str()).unwrap_or("ci");
@@ -54,21 +54,21 @@ pub fn read_ssot_logs_payload(
         .unwrap_or(100);
 
     match source {
-        "daemon" => {
-            if !daemon_log_path.is_file() {
+        "gateway" => {
+            if !gateway_log_path.is_file() {
                 return Ok(serde_json::to_string_pretty(&json!({
-                    "source": "daemon",
-                    "path": daemon_log_path.to_string_lossy(),
+                    "source": "gateway",
+                    "path": gateway_log_path.to_string_lossy(),
                     "exists": false,
                     "lines": []
                 }))
                 .unwrap_or_default());
             }
-            let content = std::fs::read_to_string(daemon_log_path).map_err(|e| e.to_string())?;
+            let content = std::fs::read_to_string(gateway_log_path).map_err(|e| e.to_string())?;
             let lines = filter_log_lines(&content, errors_only, search, tail);
             Ok(serde_json::to_string_pretty(&json!({
-                "source": "daemon",
-                "path": daemon_log_path.to_string_lossy(),
+                "source": "gateway",
+                "path": gateway_log_path.to_string_lossy(),
                 "exists": true,
                 "line_count": lines.len(),
                 "lines": lines
@@ -106,7 +106,7 @@ pub fn read_ssot_logs_payload(
             .unwrap_or_default())
         }
         other => Err(format!(
-            "Unsupported log source '{}': expected 'ci' or 'daemon'",
+            "Unsupported log source '{}': expected 'ci' or 'gateway'",
             other
         )),
     }
@@ -115,8 +115,8 @@ pub fn read_ssot_logs_payload(
 /// MCP tool handler for reading filtered local SSOT logs (`~/.operon/logs/`).
 pub async fn execute_logs_read(args: &Value) -> Result<String, String> {
     let ci_dir = resolve_ci_logs_dir();
-    let daemon_log = resolve_daemon_log_path();
-    read_ssot_logs_payload(&ci_dir, &daemon_log, args)
+    let gateway_log = resolve_gateway_log_path();
+    read_ssot_logs_payload(&ci_dir, &gateway_log, args)
 }
 
 #[cfg(test)]
@@ -142,7 +142,7 @@ mod tests {
 
         let out = read_ssot_logs_payload(
             &ci_dir,
-            &tmp.join("daemon.log"),
+            &tmp.join("gateway.log"),
             &json!({ "source": "ci", "suite": "core", "errors_only": true, "tail": 10 }),
         )
         .unwrap();

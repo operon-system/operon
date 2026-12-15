@@ -2,8 +2,8 @@
 //! Single Source of Truth (SSOT) Architecture
 
 pub mod ports {
-    /// Default port for Local Daemon HTTP and WebSocket API server
-    pub const DEFAULT_DAEMON_PORT: u16 = 8765;
+    /// Default port for Local Gateway HTTP and WebSocket API server
+    pub const DEFAULT_GATEWAY_PORT: u16 = 8765;
     /// Default SOCKS5 proxy port
     pub const DEFAULT_SOCKS5_PORT: u16 = 1080;
     /// Default HTTP gateway proxy port
@@ -24,11 +24,11 @@ pub mod protocols {
 pub mod pillars {
     pub const PILLAR_GATEWAY: &str = "gateway";
     pub const PILLAR_BROWSER: &str = "browser";
-    pub const PILLAR_DAEMON: &str = "daemon";
+    pub const PILLAR_GATEWAY: &str = "gateway";
     pub const PILLAR_SYSTEM: &str = "system";
 
     pub const ALL_PILLARS: &[&str] =
-        &[PILLAR_GATEWAY, PILLAR_BROWSER, PILLAR_DAEMON, PILLAR_SYSTEM];
+        &[PILLAR_GATEWAY, PILLAR_BROWSER, PILLAR_GATEWAY, PILLAR_SYSTEM];
 }
 
 pub mod envs {
@@ -37,9 +37,9 @@ pub mod envs {
     // no fallback chains — missing required values fail fast at the call site.
     pub const ENV_DATA_DIR: &str = "DATA_DIR";
     pub const ENV_APP_ENV: &str = "APP_ENV";
-    pub const ENV_DAEMON_HOST: &str = "DAEMON_HOST";
-    pub const ENV_DAEMON_PORT: &str = "DAEMON_PORT";
-    pub const ENV_DAEMON_TOKEN: &str = "OPERON_DAEMON_TOKEN";
+    pub const ENV_GATEWAY_HOST: &str = "GATEWAY_HOST";
+    pub const ENV_GATEWAY_PORT: &str = "GATEWAY_PORT";
+    pub const ENV_GATEWAY_TOKEN: &str = "OPERON_GATEWAY_TOKEN";
     pub const ENV_RUST_LOG: &str = "RUST_LOG";
     pub const ENV_CHROME_NO_SANDBOX: &str = "CHROME_NO_SANDBOX";
     pub const ENV_EXTENSION_PATH: &str = "EXTENSION_PATH";
@@ -61,16 +61,16 @@ pub mod paths {
     pub const FILE_OPERON_SQLITE: &str = "operon.sqlite";
     pub const FILE_GATEWAY_JSON: &str = "gateway.json";
     pub const FILE_BROWSER_JSON: &str = "browser.json";
-    pub const FILE_WORKER_JSON: &str = "daemon.json";
+    pub const FILE_WORKER_JSON: &str = "gateway.json";
     pub const FILE_SYSTEM_JSON: &str = "system.json";
     pub const FILE_IDENTITY_JSON: &str = ".identity.json";
     pub const FILE_ENVIRONMENTS_JSON: &str = "environments.json";
-    pub const FILE_WORKER_PID: &str = "daemon.pid";
-    pub const FILE_WORKER_LOG: &str = "daemon.log";
-    pub const FILE_WORKER_TOKEN: &str = "daemon.token";
+    pub const FILE_WORKER_PID: &str = "gateway.pid";
+    pub const FILE_WORKER_LOG: &str = "gateway.log";
+    pub const FILE_WORKER_TOKEN: &str = "gateway.token";
 
     pub const DIR_DATA: &str = "data";
-    pub const DIR_WORKER: &str = "daemon";
+    pub const DIR_WORKER: &str = "gateway";
     pub const DIR_RUNTIMES: &str = "runtimes";
     pub const DIR_PROFILES: &str = "profiles";
     pub const DIR_EXTENSIONS: &str = "extensions";

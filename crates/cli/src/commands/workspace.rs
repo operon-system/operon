@@ -1,7 +1,7 @@
-//! `opn workspace` — Manage local workspaces backed by SQLite / local daemon.
+//! `opn workspace` — Manage local workspaces backed by SQLite / local gateway.
 
 use crate::cli::WorkspaceSubcommands;
-use crate::commands::browser::{active_daemon_base_url, daemon_http_client};
+use crate::commands::browser::{active_gateway_base_url, gateway_http_client};
 use crate::infrastructure::db::{
     CreateWorkspaceRecord, DeleteWorkspaceOutcome, WorkspaceRecord, is_valid_workspace_slug,
     normalize_workspace_slug, open_persistent_db,
@@ -12,21 +12,21 @@ use std::path::PathBuf;
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct DaemonWorkspaceListResponse {
+struct GatewayWorkspaceListResponse {
     active_workspace_id: String,
     items: Vec<WorkspaceRecord>,
 }
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct DaemonSwitchResponse {
+struct GatewaySwitchResponse {
     active_workspace_id: String,
     workspace: WorkspaceRecord,
 }
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct DaemonErrorBody {
+struct GatewayErrorBody {
     error: Option<String>,
     message: Option<String>,
 }
@@ -37,12 +37,12 @@ fn data_dir() -> String {
 
 async fn extract_http_error(resp: reqwest::Response) -> String {
     let status = resp.status();
-    if let Ok(body) = resp.json::<DaemonErrorBody>().await
+    if let Ok(body) = resp.json::<GatewayErrorBody>().await
         && let Some(msg) = body.message.or(body.error)
     {
         return format!("HTTP {status}: {msg}");
     }
-    format!("Daemon returned HTTP {status}")
+    format!("Gateway returned HTTP {status}")
 }
 
 fn print_workspace_list(
@@ -98,8 +98,8 @@ pub async fn handle(
     match cmd {
         WorkspaceSubcommands::List { format } => {
             let as_json = format.resolve().is_json();
-            if let Some(base_url) = active_daemon_base_url().await {
-                let client = daemon_http_client(5)?;
+            if let Some(base_url) = active_gateway_base_url().await {
+                let client = gateway_http_client(5)?;
                 let resp = client
                     .get(format!("{base_url}/api/v1/system/workspaces"))
                     .send()
@@ -107,7 +107,7 @@ pub async fn handle(
                 if !resp.status().is_success() {
                     return Err(extract_http_error(resp).await.into());
                 }
-                let payload = resp.json::<DaemonWorkspaceListResponse>().await?;
+                let payload = resp.json::<GatewayWorkspaceListResponse>().await?;
                 return print_workspace_list(&payload.items, &payload.active_workspace_id, as_json);
             }
 
@@ -120,8 +120,8 @@ pub async fn handle(
 
         WorkspaceSubcommands::Current { format } => {
             let as_json = format.resolve().is_json();
-            let (items, active_id) = if let Some(base_url) = active_daemon_base_url().await {
-                let client = daemon_http_client(5)?;
+            let (items, active_id) = if let Some(base_url) = active_gateway_base_url().await {
+                let client = gateway_http_client(5)?;
                 let resp = client
                     .get(format!("{base_url}/api/v1/system/workspaces"))
                     .send()
@@ -129,7 +129,7 @@ pub async fn handle(
                 if !resp.status().is_success() {
                     return Err(extract_http_error(resp).await.into());
                 }
-                let payload = resp.json::<DaemonWorkspaceListResponse>().await?;
+                let payload = resp.json::<GatewayWorkspaceListResponse>().await?;
                 (payload.items, payload.active_workspace_id)
             } else {
                 let db = open_persistent_db(&data_dir())?;
@@ -167,8 +167,8 @@ pub async fn handle(
                 );
             }
 
-            if let Some(base_url) = active_daemon_base_url().await {
-                let client = daemon_http_client(5)?;
+            if let Some(base_url) = active_gateway_base_url().await {
+                let client = gateway_http_client(5)?;
                 let resp = client
                     .post(format!("{base_url}/api/v1/system/workspaces"))
                     .json(&serde_json::json!({
@@ -209,8 +209,8 @@ pub async fn handle(
         }
 
         WorkspaceSubcommands::Switch { target } => {
-            if let Some(base_url) = active_daemon_base_url().await {
-                let client = daemon_http_client(5)?;
+            if let Some(base_url) = active_gateway_base_url().await {
+                let client = gateway_http_client(5)?;
                 let resp = client
                     .post(format!("{base_url}/api/v1/system/workspaces/switch"))
                     .json(&serde_json::json!({ "workspaceId": target }))
@@ -219,7 +219,7 @@ pub async fn handle(
                 if !resp.status().is_success() {
                     return Err(extract_http_error(resp).await.into());
                 }
-                let switched = resp.json::<DaemonSwitchResponse>().await?;
+                let switched = resp.json::<GatewaySwitchResponse>().await?;
                 Notify::success(format!(
                     "Switched active workspace to '{}' ({}) [{}]",
                     switched.workspace.name, switched.workspace.slug, switched.active_workspace_id
@@ -248,11 +248,11 @@ pub async fn handle(
         }
 
         WorkspaceSubcommands::Delete { target, yes } => {
-            if let Some(base_url) = active_daemon_base_url().await {
+            if let Some(base_url) = active_gateway_base_url().await {
                 if !yes {
                     return Err("Pass --yes (-y) to confirm deleting a workspace and its owned browsers, proxies, and tasks.".into());
                 }
-                let client = daemon_http_client(10)?;
+                let client = gateway_http_client(10)?;
                 let resp = client
                     .delete(format!(
                         "{base_url}/api/v1/system/workspaces/{}",

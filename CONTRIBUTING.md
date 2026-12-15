@@ -16,10 +16,10 @@ You need Git, Rust (edition 2024), Node 20+, pnpm 9+, and optionally Docker.
 ## 2. Local Development and Testing
 
 - Fast checks: `cargo check --workspace --all-targets`, `pnpm --dir console check:type`, `pnpm --dir console desktop:check`.
-- Live development (`daemon` and Console):
+- Live development (`gateway` and Console):
   ```bash
   node scripts/switch.mjs dev --build
-  opn daemon start -H 127.0.0.1 -p 8765 -d
+  opn gateway start -H 127.0.0.1 -p 8765 -d
   pnpm --dir console dev          # Web (:5320) or dev:desktop
   ```
   Set `DATA_DIR` to use a temporary runtime data folder. Set `OPERON_HOME` when you test installer scripts (`install.ps1` or `install.sh`). Restore release binaries with `node scripts/switch.mjs release`. For standalone Console ports (`5320..5326`), `subsystem.json` checkout, and updater simulation, see [`console/docs/DEVELOPMENT.md`](console/docs/DEVELOPMENT.md).

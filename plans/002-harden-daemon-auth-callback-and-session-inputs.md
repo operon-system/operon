@@ -24,8 +24,8 @@
 
 ## Why this matters
 
-Three independent S-effort security gaps exist in the Rust daemon and browser crate:
-1. `GET /api/v1/auth/callback` is exempt from `require_daemon_auth` and accepts requests with `state: None` (or mutex lock failure), allowing any external page to overwrite the local `~/.operon/system/.identity.json` credential store.
+Three independent S-effort security gaps exist in the Rust gateway and browser crate:
+1. `GET /api/v1/auth/callback` is exempt from `require_gateway_auth` and accepts requests with `state: None` (or mutex lock failure), allowing any external page to overwrite the local `~/.operon/system/.identity.json` credential store.
 2. `POST /api/v1/browsers/{id}/session` appends `req.args`, `req.proxy`, `req.startup_urls`, and `req.start_url` without `sanitize_startup_flags` / `validate_proxy_uri` and silently ignores invalid JSON (`unwrap_or_default()`), bypassing profile-creation guardrails.
 3. `install_remote_extension` downloads remote Scoop extension archives and calls `ZipArchive::extract` without verifying `manifest.hash` (SHA-256).
 
@@ -75,7 +75,7 @@ Three independent S-effort security gaps exist in the Rust daemon and browser cr
 
 ## Git workflow
 
-- Branch: `advisor/002-harden-daemon-auth-callback-and-session-inputs`
+- Branch: `advisor/002-harden-gateway-auth-callback-and-session-inputs`
 - Commit message style: `fix(security): enforce auth callback CSRF state, session arg validation, and extension SHA-256`
 - Do NOT push unless instructed.
 

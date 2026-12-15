@@ -1,25 +1,25 @@
 ---
 id: SPEC-0104
-title: Typed Daemon Client SDK (@operon/sdk)
+title: Typed Gateway Client SDK (@operon/sdk)
 status: implemented
 updated: 2026-12-10
 depends_on: [SPEC-0103]
 ---
 
-# SPEC-0104: Typed Daemon Client SDK (`@operon/sdk`)
+# SPEC-0104: Typed Gateway Client SDK (`@operon/sdk`)
 
 ## 1. Purpose
 
-Keep every TypeScript client aligned with the local `daemon` API so field mismatches and `schema drift` fail at typecheck time instead of breaking runtime workflows.
+Keep every TypeScript client aligned with the local `gateway` API so field mismatches and `schema drift` fail at typecheck time instead of breaking runtime workflows.
 
 ## 2. Scope
 
 - **In-Scope:**
   - Shared typed HTTP + SSE client consumed by `host shell`, every `micro-app`, and the VS Code extension.
-  - Typed API errors exposing HTTP status, message, and daemon error details.
-  - Type generation directly from the daemon OpenAPI specification.
+  - Typed API errors exposing HTTP status, message, and gateway error details.
+  - Type generation directly from the gateway OpenAPI specification.
 - **Out-of-Scope:**
-  - Hand-written duplicate daemon REST clients inside micro-apps (only standalone dev mocks and external LLM streaming in Chat call network endpoints directly).
+  - Hand-written duplicate gateway REST clients inside micro-apps (only standalone dev mocks and external LLM streaming in Chat call network endpoints directly).
 
 ## 3. Business Rules
 
@@ -28,7 +28,7 @@ Keep every TypeScript client aligned with the local `daemon` API so field mismat
 
 ## 4. Acceptance Scenarios
 
-- **Schema Change Detection:** Given a renamed or removed daemon response field in OpenAPI, when Console typechecking runs, then the mismatched consumer fails immediately at compile time.
+- **Schema Change Detection:** Given a renamed or removed gateway response field in OpenAPI, when Console typechecking runs, then the mismatched consumer fails immediately at compile time.
 
 ## 5. Technical Anchors
 

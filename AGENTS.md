@@ -5,7 +5,7 @@ Contracts: [`./CONSTRAINTS.md`](./CONSTRAINTS.md) (invariants) and [`./GLOSSARY.
 ## 1. Architecture
 
 One local-only plane:
-1. Device-Local Plane: The local `daemon` (`opn`, `:8765`) handles Chromium hardware isolation, `browser profile` or `browser session` runs, local SQLite storage, AES-256-GCM secrets, and local-only work.
+1. Device-Local Plane: The local `gateway` (`opn`, `:8765`) handles Chromium hardware isolation, `browser profile` or `browser session` runs, local SQLite storage, AES-256-GCM secrets, and local-only work.
 
 Strict Local-only Scope Rule: Operon ships strictly as a **100% local-first** local application. Cloud Sync, Supabase auth, Postgres RLS, remote `device` locks, external crash trackers, and non-local backends are out of scope. Never add, restore, or fix features outside this local local-only boundary unless the user updates this contract.
 
@@ -16,7 +16,7 @@ Precedence: `CONSTRAINTS.md` -> `GLOSSARY.json` -> DDL Schemas -> `docs/specs/` 
 
 | Subsystem | Path | Stack | Role |
 | :--- | :--- | :--- | :--- |
-| CLI / Daemon | `./crates/cli` | Rust (Axum, Clap, Tokio) | `operon` binary (`opn` alias), local `daemon` API (`:8765`), and SQLite storage. |
+| CLI / Gateway | `./crates/cli` | Rust (Axum, Clap, Tokio) | `operon` binary (`opn` alias), local `gateway` API (`:8765`), and SQLite storage. |
 | Browser | `./crates/browser` | Rust (CDP, PRNG) | Stealth Chromium launcher, proxy bridge, cookies, and `browser profile` isolation. |
 | Console | `./console` | Vue 3, Shadcn, Tauri v2 | `host shell`, `kernel`, `micro-app` modules (`operon-system/console`). |
 | Docs | `./docs` | Markdown, Kanban | Glossary, specs, index (`docs/README.md`). |

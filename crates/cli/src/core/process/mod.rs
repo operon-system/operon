@@ -3,7 +3,7 @@
 //! Spawns managed child processes, captures real-time stdout/stderr chunks with
 //! carriage-return normalization and partial-line idle flush, stores bounded
 //! indexed output for cursor-based replay, and broadcasts incremental SSE events
-//! onto the daemon event bus.
+//! onto the gateway event bus.
 
 use crate::core::error::ApiError;
 use chrono::Utc;

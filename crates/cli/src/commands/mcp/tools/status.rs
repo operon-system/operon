@@ -5,13 +5,13 @@ use crate::config::AppConfig;
 pub async fn execute_status() -> Result<String, String> {
     let config = AppConfig::load();
 
-    // 1. Local Daemon
-    let host = std::env::var(crate::constants::ENV_DAEMON_HOST)
+    // 1. Local Gateway
+    let host = std::env::var(crate::constants::ENV_GATEWAY_HOST)
         .unwrap_or_else(|_| crate::constants::DEFAULT_HOST.to_string());
-    let port = std::env::var(crate::constants::ENV_DAEMON_PORT)
+    let port = std::env::var(crate::constants::ENV_GATEWAY_PORT)
         .unwrap_or_else(|_| config.server_port.to_string());
-    let daemon_url = format!("http://{}:{}", host, port);
-    let health_url = format!("{}/api/v1/health", daemon_url);
+    let gateway_url = format!("http://{}:{}", host, port);
+    let health_url = format!("{}/api/v1/health", gateway_url);
 
     let client = reqwest::Client::builder()
         .timeout(std::time::Duration::from_millis(500))
@@ -25,7 +25,7 @@ pub async fn execute_status() -> Result<String, String> {
 
     let worker_info = json!({
         "reachable": worker_reachable,
-        "endpoint": daemon_url,
+        "endpoint": gateway_url,
         "port": port
     });
 
@@ -42,7 +42,7 @@ pub async fn execute_status() -> Result<String, String> {
     let result = json!({
         "ecosystem": "operon",
         "mode": "local",
-        "daemon": worker_info,
+        "gateway": worker_info,
         "browser": browser_info
     });
 

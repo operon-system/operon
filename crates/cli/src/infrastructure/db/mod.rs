@@ -309,7 +309,7 @@ mod tests {
                 .unwrap();
         }
 
-        // Reopen DB (simulating daemon restart / opn update) and confirm both profiles persist
+        // Reopen DB (simulating gateway restart / opn update) and confirm both profiles persist
         let reopened = open_persistent_db(&data_dir).unwrap();
         let list = reopened
             .browsers()

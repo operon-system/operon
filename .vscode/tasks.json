@@ -60,7 +60,7 @@
     },
     {
       "label": "dev: stack",
-      "dependsOn": ["dev: cli daemon", "dev: web"],
+      "dependsOn": ["dev: cli gateway", "dev: web"],
       "problemMatcher": []
     },
     {
@@ -88,17 +88,17 @@
       "problemMatcher": []
     },
     {
-      "label": "dev: cli daemon",
+      "label": "dev: cli gateway",
       "type": "shell",
-      "command": "cargo run --bin operon -- daemon start -H 127.0.0.1 -p 8765",
+      "command": "cargo run --bin operon -- gateway start -H 127.0.0.1 -p 8765",
       "isBackground": true,
       "presentation": { "panel": "dedicated" },
       "problemMatcher": []
     },
     {
-      "label": "core: daemon stop",
+      "label": "core: gateway stop",
       "type": "shell",
-      "command": "cargo run --bin operon -- daemon stop",
+      "command": "cargo run --bin operon -- gateway stop",
       "problemMatcher": []
     },
     {

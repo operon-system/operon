@@ -26,7 +26,7 @@ pub fn generate_access_token() -> (String, String, String) {
     (raw, prefix, hash)
 }
 
-/// Resolves `<root>/daemon/daemon.token`.
+/// Resolves `<root>/gateway/gateway.token`.
 pub fn get_token_file_path(data_dir: &str) -> PathBuf {
     Path::new(data_dir)
         .join(crate::constants::DIR_WORKER)
@@ -44,9 +44,9 @@ pub fn canonical_token_file_root() -> PathBuf {
     crate::config::canonical_ssot_dir()
 }
 
-/// Returns `OPERON_DAEMON_TOKEN` if explicitly configured, or a 256-bit random hex token.
-pub fn generate_daemon_token() -> String {
-    if let Ok(explicit) = std::env::var(crate::constants::ENV_DAEMON_TOKEN) {
+/// Returns `OPERON_GATEWAY_TOKEN` if explicitly configured, or a 256-bit random hex token.
+pub fn generate_gateway_token() -> String {
+    if let Ok(explicit) = std::env::var(crate::constants::ENV_GATEWAY_TOKEN) {
         let trimmed = explicit.trim();
         if !trimmed.is_empty() {
             return trimmed.to_string();
@@ -59,9 +59,9 @@ pub fn generate_daemon_token() -> String {
     )
 }
 
-/// Writes the ephemeral daemon token file under `<data_dir>/daemon/daemon.token`,
+/// Writes the ephemeral gateway token file under `<data_dir>/gateway/gateway.token`,
 /// enforcing `0600` permissions on Unix.
-pub fn write_daemon_token_file(data_dir: &str, token: &str) -> std::io::Result<PathBuf> {
+pub fn write_gateway_token_file(data_dir: &str, token: &str) -> std::io::Result<PathBuf> {
     let path = get_token_file_path(data_dir);
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
@@ -75,14 +75,14 @@ pub fn write_daemon_token_file(data_dir: &str, token: &str) -> std::io::Result<P
     Ok(path)
 }
 
-/// Writes the ephemeral daemon token file under `canonical_token_file_root()`.
-pub fn write_canonical_daemon_token_file(token: &str) -> std::io::Result<PathBuf> {
+/// Writes the ephemeral gateway token file under `canonical_token_file_root()`.
+pub fn write_canonical_gateway_token_file(token: &str) -> std::io::Result<PathBuf> {
     let root = canonical_token_file_root();
-    write_daemon_token_file(&root.to_string_lossy(), token)
+    write_gateway_token_file(&root.to_string_lossy(), token)
 }
 
-/// Reads the daemon token from `<root>/daemon/daemon.token` if present and non-empty.
-pub fn read_daemon_token_from_root(root: &Path) -> Option<String> {
+/// Reads the gateway token from `<root>/gateway/gateway.token` if present and non-empty.
+pub fn read_gateway_token_from_root(root: &Path) -> Option<String> {
     let path = get_token_file_path(&root.to_string_lossy());
     let raw = std::fs::read_to_string(path).ok()?;
     let trimmed = raw.trim();
@@ -93,10 +93,10 @@ pub fn read_daemon_token_from_root(root: &Path) -> Option<String> {
     }
 }
 
-/// Reads the active loopback token from `OPERON_DAEMON_TOKEN`, `DATA_DIR/daemon/daemon.token`,
-/// or `~/.operon/daemon/daemon.token`.
-pub fn read_local_daemon_token() -> Option<String> {
-    if let Ok(explicit) = std::env::var(crate::constants::ENV_DAEMON_TOKEN) {
+/// Reads the active loopback token from `OPERON_GATEWAY_TOKEN`, `DATA_DIR/gateway/gateway.token`,
+/// or `~/.operon/gateway/gateway.token`.
+pub fn read_local_gateway_token() -> Option<String> {
+    if let Ok(explicit) = std::env::var(crate::constants::ENV_GATEWAY_TOKEN) {
         let trimmed = explicit.trim();
         if !trimmed.is_empty() {
             return Some(trimmed.to_string());
@@ -113,7 +113,7 @@ pub fn read_local_daemon_token() -> Option<String> {
     roots.push(crate::config::canonical_ssot_dir());
 
     for root in roots {
-        if let Some(token) = read_daemon_token_from_root(&root) {
+        if let Some(token) = read_gateway_token_from_root(&root) {
             return Some(token);
         }
     }
@@ -143,7 +143,7 @@ mod tests {
     impl TempDir {
         fn new() -> Self {
             let path = std::env::temp_dir()
-                .join(format!("operon-daemon-auth-test-{}", uuid::Uuid::new_v4()));
+                .join(format!("operon-gateway-auth-test-{}", uuid::Uuid::new_v4()));
             std::fs::create_dir_all(&path).expect("create temp test dir");
             Self(path)
         }
@@ -156,7 +156,7 @@ mod tests {
     }
 
     #[test]
-    fn write_and_read_daemon_token_round_trip_at_root() {
+    fn write_and_read_gateway_token_round_trip_at_root() {
         let tmp = TempDir::new();
         let root_str = tmp.0.to_string_lossy().to_string();
         let expected_path = tmp
@@ -165,10 +165,10 @@ mod tests {
             .join(crate::constants::FILE_WORKER_TOKEN);
 
         let token = "test-loopback-token-0123456789abcdef";
-        let written_path = write_daemon_token_file(&root_str, token).expect("write token file");
+        let written_path = write_gateway_token_file(&root_str, token).expect("write token file");
 
         assert_eq!(written_path, expected_path);
         assert!(expected_path.is_file());
-        assert_eq!(read_daemon_token_from_root(&tmp.0).as_deref(), Some(token));
+        assert_eq!(read_gateway_token_from_root(&tmp.0).as_deref(), Some(token));
     }
 }

@@ -10,13 +10,13 @@ if (args.includes('-h') || args.includes('--help')) {
   console.log(`Usage: node scripts/db-reset.mjs [options]
 
 Reset local Operon SQLite tables (browsers, tasks, jobs, logs) and seed deterministic UI acceptance fixtures.
-Uses live daemon API when :8765 is running (emitting SSE live-reload events), or runs the core local seeder.
+Uses live gateway API when :8765 is running (emitting SSE live-reload events), or runs the core local seeder.
 
 Options:
   -w, --workspace <id>  Target workspace UUID (defaults to active local workspace)
       --all             Clear all workspaces before seeding target workspace
-      --local-only      Bypass daemon API and run the local SQLite seeder directly
-      --port <port>     Daemon port (default: 8765)
+      --local-only      Bypass gateway API and run the local SQLite seeder directly
+      --port <port>     Gateway port (default: 8765)
   -h, --help            Show help`);
   process.exit(0);
 }
@@ -41,7 +41,7 @@ for (let i = 0; i < args.length; i += 1) {
   }
 }
 
-async function tryResetViaDaemon() {
+async function tryResetViaGateway() {
   const baseUrl = `http://127.0.0.1:${port}`;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 1500);
@@ -64,7 +64,7 @@ async function tryResetViaDaemon() {
 
   if (res.status === 404) {
     console.warn(
-      `[db-reset] Daemon on :${port} is running an older build without /api/v1/system/db/reset; falling back to the local seeder...`,
+      `[db-reset] Gateway on :${port} is running an older build without /api/v1/system/db/reset; falling back to the local seeder...`,
     );
     return null;
   }
@@ -78,9 +78,9 @@ async function tryResetViaDaemon() {
 
 async function main() {
   if (!localOnly) {
-    const live = await tryResetViaDaemon();
+    const live = await tryResetViaGateway();
     if (live) {
-      console.log(`[db-reset] Reset via live daemon (:${port}): ${live.message}`);
+      console.log(`[db-reset] Reset via live gateway (:${port}): ${live.message}`);
       console.log(JSON.stringify(live.summary, null, 2));
       return;
     }

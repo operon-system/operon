@@ -29,8 +29,8 @@ impl ConfigRegistry {
                 path: browser_path,
             },
             PillarConfigEntry {
-                pillar: crate::constants::PILLAR_DAEMON,
-                title: "Local Daemon & Host Node",
+                pillar: crate::constants::PILLAR_GATEWAY,
+                title: "Local Gateway & Host Node",
                 exists: runner_path.exists(),
                 path: runner_path,
             },
@@ -46,7 +46,7 @@ impl ConfigRegistry {
     pub fn canonical_service(service: &str) -> Option<&'static str> {
         match service.to_ascii_lowercase().as_str() {
             "browser" => Some(crate::constants::PILLAR_BROWSER),
-            "daemon" => Some(crate::constants::PILLAR_DAEMON),
+            "gateway" => Some(crate::constants::PILLAR_GATEWAY),
             "system" => Some(crate::constants::PILLAR_SYSTEM),
             _ => None,
         }
@@ -55,7 +55,7 @@ impl ConfigRegistry {
     pub fn resolve_service_path(service: &str) -> Option<PathBuf> {
         match Self::canonical_service(service) {
             Some(crate::constants::PILLAR_BROWSER) => Some(BrowserConfig::config_path()),
-            Some(crate::constants::PILLAR_DAEMON) => Some(RunnerConfig::config_path()),
+            Some(crate::constants::PILLAR_GATEWAY) => Some(RunnerConfig::config_path()),
             Some(crate::constants::PILLAR_SYSTEM) => Some(SystemConfig::config_path()),
             _ => None,
         }
@@ -92,7 +92,7 @@ impl ConfigRegistry {
                 let schema = schemars::schema_for!(crate::config::BrowserConfig);
                 serde_json::to_value(&schema).ok()
             }
-            Some(crate::constants::PILLAR_DAEMON) => {
+            Some(crate::constants::PILLAR_GATEWAY) => {
                 let schema = schemars::schema_for!(crate::config::RunnerConfig);
                 serde_json::to_value(&schema).ok()
             }
@@ -109,7 +109,7 @@ impl ConfigRegistry {
             Some(crate::constants::PILLAR_BROWSER) => {
                 serde_json::to_value(crate::config::BrowserConfig::default()).unwrap_or_default()
             }
-            Some(crate::constants::PILLAR_DAEMON) => {
+            Some(crate::constants::PILLAR_GATEWAY) => {
                 serde_json::to_value(crate::config::RunnerConfig::default()).unwrap_or_default()
             }
             Some(crate::constants::PILLAR_SYSTEM) => {
@@ -220,7 +220,7 @@ mod tests {
 
     #[test]
     fn test_schemars_dynamic_schema_generation() {
-        let pillars = ["browser", "daemon", "system"];
+        let pillars = ["browser", "gateway", "system"];
         for p in pillars {
             let schema = ConfigRegistry::get_schema_json(p);
             assert!(schema.is_some(), "Schema must be generated for {}", p);
@@ -238,7 +238,7 @@ mod tests {
         assert_eq!(list.len(), 3);
         let pillars: Vec<&str> = list.iter().map(|e| e.pillar).collect();
         assert!(pillars.contains(&"browser"));
-        assert!(pillars.contains(&"daemon"));
+        assert!(pillars.contains(&"gateway"));
         assert!(pillars.contains(&"system"));
 
         for entry in list {
@@ -256,7 +256,7 @@ mod tests {
     #[test]
     fn test_resolve_canonical_service_paths() {
         assert!(ConfigRegistry::resolve_service_path("browser").is_some());
-        assert!(ConfigRegistry::resolve_service_path("daemon").is_some());
+        assert!(ConfigRegistry::resolve_service_path("gateway").is_some());
         assert!(ConfigRegistry::resolve_service_path("system").is_some());
         assert!(ConfigRegistry::resolve_service_path("non_existent").is_none());
     }
@@ -271,7 +271,7 @@ mod tests {
 
     #[test]
     fn test_get_default_json_all_services() {
-        for service in ["browser", "daemon", "system"] {
+        for service in ["browser", "gateway", "system"] {
             let def = ConfigRegistry::get_default_json(service);
             assert!(
                 def.is_object(),

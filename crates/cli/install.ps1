@@ -3,10 +3,10 @@
     Operon CLI Installer (Windows x64)
 .DESCRIPTION
     Downloads operon.exe, verifies SHA256, installs operon.exe + opn.exe alias
-    to %USERPROFILE%\.operon\bin, registers daemon autostart, and starts the daemon.
+    to %USERPROFILE%\.operon\bin, registers gateway autostart, and starts the gateway.
 #>
 param(
-    [switch]$NoDaemon
+    [switch]$NoGateway
 )
 
 $ErrorActionPreference = "Stop"
@@ -18,7 +18,7 @@ $OperonHome = if ($env:OPERON_HOME) { $env:OPERON_HOME } else { Join-Path $env:U
 $BinDir = Join-Path $OperonHome "bin"
 $TargetExe = Join-Path $BinDir "operon.exe"
 $AliasExe = Join-Path $BinDir "opn.exe"
-$TaskName = "OperonDaemon"
+$TaskName = "OperonGateway"
 
 Write-Host "[operon] Installing Operon CLI to $BinDir..." -ForegroundColor Cyan
 New-Item -ItemType Directory -Path $BinDir -Force | Out-Null
@@ -54,10 +54,10 @@ try {
         Write-Host "[operon] SHA256 verified." -ForegroundColor Green
     }
 
-    # Stop active daemon and wait until binary handles close before swapping
+    # Stop active gateway and wait until binary handles close before swapping
     foreach ($Candidate in @($TargetExe, $AliasExe)) {
         if (Test-Path $Candidate) {
-            try { & $Candidate daemon stop --force 2>$null | Out-Null } catch {}
+            try { & $Candidate gateway stop --force 2>$null | Out-Null } catch {}
         }
     }
     for ($i = 0; $i -lt 20; $i++) {
@@ -90,23 +90,23 @@ if (($PathEntries | ForEach-Object { $_.TrimEnd('\') }) -notcontains $BinDir.Tri
     $env:Path = "$BinDir;$env:Path"
 }
 
-if (-not $NoDaemon) {
-    $DaemonArgs = "daemon start -H 127.0.0.1 -p 8765 -d"
+if (-not $NoGateway) {
+    $GatewayArgs = "gateway start -H 127.0.0.1 -p 8765 -d"
     try {
-        $Action = New-ScheduledTaskAction -Execute $TargetExe -Argument $DaemonArgs
+        $Action = New-ScheduledTaskAction -Execute $TargetExe -Argument $GatewayArgs
         $Trigger = New-ScheduledTaskTrigger -AtLogOn
         $Settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1) -ExecutionTimeLimit ([TimeSpan]::Zero) -MultipleInstances IgnoreNew
-        Register-ScheduledTask -TaskName $TaskName -Action $Action -Trigger $Trigger -Settings $Settings -Description "Operon Daemon (127.0.0.1:8765)" -Force -ErrorAction Stop | Out-Null
-        Write-Host "[operon] Daemon autostart Scheduled Task registered: $TaskName" -ForegroundColor Green
+        Register-ScheduledTask -TaskName $TaskName -Action $Action -Trigger $Trigger -Settings $Settings -Description "Operon Gateway (127.0.0.1:8765)" -Force -ErrorAction Stop | Out-Null
+        Write-Host "[operon] Gateway autostart Scheduled Task registered: $TaskName" -ForegroundColor Green
     } catch {
         $RunKey = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Run"
         if (-not (Test-Path $RunKey)) { New-Item -Path $RunKey -Force | Out-Null }
-        Set-ItemProperty -Path $RunKey -Name $TaskName -Value "`"$TargetExe`" $DaemonArgs"
-        Write-Host "[operon] Daemon autostart registered via HKCU Run key: $TaskName" -ForegroundColor Green
+        Set-ItemProperty -Path $RunKey -Name $TaskName -Value "`"$TargetExe`" $GatewayArgs"
+        Write-Host "[operon] Gateway autostart registered via HKCU Run key: $TaskName" -ForegroundColor Green
     }
 
-    Write-Host "[operon] Starting daemon on 127.0.0.1:8765..." -ForegroundColor Cyan
-    & $TargetExe daemon start -H 127.0.0.1 -p 8765 -d
+    Write-Host "[operon] Starting gateway on 127.0.0.1:8765..." -ForegroundColor Cyan
+    & $TargetExe gateway start -H 127.0.0.1 -p 8765 -d
 
     $Healthy = $false
     for ($i = 0; $i -lt 20; $i++) {
@@ -121,9 +121,9 @@ if (-not $NoDaemon) {
     }
 
     if ($Healthy) {
-        Write-Host "[operon] Daemon reachable at http://127.0.0.1:8765" -ForegroundColor Green
+        Write-Host "[operon] Gateway reachable at http://127.0.0.1:8765" -ForegroundColor Green
     } else {
-        Write-Host "[operon] Warning: binary installed, but daemon health check on 127.0.0.1:8765 did not respond yet. Run 'opn daemon status' to inspect." -ForegroundColor Yellow
+        Write-Host "[operon] Warning: binary installed, but gateway health check on 127.0.0.1:8765 did not respond yet. Run 'opn gateway status' to inspect." -ForegroundColor Yellow
     }
 }
 

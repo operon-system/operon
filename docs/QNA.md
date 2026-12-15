@@ -10,7 +10,7 @@ For deep workspace rules and micro-app scope boundaries, see [`WORKSPACE_QNA.md`
 
 ### Q1. What is Operon and how do its parts work together local-only?
 Operon runs completely on one local machine:
-- **Daemon gateway (`opn daemon`)**: Local HTTP and SSE service on port `8765` backed by local SQLite storage and Rust automation crates (`kernel`, browser manager, proxy forwarder, secret store).
+- **Gateway gateway (`opn gateway`)**: Local HTTP and SSE service on port `8765` backed by local SQLite storage and Rust automation crates (`kernel`, browser manager, proxy forwarder, secret store).
 - **Web Console & Desktop (`console`, `opn web`, `opn desk`)**: Vue 3 `host shell` and micro-app pages (or Tauri v2 `desktop` wrapper) communicating directly with `:8765/api/v1`.
 - **CLI (`opn`) & MCP (`opn mcp`)**: Terminal interface for scripting and local JSON-RPC 2.0 `mcp server` over stdio for IDEs and AI assistants.
 
@@ -19,8 +19,8 @@ All runtime files live under `~/.operon/`:
 - `~/.operon/data/`: Local SQLite database and encrypted local state.
 - `~/.operon/browser/runtimes/`: Downloaded patched Chromium `browser driver` binaries.
 - `~/.operon/browser/profiles/`: Persistent Chromium user data directories per `browser profile`.
-- `~/.operon/daemon/`: Per-boot `daemon.token` and runtime PID/socket metadata.
-- `~/.operon/logs/`: Daemon runtime logs and `~/.operon/logs/ci/` output from `scripts/local-ci.mjs`.
+- `~/.operon/gateway/`: Per-boot `gateway.token` and runtime PID/socket metadata.
+- `~/.operon/logs/`: Gateway runtime logs and `~/.operon/logs/ci/` output from `scripts/local-ci.mjs`.
 
 ### Q3. Are remote accounts or remote devices active in this build?
 No. Operon runs **100% local**:
@@ -28,7 +28,7 @@ No. Operon runs **100% local**:
 - Remote sign-in, remote pairing, remote locks, and remote task claims are out of scope.
 - The local `mcp server` returns `mode: "local"` and exposes no remote identity tools.
 
-### Q4. How does the `host shell` communicate with the local `daemon`?
+### Q4. How does the `host shell` communicate with the local `gateway`?
 The frontend connects over HTTP REST endpoints under `/api/v1/*` and receives live push updates over Server-Sent Events at `/api/v1/events`. Developers can inspect interactive API docs at `/swagger-ui/` or download the OpenAPI JSON at `/api-docs/openapi.json`.
 
 ### Q5. How does database reset work (`db-reset`)?
@@ -145,8 +145,8 @@ No. Everything runs locally on your machine. Remote job leases and remote device
 
 ## G. Local Secrets & Security
 
-### Q28. How does the `daemon token` protect local `:8765` HTTP routes?
-Every `daemon` boot generates a bearer token at `~/.operon/daemon/daemon.token`. All `/api/v1/*` routes pass through `require_daemon_auth`, and CORS strictly allows only localhost origins, `tauri://`, `chrome-extension://`, and `moz-extension://`.
+### Q28. How does the `gateway token` protect local `:8765` HTTP routes?
+Every `gateway` boot generates a bearer token at `~/.operon/gateway/gateway.token`. All `/api/v1/*` routes pass through `require_gateway_auth`, and CORS strictly allows only localhost origins, `tauri://`, `chrome-extension://`, and `moz-extension://`.
 
 ### Q29. How does the local encrypted `secret` store work?
 Operon stores local credentials encrypted with **AES-256-GCM** on disk without requiring external Vault servers:
@@ -157,7 +157,7 @@ Operon stores local credentials encrypted with **AES-256-GCM** on disk without r
 [`CONSTRAINTS.md`](../CONSTRAINTS.md) defines hard gates for process isolation (each `browser profile` keeps isolated user data), local-first storage under `~/.operon/`, encrypted secrets, zero hidden fallbacks (`shim` / `schema drift` checks), and glossary/CI verification before merge.
 
 ### Q31. Why does the app use local auth only?
-This release ships strictly as an local-only single-node application. Authentication uses the local `daemon token`, and data isolation uses local SQLite `workspace` scoping.
+This release ships strictly as an local-only single-node application. Authentication uses the local `gateway token`, and data isolation uses local SQLite `workspace` scoping.
 
 ---
 
@@ -170,18 +170,18 @@ Active micro-app and system routes:
 - `/actions` (`runs`, `runs/:runId`), `/chat`, `/system/overview`
 
 ### Q33. What top-level commands does the `opn` CLI provide?
-- User-facing: `daemon` (`start`, `stop`, `restart`, `status`, `logs`, `probe`, `export-openapi`, `config`), `browser`, `workspace`, `secret`, `web`, `update`, `version`.
+- User-facing: `gateway` (`start`, `stop`, `restart`, `status`, `logs`, `probe`, `export-openapi`, `config`), `browser`, `workspace`, `secret`, `web`, `update`, `version`.
 - Internal / hidden tooling: `desk`, `mcp`, `schema`, `env`.
 
 ### Q34. How do OpenAPI and `@operon/sdk` prevent `schema drift`?
-`crates/cli` exposes `/api-docs/openapi.json` and `opn daemon export-openapi` writes `crates/cli/openapi.json`. The TypeScript `OperonClient` (`@operon/sdk`) is generated from that schema so frontend and daemon types stay aligned.
+`crates/cli` exposes `/api-docs/openapi.json` and `opn gateway export-openapi` writes `crates/cli/openapi.json`. The TypeScript `OperonClient` (`@operon/sdk`) is generated from that schema so frontend and gateway types stay aligned.
 
 ### Q35. Which tools does `opn mcp` expose to IDEs and AI assistants?
 The local JSON-RPC 2.0 stdio `mcp server` ([`SPEC-0402`](specs/04-surfaces-tooling/02-mcp-server.md)) exposes four local tools:
-- `status`: Local runtime mode (`mode: "local"`), `daemon` health (`:8765`), and `browser driver` status.
+- `status`: Local runtime mode (`mode: "local"`), `gateway` health (`:8765`), and `browser driver` status.
 - `browser_status`: Installed `browser driver` versions, active version, paths, and disk usage.
 - `tree`: Project directory tree scan (`depth` `3` default, max `10`).
-- `logs_read`: Reads `~/.operon/logs/` (`source`: `ci` or `daemon`, with filters and `tail` `1`–`500`).
+- `logs_read`: Reads `~/.operon/logs/` (`source`: `ci` or `gateway`, with filters and `tail` `1`–`500`).
 
 Remote identity tools are not present in the local MCP dispatcher.
 
@@ -190,7 +190,7 @@ Remote identity tools are not present in the local MCP dispatcher.
 ## I. Local CI, Logs & Troubleshooting
 
 ### Q36. How do I inspect logs, system metrics, processes, and CI runs?
-- **CLI**: `opn daemon logs`
+- **CLI**: `opn gateway logs`
 - **Console UI**: `/system`
 - **API**: `/api/v1/system/metrics`, `/api/v1/system/info`, `/api/v1/system/ci-logs`, `/api/v1/system/ci-run`, `/api/v1/system/processes`.
 
@@ -198,7 +198,7 @@ Remote identity tools are not present in the local MCP dispatcher.
 - **Full local CI**: Run `scripts/local-ci.mjs` across suites (`core`, `console`, `docker`, `glossary`, `vscode`). Logs save to `~/.operon/logs/ci/`.
 - **Glossary & Simple English lint**: Run `node scripts/check-glossary.mjs` to check project docs and `console` `en-US` strings against [`GLOSSARY.json`](../GLOSSARY.json).
 
-### Q38. What should I check first if the `daemon`, `browser driver`, or `console` fails to connect?
-1. Run `opn daemon status` and `opn daemon probe` to confirm `:8765` is up and `~/.operon/daemon/daemon.token` exists.
-2. Read recent errors using `opn daemon logs` or the MCP `logs_read` tool (`errors_only: true`).
+### Q38. What should I check first if the `gateway`, `browser driver`, or `console` fails to connect?
+1. Run `opn gateway status` and `opn gateway probe` to confirm `:8765` is up and `~/.operon/gateway/gateway.token` exists.
+2. Read recent errors using `opn gateway logs` or the MCP `logs_read` tool (`errors_only: true`).
 3. Verify an installed Chromium binary exists via `opn browser status` or `browser_status`.

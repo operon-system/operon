@@ -48,7 +48,7 @@ impl TuiView {
 
         // 2. Navigation Tabs (Flat SSOT matching --help)
         crossterm::queue!(stdout, terminal::Clear(terminal::ClearType::UntilNewLine))?;
-        let tabs = [ActiveTab::Daemon, ActiveTab::Browser, ActiveTab::Gateway];
+        let tabs = [ActiveTab::Gateway, ActiveTab::Browser, ActiveTab::Gateway];
         write!(stdout, " ")?;
         for tab in tabs {
             if tab == state.active_tab {
@@ -75,7 +75,7 @@ impl TuiView {
 
         // 3. Main Content Views according to ActiveTab
         let rendered_rows = match state.active_tab {
-            ActiveTab::Daemon => Self::render_daemon_details(state, width, &mut stdout)?,
+            ActiveTab::Gateway => Self::render_gateway_details(state, width, &mut stdout)?,
             ActiveTab::Browser => Self::render_browser_details(state, width, &mut stdout)?,
             ActiveTab::Gateway => Self::render_gateway_details(state, width, &mut stdout)?,
         };
@@ -124,13 +124,13 @@ impl TuiView {
         Ok(())
     }
 
-    fn render_daemon_details(
+    fn render_gateway_details(
         state: &TuiState,
         width: usize,
         stdout: &mut io::Stdout,
     ) -> io::Result<usize> {
         let mut count = 0;
-        Self::print_box_line(stdout, width, "● LOCAL DAEMON & SQLITE STATE")?;
+        Self::print_box_line(stdout, width, "● LOCAL GATEWAY & SQLITE STATE")?;
         count += 1;
         Self::print_box_line(stdout, width, "")?;
         count += 1;
@@ -138,8 +138,8 @@ impl TuiView {
             stdout,
             width,
             &format!(
-                "  Daemon State        : {}",
-                if state.runner.daemon_reachable {
+                "  Gateway State        : {}",
+                if state.runner.gateway_reachable {
                     "[RUNNING]"
                 } else {
                     "[STOPPED]"
@@ -151,7 +151,7 @@ impl TuiView {
             stdout,
             width,
             &format!(
-                "  Daemon HTTP API     : http://127.0.0.1:{}",
+                "  Gateway HTTP API     : http://127.0.0.1:{}",
                 state.runner.port
             ),
         )?;
@@ -173,13 +173,13 @@ impl TuiView {
         Self::print_box_line(
             stdout,
             width,
-            "  • 'r' / 'R'         : Refresh live daemon & browser state",
+            "  • 'r' / 'R'         : Refresh live gateway & browser state",
         )?;
         count += 1;
         Self::print_box_line(
             stdout,
             width,
-            "  • opn daemon start  : Start local daemon gateway (:8765)",
+            "  • opn gateway start  : Start local gateway gateway (:8765)",
         )?;
         count += 1;
         Self::print_box_line(
@@ -357,7 +357,7 @@ impl TuiView {
         Self::print_box_line(
             stdout,
             width,
-            "  • 'b' / 'B'         : Start / Stop Operon Gateway tunnel daemons",
+            "  • 'b' / 'B'         : Start / Stop Operon Gateway tunnel gateways",
         )?;
         count += 1;
         Self::print_box_line(

@@ -247,7 +247,7 @@ pub fn default_desktop_endpoints(
     ];
     if let Some((r_port, r_active)) = runner {
         items.push(NetworkEndpoint::new(
-            "Daemon API",
+            "Gateway API",
             format!("127.0.0.1:{r_port}"),
             "Runner Worker (RPC/WS)",
             r_active,

@@ -6,17 +6,17 @@ pub async fn handle_stop(
     force: bool,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let base_dir = crate::core::browser::resolve_data_dir();
-    let daemon_url = super::active_daemon_base_url().await;
+    let gateway_url = super::active_gateway_base_url().await;
 
     if all {
         let mut terminated = Vec::new();
 
-        if let Some(ref base_url) = daemon_url
-            && let Ok(entries) = super::fetch_daemon_browsers(base_url).await
+        if let Some(ref base_url) = gateway_url
+            && let Ok(entries) = super::fetch_gateway_browsers(base_url).await
         {
             let running: Vec<_> = entries.into_iter().filter(|e| e.is_running).collect();
             if !running.is_empty() {
-                let client = super::daemon_http_client(15)?;
+                let client = super::gateway_http_client(15)?;
                 let resp = client
                     .delete(format!("{base_url}/api/v1/browsers/sessions"))
                     .send()
@@ -60,8 +60,8 @@ pub async fn handle_stop(
         return Ok(());
     }
 
-    let daemon_entries = match daemon_url {
-        Some(ref base_url) => super::fetch_daemon_browsers(base_url)
+    let gateway_entries = match gateway_url {
+        Some(ref base_url) => super::fetch_gateway_browsers(base_url)
             .await
             .unwrap_or_default(),
         None => Vec::new(),
@@ -70,7 +70,7 @@ pub async fn handle_stop(
     let target = match profile_query {
         Some(t) => t,
         None => {
-            let mut active_names: Vec<String> = daemon_entries
+            let mut active_names: Vec<String> = gateway_entries
                 .iter()
                 .filter(|e| e.is_running)
                 .map(|e| e.name.clone())
@@ -92,11 +92,11 @@ pub async fn handle_stop(
         }
     };
 
-    if let Some(ref base_url) = daemon_url
-        && let Some(entry) = super::resolve_daemon_browser(&daemon_entries, &target)
+    if let Some(ref base_url) = gateway_url
+        && let Some(entry) = super::resolve_gateway_browser(&gateway_entries, &target)
         && entry.is_running
     {
-        let client = super::daemon_http_client(15)?;
+        let client = super::gateway_http_client(15)?;
         let resp = client
             .delete(format!(
                 "{base_url}/api/v1/browsers/{}/session?force={force}",
@@ -108,11 +108,11 @@ pub async fn handle_stop(
             let status = resp.status();
             let detail = resp.text().await.unwrap_or_default();
             return Err(
-                format!("Daemon failed to stop '{}' ({status}): {detail}", entry.id).into(),
+                format!("Gateway failed to stop '{}' ({status}): {detail}", entry.id).into(),
             );
         }
         println!(
-            "Stopped browser [{}] via daemon (pid: {}).",
+            "Stopped browser [{}] via gateway (pid: {}).",
             entry.id,
             entry
                 .pid

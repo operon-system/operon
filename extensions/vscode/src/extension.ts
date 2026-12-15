@@ -9,7 +9,7 @@ import * as vscode from 'vscode';
 
 import {
   createOperonClient,
-  DEFAULT_DAEMON_URL,
+  DEFAULT_GATEWAY_URL,
   subscribeOperonEvents,
 } from '@operon/sdk';
 import { buildMcpConfigPatch } from './mcp';
@@ -25,20 +25,20 @@ function readConfig() {
   const cfg = vscode.workspace.getConfiguration('operon');
   return {
     consoleUrl: cfg.get<string>('consoleUrl') || 'http://localhost:5320',
-    daemonUrl: cfg.get<string>('daemonUrl') || DEFAULT_DAEMON_URL,
+    gatewayUrl: cfg.get<string>('gatewayUrl') || DEFAULT_GATEWAY_URL,
   };
 }
 
-function readLocalDaemonToken(): string | undefined {
-  const explicit = process.env.OPERON_DAEMON_TOKEN?.trim();
+function readLocalGatewayToken(): string | undefined {
+  const explicit = process.env.OPERON_GATEWAY_TOKEN?.trim();
   if (explicit) return explicit;
 
   const candidates: string[] = [];
   const dataDir = process.env.DATA_DIR?.trim();
   if (dataDir) {
-    candidates.push(join(dataDir, 'daemon', 'daemon.token'));
+    candidates.push(join(dataDir, 'gateway', 'gateway.token'));
   }
-  candidates.push(join(homedir(), '.operon', 'daemon', 'daemon.token'));
+  candidates.push(join(homedir(), '.operon', 'gateway', 'gateway.token'));
 
   for (const file of candidates) {
     try {
@@ -53,10 +53,10 @@ function readLocalDaemonToken(): string | undefined {
 }
 
 export function activate(context: vscode.ExtensionContext): void {
-  const { consoleUrl, daemonUrl } = readConfig();
+  const { consoleUrl, gatewayUrl } = readConfig();
   const client = createOperonClient({
-    baseUrl: daemonUrl,
-    token: readLocalDaemonToken,
+    baseUrl: gatewayUrl,
+    token: readLocalGatewayToken,
   });
 
   const profilesProvider = new ProfilesTreeProvider(client);
@@ -69,13 +69,13 @@ export function activate(context: vscode.ExtensionContext): void {
   );
   statusBar.command = 'operon.checkConnection';
 
-  let daemonHealthy = false;
+  let gatewayHealthy = false;
 
   function renderStatusBar(reachable: boolean, runningCount: number) {
-    daemonHealthy = reachable;
+    gatewayHealthy = reachable;
     if (!reachable) {
       statusBar.text = '$(warning) Operon Unreachable';
-      statusBar.tooltip = `Operon daemon unreachable at ${client.baseUrl}. Click to retry or copy startup command.`;
+      statusBar.tooltip = `Operon gateway unreachable at ${client.baseUrl}. Click to retry or copy startup command.`;
       statusBar.backgroundColor = new vscode.ThemeColor(
         'statusBarItem.warningBackground',
       );
@@ -84,7 +84,7 @@ export function activate(context: vscode.ExtensionContext): void {
         runningCount > 0
           ? `$(pulse) Operon · ${runningCount} running`
           : '$(pulse) Operon';
-      statusBar.tooltip = `Operon daemon connected (${client.baseUrl})`;
+      statusBar.tooltip = `Operon gateway connected (${client.baseUrl})`;
       statusBar.backgroundColor = undefined;
     }
     statusBar.show();
@@ -108,8 +108,8 @@ export function activate(context: vscode.ExtensionContext): void {
 
   const sseAbort = new AbortController();
   const stopSse = subscribeOperonEvents({
-    baseUrl: daemonUrl,
-    token: readLocalDaemonToken,
+    baseUrl: gatewayUrl,
+    token: readLocalGatewayToken,
     onEvent: (event) => {
       const type = String(event.type || '');
       if (type.startsWith('browser_') || type.startsWith('driver_')) {
@@ -132,7 +132,7 @@ export function activate(context: vscode.ExtensionContext): void {
     signal: sseAbort.signal,
   });
 
-  // Never kill standalone daemon on VS Code exit (CONSTRAINTS.md Invariant P2)
+  // Never kill standalone gateway on VS Code exit (CONSTRAINTS.md Invariant P2)
   context.subscriptions.push(
     statusBar,
     { dispose: () => {
@@ -152,12 +152,12 @@ export function activate(context: vscode.ExtensionContext): void {
       const ok = await refreshAll();
       if (ok) {
         void vscode.window.showInformationMessage(
-          `Operon daemon connected (${client.baseUrl}).`,
+          `Operon gateway connected (${client.baseUrl}).`,
         );
         return;
       }
       const pick = await vscode.window.showWarningMessage(
-        `Operon daemon is unreachable at ${client.baseUrl}. Start it locally to manage sandboxes.`,
+        `Operon gateway is unreachable at ${client.baseUrl}. Start it locally to manage sandboxes.`,
         'Copy `operon` command',
         'Retry',
       );
@@ -221,8 +221,8 @@ export function activate(context: vscode.ExtensionContext): void {
       },
     ),
     vscode.commands.registerCommand('operon.killAllSessions', async () => {
-      if (!daemonHealthy) {
-        void vscode.window.showWarningMessage('Operon daemon is unreachable.');
+      if (!gatewayHealthy) {
+        void vscode.window.showWarningMessage('Operon gateway is unreachable.');
         return;
       }
       const confirm = await vscode.window.showWarningMessage(

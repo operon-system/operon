@@ -2,11 +2,11 @@
 pub fn render_hero(
     version: &str,
     local_status: &str,
-    daemon_status: &str,
+    gateway_status: &str,
     browser_status: &str,
 ) -> String {
     format!(
-        "opn v{version} — Local-First Antidetect Browser Core & CDP Runtime\n  {local_status}  {daemon_status}  {browser_status}\n"
+        "opn v{version} — Local-First Antidetect Browser Core & CDP Runtime\n  {local_status}  {gateway_status}  {browser_status}\n"
     )
 }
 

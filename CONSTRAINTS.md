@@ -6,23 +6,23 @@ This document defines the strict architecture boundaries, system rules, and qual
 
 ## 1. Process Lifecycle & State Ownership
 
-### Invariant P1: Single Daemon Instance
-- Rule: Only one local `daemon` can bind to `127.0.0.1:8765` and manage `browser driver` binaries at a time.
+### Invariant P1: Single Gateway Instance
+- Rule: Only one local `gateway` can bind to `127.0.0.1:8765` and manage `browser driver` binaries at a time.
 - Enforcement:
-  - CLI and UI clients (Web Console or Desktop app) must make sure that `GET /api/v1/health` does not respond before they start a local `daemon`.
-  - If an active `daemon` responds, the client must not start a second `daemon`. The client must connect to the running `daemon`.
-  - If a client starts an embedded `daemon`, it must flag that process to prevent state conflicts.
+  - CLI and UI clients (Web Console or Desktop app) must make sure that `GET /api/v1/health` does not respond before they start a local `gateway`.
+  - If an active `gateway` responds, the client must not start a second `gateway`. The client must connect to the running `gateway`.
+  - If a client starts an embedded `gateway`, it must flag that process to prevent state conflicts.
 
-### Invariant P2: Independent UI and Daemon Lifecycles
-- Rule: UI clients (Web Console and Desktop app) are decoupled views. Closing, reloading, or crashing a UI client must never stop background `daemon` work.
+### Invariant P2: Independent UI and Gateway Lifecycles
+- Rule: UI clients (Web Console and Desktop app) are decoupled views. Closing, reloading, or crashing a UI client must never stop background `gateway` work.
 - Enforcement:
-  - Standalone `daemon` processes manage their own lifecycle and queues independently of client connections.
-  - Client exit hooks must clean up only client-owned resources. Hooks must never send `SIGTERM` or kill signals to a standalone `daemon`.
+  - Standalone `gateway` processes manage their own lifecycle and queues independently of client connections.
+  - Client exit hooks must clean up only client-owned resources. Hooks must never send `SIGTERM` or kill signals to a standalone `gateway`.
 
 ### Invariant P3: PID Lock Integrity
-- Rule: Only the standalone `daemon` uses PID lock files in `~/.operon/`.
+- Rule: Only the standalone `gateway` uses PID lock files in `~/.operon/`.
 - Enforcement:
-  - Before the `daemon` sends a kill signal, it must make sure that the target executable matches the OS process list. This prevents stopping unrelated processes.
+  - Before the `gateway` sends a kill signal, it must make sure that the target executable matches the OS process list. This prevents stopping unrelated processes.
 
 ---
 
@@ -60,7 +60,7 @@ This document defines the strict architecture boundaries, system rules, and qual
 ## 4. Local-First Storage & Interface Boundaries
 
 ### Invariant D1: Zero Remote Runtime Dependencies
-- **Rule:** Core domain modules (`daemon`, `browser`, `secret`, `workspace`) must run completely local-only without remote providers or no-op sync shims.
+- **Rule:** Core domain modules (`gateway`, `browser`, `secret`, `workspace`) must run completely local-only without remote providers or no-op sync shims.
 - **Enforcement:**
   - Persist `workspace`, `browser profile`, `proxy pool`, and `task` state strictly in local SQLite (`~/.operon/data/operon.sqlite`).
   - Console workspace and auth state run behind `KernelAuthContext` and `WorkspaceBackend` interfaces (`local_operator` and device-local storage only).
@@ -76,9 +76,9 @@ This document defines the strict architecture boundaries, system rules, and qual
   - Secret writes serialize under an in-process mutex and write atomically via temp file plus rename.
 
 ### Invariant Z2: Shared Local State Root
-- Rule: CLI and Console clients must read the same local `daemon` API and `~/.operon/` root across all local tools.
+- Rule: CLI and Console clients must read the same local `gateway` API and `~/.operon/` root across all local tools.
 - Enforcement:
-  - Clients talk to the local `daemon` HTTP API over `127.0.0.1:8765` (or configured `DAEMON_PORT`) without embedding remote auth state.
+  - Clients talk to the local `gateway` HTTP API over `127.0.0.1:8765` (or configured `GATEWAY_PORT`) without embedding remote auth state.
 
 ---
 

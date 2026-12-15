@@ -69,7 +69,7 @@ pub async fn ensure_browser_worker(
 
     // Zero extension leaks: Pure native CDP controls the antidetect browser directly
     let ext_path_strings: Vec<String> = Vec::new();
-    tracing::info!("[submit_job] Launching browser daemon with zero extensions (pure native CDP)");
+    tracing::info!("[submit_job] Launching browser gateway with zero extensions (pure native CDP)");
 
     let headless = headless_opt.unwrap_or(app_settings.engine.headless);
 
@@ -150,7 +150,7 @@ pub async fn ensure_browser_worker(
         }
         Err(e) => {
             eprintln!(
-                "Failed to launch browser daemon (maybe already running): {}",
+                "Failed to launch browser gateway (maybe already running): {}",
                 e
             );
             if browser_registry()
