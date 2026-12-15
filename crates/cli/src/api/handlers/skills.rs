@@ -27,6 +27,12 @@ pub struct GetSkillQuery {
     pub track_usage: Option<bool>,
 }
 
+#[derive(Debug, Clone, Deserialize, IntoParams)]
+#[serde(rename_all = "camelCase")]
+pub struct DeleteSkillQuery {
+    pub workspace_id: Option<String>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct SkillListResponse {
@@ -167,20 +173,21 @@ pub async fn save_skill(
     let saved = state
         .db
         .write(move |db| {
-            let record = db.skills().upsert_skill(&UpsertSkillRecord {
-                id: None,
-                workspace_id: &workspace_id,
-                slug: &slug,
-                name: &req.name,
-                description: &req.description,
-                triggers: &req.triggers,
-                body: &req.body,
-                enabled: req.enabled,
-                source_thread_id: req.source_thread_id.as_deref(),
-                file_path: &file_path,
-            })?;
-            persist_skill_file(&data_dir, &record)?;
-            Ok(record)
+            db.skills().upsert_skill_with_commit(
+                &UpsertSkillRecord {
+                    id: None,
+                    workspace_id: &workspace_id,
+                    slug: &slug,
+                    name: &req.name,
+                    description: &req.description,
+                    triggers: &req.triggers,
+                    body: &req.body,
+                    enabled: req.enabled,
+                    source_thread_id: req.source_thread_id.as_deref(),
+                    file_path: &file_path,
+                },
+                |record| persist_skill_file(&data_dir, record),
+            )
         })
         .await?;
 
@@ -197,7 +204,8 @@ pub async fn save_skill(
     request_body = UpdateSkillRequest,
     responses(
         (status = 200, description = "Updated workspace skill record", body = SkillRecord),
-        (status = 404, description = "Skill not found", body = crate::core::error::ApiErrorResponse)
+        (status = 404, description = "Skill not found", body = crate::core::error::ApiErrorResponse),
+        (status = 409, description = "Skill slug already exists in workspace", body = crate::core::error::ApiErrorResponse)
     )
 )]
 pub async fn update_skill(
@@ -229,23 +237,25 @@ pub async fn update_skill(
                 .to_string_lossy()
                 .to_string();
 
-            let record = repo.upsert_skill(&UpsertSkillRecord {
-                id: Some(&existing.id),
-                workspace_id: &existing.workspace_id,
-                slug: &next_slug,
-                name: &next_name,
-                description: &next_desc,
-                triggers: &next_triggers,
-                body: &next_body,
-                enabled: next_enabled,
-                source_thread_id: req.source_thread_id.as_deref(),
-                file_path: &file_path,
-            })?;
+            let record = repo.upsert_skill_with_commit(
+                &UpsertSkillRecord {
+                    id: Some(&existing.id),
+                    workspace_id: &existing.workspace_id,
+                    slug: &next_slug,
+                    name: &next_name,
+                    description: &next_desc,
+                    triggers: &next_triggers,
+                    body: &next_body,
+                    enabled: next_enabled,
+                    source_thread_id: req.source_thread_id.as_deref(),
+                    file_path: &file_path,
+                },
+                |rec| persist_skill_file(&data_dir, rec),
+            )?;
 
             if existing.slug != next_slug {
                 let _ = delete_skill_dir(&data_dir, &existing.workspace_id, &existing.slug);
             }
-            persist_skill_file(&data_dir, &record)?;
             Ok(record)
         })
         .await?;
@@ -258,7 +268,10 @@ pub async fn update_skill(
     delete,
     path = "/api/v1/skills/{id}",
     operation_id = "delete_skill",
-    params(("id" = String, Path, description = "Skill ID or slug")),
+    params(
+        ("id" = String, Path, description = "Skill ID or slug"),
+        DeleteSkillQuery
+    ),
     summary = "Delete a workspace skill from SQLite and remove its SKILL.md folder",
     responses(
         (status = 200, description = "Skill deleted", body = SystemResponse),
@@ -268,6 +281,7 @@ pub async fn update_skill(
 pub async fn delete_skill(
     State(state): State<AppState>,
     Path(id): Path<String>,
+    Query(query): Query<DeleteSkillQuery>,
 ) -> Result<Json<SystemResponse>, ApiError> {
     let data_dir = state.config.data_dir.clone();
     state
@@ -275,7 +289,7 @@ pub async fn delete_skill(
         .write(move |db| {
             let deleted = db
                 .skills()
-                .delete_skill(&id)?
+                .delete_skill(&id, query.workspace_id.as_deref())?
                 .ok_or_else(|| ApiError::NotFound(format!("Skill '{id}' not found")))?;
             delete_skill_dir(&data_dir, &deleted.0, &deleted.1)?;
             Ok(())

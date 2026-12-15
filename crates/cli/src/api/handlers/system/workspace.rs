@@ -452,6 +452,15 @@ pub async fn delete_workspace(
         while cleanup_join.join_next().await.is_some() {}
     }
 
+    if let Ok(safe_ws) = crate::core::skills::validate_workspace_segment(&resolved_id) {
+        let skills_ws_dir = std::path::PathBuf::from(&state.config.data_dir)
+            .join(crate::constants::DIR_SKILLS)
+            .join(safe_ws);
+        if skills_ws_dir.exists() {
+            let _ = tokio::fs::remove_dir_all(&skills_ws_dir).await;
+        }
+    }
+
     emit_workspace_changed(&state, "delete", &resolved_id);
     if !deleted_browsers.is_empty() {
         emit_browser_changed(&state, "delete", &resolved_id);

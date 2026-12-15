@@ -129,7 +129,7 @@ impl<'a> SqliteChatRepository<'a> {
              FROM chat_threads_fts f
              JOIN chat_threads t ON t.id = f.thread_id
              WHERE chat_threads_fts MATCH ?1
-               AND (?2 = '' OR t.workspace_id = ?2 OR t.workspace_id = '')
+               AND (?2 = '' OR t.workspace_id = ?2)
              ORDER BY bm25(chat_threads_fts, 2.0, 1.0), t.updated_at DESC
              LIMIT ?3",
         )?;
@@ -367,5 +367,63 @@ impl<'a> SqliteChatRepository<'a> {
         let deleted = tx.execute("DELETE FROM chat_threads WHERE id = ?1", params![thread_id])?;
         tx.commit()?;
         Ok(deleted > 0)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::infrastructure::db::OperonDb;
+    use serde_json::json;
+
+    #[test]
+    fn test_chat_fts_backfill_recall_workspace_isolation_and_delete() {
+        let db = OperonDb::new_in_memory().unwrap();
+        let repo = db.chat();
+
+        // Pre-seed a legacy blank-workspace thread directly in chat_threads without FTS5 row.
+        db.raw_conn()
+            .execute(
+                "INSERT INTO chat_threads (id, workspace_id, title, message_count, state_json, checkpoints_json, created_at, updated_at)
+                 VALUES ('t_blank', '', 'Legacy', 1, ?1, '[]', '2026-12-15T00:00:00Z', '2026-12-15T00:00:00Z')",
+                params![json!({ "messages": [{ "role": "user", "parts": [{ "type": "text", "content": "proxy-eu-04 legacy note" }] }] }).to_string()],
+            )
+            .unwrap();
+        // Run startup init_db backfill.
+        crate::infrastructure::db::schema::init_db(db.raw_conn()).unwrap();
+
+        repo.save_thread_state(
+            "t_a",
+            &json!({
+                "messages": [
+                    { "role": "user", "parts": [{ "type": "text", "content": "Check proxy-eu-04 latency" }] }
+                ]
+            }),
+            Some("EU Audit"),
+            Some("ws_a"),
+        )
+        .unwrap();
+
+        // ws_a sees only t_a; blank/other workspaces must not bleed into ws_a.
+        let hits_a = repo
+            .recall_threads("proxy-eu-04", Some("ws_a"), 10)
+            .unwrap();
+        assert_eq!(hits_a.len(), 1);
+        assert_eq!(hits_a[0].thread_id, "t_a");
+        assert!(hits_a[0].snippet.contains("proxy-eu-04"));
+
+        // ws_b sees zero matches.
+        assert!(
+            repo.recall_threads("proxy-eu-04", Some("ws_b"), 10)
+                .unwrap()
+                .is_empty()
+        );
+
+        assert!(repo.delete_thread("t_a").unwrap());
+        assert!(
+            repo.recall_threads("proxy-eu-04", Some("ws_a"), 10)
+                .unwrap()
+                .is_empty()
+        );
     }
 }

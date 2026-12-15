@@ -521,6 +521,26 @@ impl<'a> SqliteWorkspaceRepository<'a> {
             params![&existing.id],
         )?;
         tx.execute(
+            "DELETE FROM skills_fts WHERE workspace_id = ?1",
+            params![&existing.id],
+        )?;
+        tx.execute(
+            "DELETE FROM skills WHERE workspace_id = ?1",
+            params![&existing.id],
+        )?;
+        tx.execute(
+            "DELETE FROM workspace_memories WHERE workspace_id = ?1",
+            params![&existing.id],
+        )?;
+        tx.execute(
+            "DELETE FROM chat_threads_fts WHERE workspace_id = ?1",
+            params![&existing.id],
+        )?;
+        tx.execute(
+            "DELETE FROM chat_threads WHERE workspace_id = ?1",
+            params![&existing.id],
+        )?;
+        tx.execute(
             "DELETE FROM workspaces WHERE id = ?1",
             params![&existing.id],
         )?;
@@ -642,6 +662,31 @@ mod tests {
                 progress: 0,
             })
             .unwrap();
+        db.skills()
+            .upsert_skill(&crate::infrastructure::db::UpsertSkillRecord {
+                id: None,
+                workspace_id: &ws.id,
+                slug: "ws-skill",
+                name: "Workspace Skill",
+                description: "Cascade test",
+                triggers: &[],
+                body: "## Steps\n1. Check",
+                enabled: Some(true),
+                source_thread_id: None,
+                file_path: "/tmp/ws-skill/SKILL.md",
+            })
+            .unwrap();
+        db.memory()
+            .create_memory(&ws.id, Some("fact"), "Cascade memory note", None, false)
+            .unwrap();
+        db.chat()
+            .save_thread_state(
+                "t_ws_cascade",
+                &serde_json::json!({ "messages": [{ "role": "user", "parts": [{ "type": "text", "content": "cascade-token" }] }] }),
+                Some("Cascade Thread"),
+                Some(&ws.id),
+            )
+            .unwrap();
 
         assert_eq!(
             db.workspaces()
@@ -662,6 +707,25 @@ mod tests {
         assert!(
             db.tasks()
                 .list_tasks(Some(&ws.id), None, None, None)
+                .unwrap()
+                .is_empty()
+        );
+        assert!(
+            db.skills()
+                .list_skills(&ws.id, None, false)
+                .unwrap()
+                .is_empty()
+        );
+        assert!(
+            db.memory()
+                .list_memories(&ws.id)
+                .unwrap()
+                .entries
+                .is_empty()
+        );
+        assert!(
+            db.chat()
+                .recall_threads("cascade-token", Some(&ws.id), 10)
                 .unwrap()
                 .is_empty()
         );

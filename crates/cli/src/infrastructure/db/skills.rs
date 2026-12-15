@@ -162,7 +162,8 @@ impl<'a> SqliteSkillRepository<'a> {
                         enabled, version, usage_count, source_thread_id, file_path,
                         created_at, updated_at
                  FROM skills
-                 WHERE id = ?1 OR (slug = ?1 AND (?2 = '' OR workspace_id = ?2))
+                 WHERE (id = ?1 OR slug = ?1)
+                   AND (?2 = '' OR workspace_id = ?2)
                  ORDER BY updated_at DESC
                  LIMIT 1",
                 params![id_or_slug.trim(), ws],
@@ -181,6 +182,19 @@ impl<'a> SqliteSkillRepository<'a> {
     }
 
     pub fn upsert_skill(&self, input: &UpsertSkillRecord<'_>) -> Result<SkillRecord, ApiError> {
+        self.upsert_skill_with_commit(input, |_| Ok(()))
+    }
+
+    /// Upsert skill rows and FTS5 index inside one transaction, running `before_commit`
+    /// (for example, writing `SKILL.md` to disk) before committing SQLite.
+    pub fn upsert_skill_with_commit<F>(
+        &self,
+        input: &UpsertSkillRecord<'_>,
+        before_commit: F,
+    ) -> Result<SkillRecord, ApiError>
+    where
+        F: FnOnce(&SkillRecord) -> Result<(), ApiError>,
+    {
         let now = chrono::Utc::now().to_rfc3339();
         let triggers_json = serde_json::to_string(input.triggers)?;
         let triggers_text = input.triggers.join(" ");
@@ -200,6 +214,15 @@ impl<'a> SqliteSkillRepository<'a> {
         let tx = self.conn.unchecked_transaction()?;
         let (skill_id, version, usage_count, created_at, enabled) = match existing {
             Some(prev) => {
+                if input.slug != prev.slug
+                    && let Some(conflict) = self.get_skill(input.slug, Some(input.workspace_id))?
+                    && conflict.id != prev.id
+                {
+                    return Err(ApiError::Conflict(format!(
+                        "Skill slug '{}' already exists in workspace '{}'",
+                        input.slug, input.workspace_id
+                    )));
+                }
                 let next_version = prev.version + 1;
                 let next_enabled = input.enabled.unwrap_or(prev.enabled);
                 tx.execute(
@@ -280,9 +303,7 @@ impl<'a> SqliteSkillRepository<'a> {
                 input.body,
             ],
         )?;
-        tx.commit()?;
-
-        Ok(SkillRecord {
+        let record = SkillRecord {
             id: skill_id,
             workspace_id: input.workspace_id.to_string(),
             slug: input.slug.to_string(),
@@ -297,11 +318,19 @@ impl<'a> SqliteSkillRepository<'a> {
             file_path: input.file_path.to_string(),
             created_at,
             updated_at: now,
-        })
+        };
+        before_commit(&record)?;
+        tx.commit()?;
+
+        Ok(record)
     }
 
-    pub fn delete_skill(&self, id: &str) -> Result<Option<(String, String)>, ApiError> {
-        let existing = self.get_skill(id, None)?;
+    pub fn delete_skill(
+        &self,
+        id: &str,
+        workspace_id: Option<&str>,
+    ) -> Result<Option<(String, String)>, ApiError> {
+        let existing = self.get_skill(id, workspace_id)?;
         let Some(skill) = existing else {
             return Ok(None);
         };
@@ -313,5 +342,127 @@ impl<'a> SqliteSkillRepository<'a> {
         tx.execute("DELETE FROM skills WHERE id = ?1", params![skill.id])?;
         tx.commit()?;
         Ok(Some((skill.workspace_id, skill.slug)))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::infrastructure::db::OperonDb;
+
+    #[test]
+    fn test_skills_repo_workspace_isolation_versioning_and_conflict() {
+        let db = OperonDb::new_in_memory().unwrap();
+        let repo = db.skills();
+
+        let created = repo
+            .upsert_skill(&UpsertSkillRecord {
+                id: None,
+                workspace_id: "ws_a",
+                slug: "login-check",
+                name: "Login Check",
+                description: "Verify dashboard session cookies",
+                triggers: &["login".to_string()],
+                body: "## Steps\n1. Open login",
+                enabled: Some(true),
+                source_thread_id: Some("thread_1"),
+                file_path: "/tmp/ws_a/login-check/SKILL.md",
+            })
+            .unwrap();
+        assert_eq!(created.version, 1);
+
+        // Cross-workspace lookup by ID or slug must not leak ws_a skill to ws_b.
+        assert!(repo.get_skill(&created.id, Some("ws_b")).unwrap().is_none());
+        assert!(
+            repo.get_skill("login-check", Some("ws_b"))
+                .unwrap()
+                .is_none()
+        );
+
+        let hits = repo.list_skills("ws_a", Some("cookies"), true).unwrap();
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].slug, "login-check");
+
+        // Failed before_commit hook must roll back DB changes.
+        let rolled_back = repo.upsert_skill_with_commit(
+            &UpsertSkillRecord {
+                id: Some(&created.id),
+                workspace_id: "ws_a",
+                slug: "login-check",
+                name: "Should Rollback",
+                description: "Should Rollback",
+                triggers: &[],
+                body: "nope",
+                enabled: Some(true),
+                source_thread_id: None,
+                file_path: "/tmp/ws_a/login-check/SKILL.md",
+            },
+            |_| Err(ApiError::Internal("disk full".to_string())),
+        );
+        assert!(matches!(rolled_back, Err(ApiError::Internal(_))));
+        assert_eq!(
+            repo.get_skill(&created.id, Some("ws_a"))
+                .unwrap()
+                .unwrap()
+                .version,
+            1
+        );
+
+        // Create second skill, then test rename slug conflict (409 Conflict).
+        let second = repo
+            .upsert_skill(&UpsertSkillRecord {
+                id: None,
+                workspace_id: "ws_a",
+                slug: "proxy-audit",
+                name: "Proxy Audit",
+                description: "Check exit IP",
+                triggers: &[],
+                body: "## Steps\n1. Probe",
+                enabled: Some(true),
+                source_thread_id: None,
+                file_path: "/tmp/ws_a/proxy-audit/SKILL.md",
+            })
+            .unwrap();
+        let conflict = repo.upsert_skill(&UpsertSkillRecord {
+            id: Some(&second.id),
+            workspace_id: "ws_a",
+            slug: "login-check",
+            name: "Proxy Audit",
+            description: "Check exit IP",
+            triggers: &[],
+            body: "## Steps\n1. Probe",
+            enabled: Some(true),
+            source_thread_id: None,
+            file_path: "/tmp/ws_a/login-check/SKILL.md",
+        });
+        assert!(matches!(conflict, Err(ApiError::Conflict(_))));
+
+        // Updating in place increments version; scoped delete enforces workspace.
+        let refined = repo
+            .upsert_skill(&UpsertSkillRecord {
+                id: Some(&created.id),
+                workspace_id: "ws_a",
+                slug: "login-check",
+                name: "Login Check v2",
+                description: "Updated",
+                triggers: &["auth".to_string()],
+                body: "## Steps\n1. Open login\n2. Assert cookie",
+                enabled: Some(false),
+                source_thread_id: None,
+                file_path: "/tmp/ws_a/login-check/SKILL.md",
+            })
+            .unwrap();
+        assert_eq!(refined.version, 2);
+        assert!(repo.list_skills("ws_a", None, true).unwrap().len() == 1);
+        assert!(
+            repo.delete_skill(&created.id, Some("ws_b"))
+                .unwrap()
+                .is_none()
+        );
+        assert!(
+            repo.delete_skill(&created.id, Some("ws_a"))
+                .unwrap()
+                .is_some()
+        );
     }
 }

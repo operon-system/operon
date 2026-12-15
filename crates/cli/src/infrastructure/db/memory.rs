@@ -228,3 +228,43 @@ impl<'a> SqliteMemoryRepository<'a> {
         Ok(deleted > 0)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::infrastructure::db::OperonDb;
+
+    #[test]
+    fn test_memory_repo_budget_pin_ordering_and_delete() {
+        let db = OperonDb::new_in_memory().unwrap();
+        let repo = db.memory();
+
+        let note = repo
+            .create_memory("ws_a", Some("fact"), "Uses port 8765", None, false)
+            .unwrap();
+        let rule = repo
+            .create_memory("ws_a", Some("rule"), "Always probe proxy first", None, true)
+            .unwrap();
+
+        let listed = repo.list_memories("ws_a").unwrap();
+        assert_eq!(listed.entries.len(), 2);
+        assert_eq!(listed.entries[0].id, rule.id);
+        assert_eq!(listed.max_chars, MAX_WORKSPACE_MEMORY_CHARS);
+
+        let filler = "x".repeat(MAX_WORKSPACE_MEMORY_CHARS - listed.total_chars + 1);
+        let overflow = repo.create_memory("ws_a", Some("fact"), &filler, None, false);
+        assert!(matches!(overflow, Err(ApiError::Conflict(_))));
+
+        let updated = repo
+            .update_memory(
+                &note.id,
+                Some("preference"),
+                Some("Updated note"),
+                Some(true),
+            )
+            .unwrap();
+        assert_eq!(updated.category, "preference");
+        assert!(updated.pinned);
+        assert!(repo.delete_memory(&rule.id).unwrap());
+    }
+}
