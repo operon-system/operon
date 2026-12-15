@@ -10,3 +10,10 @@ resolver = "2"
 
 [workspace.metadata.ci]
 rust-toolchain = "1.99.1"
+
+[profile.release]
+opt-level = "z"
+lto = "thin"
+codegen-units = 1
+strip = "symbols"
+panic = "abort"

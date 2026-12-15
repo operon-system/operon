@@ -1,9 +1,9 @@
 name: 'Release: console desktop binaries'
 
 on:
-  # Paused: focus on Web (console-deploy-pages.yml) + opn CLI (release.yml)
-  # push:
-  #   tags: ['console-v*']
+  push:
+    tags:
+      - 'console-v*'
   workflow_dispatch:
 
 permissions:
