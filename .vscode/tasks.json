@@ -152,6 +152,15 @@
       "problemMatcher": []
     },
     {
+      "label": "dev: welcome",
+      "type": "shell",
+      "command": "pnpm dev:welcome",
+      "options": { "cwd": "${workspaceFolder}/console" },
+      "isBackground": true,
+      "presentation": { "panel": "dedicated" },
+      "problemMatcher": []
+    },
+    {
       "label": "dev: desktop",
       "type": "shell",
       "command": "pnpm dev:desktop",

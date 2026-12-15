@@ -51,13 +51,13 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Build web shell
+      - name: Build welcome landing
         env:
           NODE_OPTIONS: --max-old-space-size=4096
-        run: pnpm build:shell
+        run: pnpm build:welcome
 
       - name: Deploy to Cloudflare Pages
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-        run: pnpm dlx wrangler@4 pages deploy apps/shell/dist --project-name tuquet-console --branch main
+        run: pnpm dlx wrangler@4 pages deploy apps/welcome/dist --project-name tuquet-console --branch main

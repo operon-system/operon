@@ -1,16 +1,8 @@
 pub mod browser;
-pub mod code;
 pub mod desk;
-pub mod dev;
-pub mod doctor;
 pub mod env_cmd;
 pub mod gateway;
-pub mod git;
 pub mod mcp;
-pub mod port;
 pub mod schema;
 pub mod secret;
-pub mod setup;
-pub mod status;
-pub mod tui;
 pub mod workspace;

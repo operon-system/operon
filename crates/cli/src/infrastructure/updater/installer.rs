@@ -8,19 +8,22 @@ use super::client::{
 };
 use super::types::{GITHUB_REPO, UpdateInfo};
 
-/// Update Operon CLI and/or Operon Desktop from GitHub Releases.
+/// Update Operon CLI, Operon Desktop, and/or standalone Web Console from GitHub Releases.
 pub async fn run_update(
     desk: bool,
+    web: bool,
     all: bool,
     channel: &str,
     yes: bool,
 ) -> Result<(), Box<dyn std::error::Error>> {
+    use super::console_apps::AppInstallOutcome;
     use crate::ui::prompt::{clack_intro, clack_outro, clack_step_info, clack_step_ok};
 
-    clack_intro("opn update", "CLI & Operon Desktop Updater");
+    clack_intro("opn update", "CLI, Desktop & Web Console Updater");
 
-    let update_cli = !desk || all;
+    let update_cli = (!desk && !web) || all;
     let update_desk = desk || all;
+    let update_web = web || all;
 
     if update_cli {
         run_cli_update(yes).await?;
@@ -40,10 +43,10 @@ pub async fn run_update(
             )
             .await?
             {
-                super::desktop::DesktopInstallOutcome::UpToDate(v) => {
+                AppInstallOutcome::UpToDate(v) => {
                     sp.finish(format!("Operon Desktop is up to date (v{v})"));
                 }
-                super::desktop::DesktopInstallOutcome::Installed { version, path } => {
+                AppInstallOutcome::Installed { version, path } => {
                     sp.finish(format!(
                         "Operon Desktop updated to v{version} ({})",
                         path.display()
@@ -51,6 +54,34 @@ pub async fn run_update(
                 }
             }
             clack_step_ok("Operon Desktop check completed.");
+        }
+    }
+
+    if update_web {
+        let meta = super::web::read_installed_web_meta();
+        if all && meta.is_none() && !super::web::web_index_path().exists() {
+            clack_step_info("Web Console is not installed (run 'opn web' to install).");
+        } else {
+            let sp = crate::ui::prompt::ClackSpinner::start(format!(
+                "Checking Web Console ({channel} channel)..."
+            ));
+            match super::web::install_or_update_web(
+                channel,
+                meta.as_ref().map(|m| m.version.as_str()),
+            )
+            .await?
+            {
+                AppInstallOutcome::UpToDate(v) => {
+                    sp.finish(format!("Web Console is up to date (v{v})"));
+                }
+                AppInstallOutcome::Installed { version, path } => {
+                    sp.finish(format!(
+                        "Web Console updated to v{version} ({})",
+                        path.display()
+                    ));
+                }
+            }
+            clack_step_ok("Web Console check completed.");
         }
     }
 

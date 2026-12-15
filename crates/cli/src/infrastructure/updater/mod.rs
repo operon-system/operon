@@ -1,8 +1,10 @@
 pub mod cache;
 pub mod client;
+pub mod console_apps;
 pub mod desktop;
 pub mod installer;
 pub mod types;
+pub mod web;
 
 pub use cache::{cleanup_stale_update_files, get_cached_update, spawn_background_update_check};
 pub use client::check_and_save_latest_version;

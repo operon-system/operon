@@ -62,6 +62,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         Some(Commands::Update(args)) => {
             operon_core::infrastructure::updater::run_update(
                 args.desk,
+                args.web,
                 args.all,
                 &args.channel,
                 args.yes,
@@ -75,16 +76,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         Some(Commands::Schema { command }) => commands::schema::handle(command, false).await,
         Some(Commands::Mcp) => commands::mcp::run().await,
         None => {
-            let readiness = operon_core::core::readiness::quick_probe();
-            if !readiness.is_pristine() {
-                operon_core::ui::gate::handle_readiness_gate(&readiness).await
-            } else if std::io::stdin().is_terminal() && std::io::stdout().is_terminal() {
-                let mut cmd = Cli::command();
-                let _ = cmd.print_help();
+            let mut cmd = Cli::command();
+            let _ = cmd.print_help();
+            if std::io::stdin().is_terminal() && std::io::stdout().is_terminal() {
                 Ok(())
             } else {
-                let mut cmd = Cli::command();
-                let _ = cmd.print_help();
                 std::process::exit(2);
             }
         }

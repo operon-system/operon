@@ -2,13 +2,14 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use crate::commands::dev::scanner::{
-    DiscoveredPackage, filter_packages, scan_machine_packages, scan_workspace_packages,
-};
+mod parsers;
+mod scanner;
+
 use crate::ui::{
     ClackOption, ClackSpinner, Column, Notify, OutputFormat, Table, TabularRow, badge_ready,
     badge_warn, clack_cancel, clack_intro, clack_outro, clack_select, colors, create_tabular_card,
 };
+use scanner::{DiscoveredPackage, filter_packages, scan_machine_packages, scan_workspace_packages};
 
 // =============================================================================
 // HERMES-INSPIRED SECRET SCRUBBING & CHILD PROCESS SECURITY

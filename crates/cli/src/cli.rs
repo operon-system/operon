@@ -89,15 +89,15 @@ pub enum Commands {
         command: Option<WorkspaceSubcommands>,
     },
 
-    /// Open Operon Desktop or the web host shell
-    #[command(name = "desk", alias = "desktop", hide = true)]
+    /// Open Operon Desktop native app
+    #[command(name = "desk", alias = "desktop")]
     Desk(crate::commands::desk::DeskArgs),
 
-    /// Open the web host shell in your browser and start the local gateway
+    /// Open standalone Local Web Console (http://localhost:5320) and start the local gateway
     #[command(name = "web")]
     Web(crate::commands::desk::DeskArgs),
 
-    /// Update Operon CLI, Operon Desktop, or both from GitHub Releases
+    /// Update Operon CLI, Operon Desktop, or Web Console from GitHub Releases
     #[command(name = "update", aliases = ["upgrade"])]
     Update(UpdateArgs),
 
@@ -957,7 +957,11 @@ pub struct UpdateArgs {
     #[arg(long)]
     pub desk: bool,
 
-    /// Update both Operon CLI and installed Operon Desktop
+    /// Update standalone Web Console bundle (~/.operon/apps/web)
+    #[arg(long)]
+    pub web: bool,
+
+    /// Update Operon CLI, installed Operon Desktop, and installed Web Console
     #[arg(long)]
     pub all: bool,
 
@@ -968,43 +972,6 @@ pub struct UpdateArgs {
     /// Auto-confirm prompts (e.g. restarting gateway after update)
     #[arg(short = 'y', long)]
     pub yes: bool,
-}
-
-#[derive(Args, Debug, Clone)]
-pub struct SetupArgs {
-    /// Target sub-component to set up directly (core, mcp, gateway, browser)
-    #[command(subcommand)]
-    pub component: Option<SetupComponent>,
-
-    /// Quick non-interactive core setup (SSOT + MCP only, skips optional modules)
-    #[arg(short = 'q', long)]
-    pub quick: bool,
-
-    /// Re-create and overwrite existing configuration
-    #[arg(short, long)]
-    pub force: bool,
-
-    /// Assume yes to all interactive prompts (non-interactive onboarding)
-    #[arg(short = 'y', long)]
-    pub yes: bool,
-}
-
-#[derive(Subcommand, Debug, Clone)]
-pub enum SetupComponent {
-    /// Initialize SSOT directory (~/.operon) and database
-    #[command(name = "core")]
-    Core,
-
-    /// Auto-wire MCP server into AI agent editors (Antigravity, Cursor, Claude, Hermes)
-    #[command(name = "mcp")]
-    Mcp,
-
-    /// Configure the Operon Gateway tunnel and test the SOCKS5 proxy
-    Gateway,
-
-    /// Set up the browser driver
-    #[command(name = "browser")]
-    Browser,
 }
 
 #[cfg(test)]

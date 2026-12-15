@@ -1,4 +1,3 @@
-pub use super::parsers::{extract_xml_tag_value, normalize_java_version};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
@@ -98,17 +97,6 @@ pub struct DiscoveredPackage {
 }
 
 impl DiscoveredPackage {
-    /// Returns the index of the best default script (prefers `dev`, then `start`, else 0)
-    pub fn default_script_index(&self) -> usize {
-        if let Some(idx) = self.scripts.iter().position(|(k, _)| k == "dev") {
-            return idx;
-        }
-        if let Some(idx) = self.scripts.iter().position(|(k, _)| k == "start") {
-            return idx;
-        }
-        0
-    }
-
     /// Short folder basename (e.g. "studio" for "apps/studio")
     pub fn short_name(&self) -> &str {
         self.dir
@@ -594,7 +582,6 @@ mod tests {
             studio.scripts[0].0, "dev",
             "dev script should be sorted first"
         );
-        assert_eq!(studio.default_script_index(), 0);
 
         let web = discovered
             .iter()

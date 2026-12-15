@@ -44,6 +44,11 @@ jobs:
         run: |
           pnpm tauri:check
           pnpm release:prepare
+      - name: Build static web console bundle
+        working-directory: console
+        env:
+          NODE_OPTIONS: --max-old-space-size=4096
+        run: pnpm build:shell
       - name: Build signed updater artifacts
         working-directory: console/apps/shell
         env:
