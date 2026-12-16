@@ -3,13 +3,5 @@
 		{
 			"path": "."
 		},
-		{
-			"path": "../tuquet.com"
-		},
-		{
-			"path": "../../.operon"
-		}
 	],
-	"settings": {
-	}
 }
