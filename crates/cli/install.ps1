@@ -2,7 +2,7 @@
 .SYNOPSIS
     Operon CLI Installer (Windows x64)
 .DESCRIPTION
-    Downloads operon.exe, verifies SHA256, installs operon.exe + opn.exe alias
+    Downloads operon-windows-x64.exe, verifies SHA256, installs opn.exe into %USERPROFILE%\.operon\bin, and adds to PATH.
     to %USERPROFILE%\.operon\bin, registers gateway autostart, and starts the gateway.
 #>
 param(
@@ -16,8 +16,8 @@ $AssetName = "operon-windows-x64.exe"
 $BaseUrl = "https://github.com/$Repo/releases/latest/download"
 $OperonHome = if ($env:OPERON_HOME) { $env:OPERON_HOME } else { Join-Path $env:USERPROFILE ".operon" }
 $BinDir = Join-Path $OperonHome "bin"
-$TargetExe = Join-Path $BinDir "operon.exe"
-$AliasExe = Join-Path $BinDir "opn.exe"
+$TargetExe = Join-Path $BinDir "opn.exe"
+$LegacyExe = Join-Path $BinDir "operon.exe"
 $TaskName = "OperonGateway"
 
 Write-Host "[operon] Installing Operon CLI to $BinDir..." -ForegroundColor Cyan
@@ -55,7 +55,7 @@ try {
     }
 
     # Stop active gateway and wait until binary handles close before swapping
-    foreach ($Candidate in @($TargetExe, $AliasExe)) {
+    foreach ($Candidate in @($TargetExe, $LegacyExe)) {
         if (Test-Path $Candidate) {
             try { & $Candidate gateway stop --force 2>$null | Out-Null } catch {}
         }
@@ -67,13 +67,8 @@ try {
     }
 
     Move-Item -Path $TmpExe -Destination $TargetExe -Force
-    Remove-Item -Path $AliasExe -Force -ErrorAction SilentlyContinue
-    try {
-        New-Item -ItemType HardLink -Path $AliasExe -Target $TargetExe -ErrorAction Stop | Out-Null
-    } catch {
-        Copy-Item -Path $TargetExe -Destination $AliasExe -Force
-    }
-    Write-Host "[operon] Installed binary: $TargetExe (alias: opn.exe)" -ForegroundColor Green
+    Remove-Item -Path $LegacyExe -Force -ErrorAction SilentlyContinue
+    Write-Host "[operon] Installed binary: $TargetExe" -ForegroundColor Green
 } finally {
     Remove-Item -Path $TmpDir -Recurse -Force -ErrorAction SilentlyContinue
 }

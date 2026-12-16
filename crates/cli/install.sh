@@ -20,8 +20,8 @@ REPO="${OPERON_REPO:-operon-system/operon}"
 BASE_URL="https://github.com/${REPO}/releases/latest/download"
 OPERON_DIR="${OPERON_HOME:-${HOME}/.operon}"
 BIN_DIR="${OPERON_DIR}/bin"
-TARGET_EXE="${BIN_DIR}/operon"
-ALIAS_EXE="${BIN_DIR}/opn"
+TARGET_EXE="${BIN_DIR}/opn"
+LEGACY_EXE="${BIN_DIR}/operon"
 
 OS="$(uname -s)"
 ARCH="$(uname -m)"
@@ -86,7 +86,7 @@ if fetch_file "${BASE_URL}/SHA256SUMS.txt" "${TMP_DIR}/SHA256SUMS.txt" 2>/dev/nu
     [ -n "$ACTUAL_HASH" ] && echo "[operon] SHA256 verified."
 fi
 
-for candidate in "${TARGET_EXE}" "${ALIAS_EXE}"; do
+for candidate in "${TARGET_EXE}" "${LEGACY_EXE}"; do
     if [ -x "${candidate}" ]; then
         "${candidate}" gateway stop --force >/dev/null 2>&1 || true
     fi
@@ -94,8 +94,8 @@ done
 
 mv -f "${TMP_DIR}/${ASSET_NAME}" "${TARGET_EXE}"
 chmod +x "${TARGET_EXE}"
-ln -sf "operon" "${ALIAS_EXE}"
-echo "[operon] Installed binary: ${TARGET_EXE} (alias: opn)"
+rm -f "${LEGACY_EXE}"
+echo "[operon] Installed binary: ${TARGET_EXE}"
 
 # Configure PATH idempotently
 PATH_LINE='export PATH="$HOME/.operon/bin:$PATH"'

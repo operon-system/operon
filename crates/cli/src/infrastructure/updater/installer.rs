@@ -396,9 +396,9 @@ async fn perform_in_place_self_update(
         downloaded_bytes.to_vec()
     };
 
-    // Swap primary binary (`operon`) in-place and refresh `opn` CLI alias
+    // Swap primary binary (`opn`) in-place
     println!(
-        "{} Performing atomic in-place binary swap (operon + opn)...",
+        "{} Performing atomic in-place binary swap (opn)...",
         crate::ui::badge_step("SWAP")
     );
 
@@ -409,14 +409,14 @@ async fn perform_in_place_self_update(
         .unwrap_or_else(|| current_exe.to_path_buf());
 
     atomic_swap_binary(&target_primary, &binary_bytes)?;
-    sync_cli_alias(&target_primary, &binary_bytes)?;
+    remove_legacy_operon_binary(target_primary.parent());
 
     let ssot_bin = crate::config::canonical_dir().join("bin");
     if ssot_bin.exists() {
         let candidate = ssot_bin.join(bin_name);
         if candidate != target_primary {
             let _ = atomic_swap_binary(&candidate, &binary_bytes);
-            let _ = sync_cli_alias(&candidate, &binary_bytes);
+            remove_legacy_operon_binary(Some(&ssot_bin));
         }
     }
 
@@ -433,17 +433,6 @@ async fn perform_in_place_self_update(
 fn platform_binary_name() -> &'static str {
     #[cfg(windows)]
     {
-        "operon.exe"
-    }
-    #[cfg(not(windows))]
-    {
-        "operon"
-    }
-}
-
-fn alias_binary_name() -> &'static str {
-    #[cfg(windows)]
-    {
         "opn.exe"
     }
     #[cfg(not(windows))]
@@ -452,38 +441,18 @@ fn alias_binary_name() -> &'static str {
     }
 }
 
-fn sync_cli_alias(primary: &Path, binary_bytes: &[u8]) -> Result<(), Box<dyn std::error::Error>> {
-    let Some(parent) = primary.parent() else {
-        return Ok(());
+fn remove_legacy_operon_binary(dir: Option<&Path>) {
+    let Some(dir) = dir else {
+        return;
     };
-    let alias = parent.join(alias_binary_name());
-    if alias == primary {
-        return Ok(());
-    }
-
     #[cfg(windows)]
-    {
-        let old_alias = alias.with_extension("exe.old");
-        let _ = std::fs::remove_file(&old_alias);
-        if alias.exists() {
-            let _ = std::fs::rename(&alias, &old_alias);
-        }
-        if std::fs::hard_link(primary, &alias).is_err() {
-            atomic_swap_binary(&alias, binary_bytes)?;
-        }
-        let _ = std::fs::remove_file(&old_alias);
-    }
+    let legacy = dir.join("operon.exe");
+    #[cfg(not(windows))]
+    let legacy = dir.join("operon");
 
-    #[cfg(unix)]
-    {
-        let _ = binary_bytes;
-        let tmp_link = parent.join("opn.tmp_link");
-        let _ = std::fs::remove_file(&tmp_link);
-        std::os::unix::fs::symlink(platform_binary_name(), &tmp_link)?;
-        std::fs::rename(&tmp_link, &alias)?;
+    if legacy.exists() {
+        let _ = std::fs::remove_file(legacy);
     }
-
-    Ok(())
 }
 
 pub(super) fn atomic_swap_binary(

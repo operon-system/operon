@@ -9,10 +9,10 @@ const IS_WIN = process.platform === 'win32';
 const EXT = IS_WIN ? '.exe' : '';
 const OPERON_HOME = process.env.OPERON_HOME || path.join(process.env.USERPROFILE || process.env.HOME || '.', '.operon');
 const BIN_DIR = path.join(OPERON_HOME, 'bin');
-const PRIMARY_BIN = path.join(BIN_DIR, `operon${EXT}`);
-const ALIAS_BIN = path.join(BIN_DIR, `opn${EXT}`);
+const PRIMARY_BIN = path.join(BIN_DIR, `opn${EXT}`);
+const LEGACY_BIN = path.join(BIN_DIR, `operon${EXT}`);
 const BACKUP_DIR = path.join(BIN_DIR, '.release');
-const BACKUP_BIN = path.join(BACKUP_DIR, `operon${EXT}`);
+const BACKUP_BIN = path.join(BACKUP_DIR, `opn${EXT}`);
 const MODE_FILE = path.join(BIN_DIR, '.mode');
 
 const HELP = 'Usage: node scripts/switch.mjs <dev|release|status> [--build] [-h|--help]';
@@ -55,7 +55,7 @@ function resolveDevBinary(shouldBuild) {
 }
 
 function stopRunningGateway() {
-  for (const bin of [PRIMARY_BIN, ALIAS_BIN]) {
+  for (const bin of [PRIMARY_BIN, LEGACY_BIN]) {
     if (!fs.existsSync(bin)) continue;
     spawnSync(bin, ['gateway', 'stop', '--force'], { stdio: 'ignore', windowsHide: true });
   }
@@ -100,32 +100,18 @@ function swapIn(targetPath, writeTarget) {
   try { fs.rmSync(oldPath, { force: true, maxRetries: 4, retryDelay: 150 }); } catch {}
 }
 
-function syncAlias() {
-  swapIn(ALIAS_BIN, () => {
-    if (IS_WIN) {
-      try {
-        fs.linkSync(PRIMARY_BIN, ALIAS_BIN);
-      } catch {
-        fs.copyFileSync(PRIMARY_BIN, ALIAS_BIN);
-      }
-    } else {
-      fs.symlinkSync(`operon${EXT}`, ALIAS_BIN);
-    }
-  });
-}
-
 function installBinary(srcPath) {
   fs.mkdirSync(BIN_DIR, { recursive: true });
   const tmpBin = `${PRIMARY_BIN}.tmp`;
   fs.copyFileSync(srcPath, tmpBin);
   if (!IS_WIN) fs.chmodSync(tmpBin, 0o755);
   swapIn(PRIMARY_BIN, () => fs.renameSync(tmpBin, PRIMARY_BIN));
-  syncAlias();
+  try { fs.rmSync(LEGACY_BIN, { force: true }); } catch {}
 }
 
 function showStatus() {
   const mode = readMode();
-  const active = fs.existsSync(PRIMARY_BIN) ? PRIMARY_BIN : fs.existsSync(ALIAS_BIN) ? ALIAS_BIN : 'none';
+  const active = fs.existsSync(PRIMARY_BIN) ? PRIMARY_BIN : fs.existsSync(LEGACY_BIN) ? LEGACY_BIN : 'none';
   let ver = 'not installed';
   if (active !== 'none') {
     const res = spawnSync(active, ['--version'], { encoding: 'utf8', windowsHide: true });
@@ -143,7 +129,7 @@ function switchToDev(shouldBuild) {
 
   stopRunningGateway();
   if (readMode() !== 'dev' && !fs.existsSync(BACKUP_BIN)) {
-    const existing = fs.existsSync(PRIMARY_BIN) ? PRIMARY_BIN : fs.existsSync(ALIAS_BIN) ? ALIAS_BIN : null;
+    const existing = fs.existsSync(PRIMARY_BIN) ? PRIMARY_BIN : fs.existsSync(LEGACY_BIN) ? LEGACY_BIN : null;
     if (existing) {
       fs.mkdirSync(BACKUP_DIR, { recursive: true });
       fs.copyFileSync(existing, BACKUP_BIN);
