@@ -44,9 +44,99 @@
       "problemMatcher": []
     },
     {
+      "label": "dev: access-tokens",
+      "type": "shell",
+      "command": "pnpm -F @operon/access-tokens dev",
+      "options": { "cwd": "${workspaceFolder}/console" },
+      "isBackground": true,
+      "presentation": { "panel": "dedicated" },
+      "problemMatcher": []
+    },
+    {
       "label": "dev: actions",
       "type": "shell",
       "command": "pnpm -F @operon/actions dev",
+      "options": { "cwd": "${workspaceFolder}/console" },
+      "isBackground": true,
+      "presentation": { "panel": "dedicated" },
+      "problemMatcher": []
+    },
+    {
+      "label": "dev: browsers",
+      "type": "shell",
+      "command": "pnpm -F @operon/browsers dev",
+      "options": { "cwd": "${workspaceFolder}/console" },
+      "isBackground": true,
+      "presentation": { "panel": "dedicated" },
+      "problemMatcher": []
+    },
+    {
+      "label": "dev: chat",
+      "type": "shell",
+      "command": "pnpm -F @operon/chat dev",
+      "options": { "cwd": "${workspaceFolder}/console" },
+      "isBackground": true,
+      "presentation": { "panel": "dedicated" },
+      "problemMatcher": []
+    },
+    {
+      "label": "dev: landing",
+      "type": "shell",
+      "command": "pnpm -F @operon/landing dev",
+      "options": { "cwd": "${workspaceFolder}/console" },
+      "isBackground": true,
+      "presentation": { "panel": "dedicated" },
+      "problemMatcher": []
+    },
+    {
+      "label": "dev: secrets",
+      "type": "shell",
+      "command": "pnpm -F @operon/secrets dev",
+      "options": { "cwd": "${workspaceFolder}/console" },
+      "isBackground": true,
+      "presentation": { "panel": "dedicated" },
+      "problemMatcher": []
+    },
+    {
+      "label": "dev: system",
+      "type": "shell",
+      "command": "pnpm -F @operon/system dev",
+      "options": { "cwd": "${workspaceFolder}/console" },
+      "isBackground": true,
+      "presentation": { "panel": "dedicated" },
+      "problemMatcher": []
+    },
+    {
+      "label": "dev: tasks",
+      "type": "shell",
+      "command": "pnpm -F @operon/tasks dev",
+      "options": { "cwd": "${workspaceFolder}/console" },
+      "isBackground": true,
+      "presentation": { "panel": "dedicated" },
+      "problemMatcher": []
+    },
+    {
+      "label": "dev: workbench",
+      "type": "shell",
+      "command": "pnpm -F @operon/workbench dev",
+      "options": { "cwd": "${workspaceFolder}/console" },
+      "isBackground": true,
+      "presentation": { "panel": "dedicated" },
+      "problemMatcher": []
+    },
+    {
+      "label": "dev: workflows",
+      "type": "shell",
+      "command": "pnpm -F @operon/workflows dev",
+      "options": { "cwd": "${workspaceFolder}/console" },
+      "isBackground": true,
+      "presentation": { "panel": "dedicated" },
+      "problemMatcher": []
+    },
+    {
+      "label": "dev: workspaces",
+      "type": "shell",
+      "command": "pnpm -F @operon/workspaces dev",
       "options": { "cwd": "${workspaceFolder}/console" },
       "isBackground": true,
       "presentation": { "panel": "dedicated" },
@@ -145,16 +235,7 @@
     {
       "label": "dev: web",
       "type": "shell",
-      "command": "pnpm dev",
-      "options": { "cwd": "${workspaceFolder}/console" },
-      "isBackground": true,
-      "presentation": { "panel": "dedicated" },
-      "problemMatcher": []
-    },
-    {
-      "label": "dev: landing",
-      "type": "shell",
-      "command": "pnpm dev:landing",
+      "command": "pnpm -F @operon/workbench dev",
       "options": { "cwd": "${workspaceFolder}/console" },
       "isBackground": true,
       "presentation": { "panel": "dedicated" },
