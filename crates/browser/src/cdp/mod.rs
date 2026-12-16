@@ -1,6 +1,7 @@
 pub mod connection;
 pub mod element;
 pub mod interaction;
+pub mod recorder;
 pub mod stealth;
 pub mod stealth_audit;
 pub mod synchronizer;
@@ -108,6 +109,11 @@ impl CdpSession {
     /// Access underlying HumanInteractionEngine
     pub fn interaction_engine(&self) -> &Arc<HumanInteractionEngine> {
         &self.interaction
+    }
+
+    /// Creates a RecorderEngine bound to this session's Isolated World stealth context
+    pub fn recorder_engine(&self) -> recorder::RecorderEngine {
+        recorder::RecorderEngine::new(Arc::clone(&self.stealth))
     }
 
     /// Navigates to a target URL and waits for page ready state

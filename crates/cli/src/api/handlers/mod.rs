@@ -13,3 +13,4 @@ pub mod sse;
 pub mod system;
 pub mod tasks;
 pub mod terminal;
+pub mod workflows;

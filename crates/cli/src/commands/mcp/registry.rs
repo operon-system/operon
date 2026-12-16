@@ -447,6 +447,82 @@ pub fn handle_tools_list(id: Option<Value>) -> JsonRpcResponse {
                 },
                 "required": ["id"]
             }
+        },
+        {
+            "name": "workflow_block_list",
+            "description": "List reusable action blocks stored for a local workspace.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "workspaceId": { "type": "string" }
+                },
+                "required": ["workspaceId"]
+            }
+        },
+        {
+            "name": "workflow_block_draft",
+            "description": "Turn a plain-language prompt into a parameterized action block draft.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "workspaceId": { "type": "string" },
+                    "prompt": { "type": "string" },
+                    "targetUrl": { "type": "string" }
+                },
+                "required": ["workspaceId", "prompt"]
+            }
+        },
+        {
+            "name": "workflow_list",
+            "description": "List saved workflow pipelines in a workspace.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "workspaceId": { "type": "string" }
+                },
+                "required": ["workspaceId"]
+            }
+        },
+        {
+            "name": "workflow_run",
+            "description": "Queue a workflow pipeline across one or more same-workspace browser profiles.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "workspaceId": { "type": "string" },
+                    "workflowId": { "type": "string" },
+                    "browserIds": { "type": "array", "items": { "type": "string" } },
+                    "params": { "type": "object" },
+                    "headless": { "type": "boolean" }
+                },
+                "required": ["workspaceId", "workflowId", "browserIds"]
+            }
+        },
+        {
+            "name": "workflow_run_status",
+            "description": "Read workflow run status, pending approval gate, and masked logs.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "workspaceId": { "type": "string" },
+                    "runId": { "type": "string" }
+                },
+                "required": ["workspaceId", "runId"]
+            }
+        },
+        {
+            "name": "workflow_run_approve",
+            "description": "Allow or block a paused approval gate on a running workflow job.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "workspaceId": { "type": "string" },
+                    "runId": { "type": "string" },
+                    "decision": { "type": "string", "enum": ["allow", "block"] },
+                    "reason": { "type": "string" }
+                },
+                "required": ["workspaceId", "runId", "decision"]
+            }
         }
     ]);
 
@@ -467,7 +543,7 @@ mod tests {
             .and_then(|r| r.get("tools"))
             .and_then(|v| v.as_array())
             .expect("tools array");
-        assert_eq!(list.len(), 29);
+        assert_eq!(list.len(), 35);
         let mut names = HashSet::new();
         for tool in list {
             let name = tool.get("name").and_then(|v| v.as_str()).unwrap();

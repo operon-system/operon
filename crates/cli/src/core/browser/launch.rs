@@ -63,7 +63,7 @@ pub fn validate_startup_url(raw: &str) -> Result<Option<String>, ApiError> {
     normalize_engine_start_url(Some(raw)).map_err(ApiError::BadRequest)
 }
 
-async fn find_live_session(browser_id: &str) -> Option<LaunchSessionResult> {
+pub async fn find_live_session(browser_id: &str) -> Option<LaunchSessionResult> {
     let pid = { browser_registry().read().await.get(browser_id).copied() }?;
     crate::core::browser::pid_tracker::lookup_live_process_name_async(pid).await?;
     let existing_session = crate::core::browser::manager::browser_sessions()

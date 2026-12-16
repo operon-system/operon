@@ -3,6 +3,21 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use utoipa::ToSchema;
 
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AutomationRunRecord {
+    pub id: String,
+    pub workspace_id: String,
+    pub workflow_id: Option<String>,
+    pub browser_id: Option<String>,
+    pub task_id: Option<String>,
+    pub name: String,
+    pub status: String,
+    pub pending_gate: Option<Value>,
+    pub created_at: String,
+    pub updated_at: String,
+}
+
 #[derive(Debug, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct JobHistoryItem {
@@ -117,6 +132,112 @@ impl<'a> SqliteJobRepository<'a> {
                 "SELECT status FROM jobs WHERE id = ?1",
                 params![job_id],
                 |row| row.get(0),
+            )
+            .optional()
+    }
+
+    pub fn create_automation_run(
+        &self,
+        job_id: &str,
+        workspace_id: &str,
+        workflow_id: &str,
+        browser_id: Option<&str>,
+        task_id: Option<&str>,
+        name: &str,
+        data: &Value,
+        options: &Value,
+        status: &str,
+    ) -> Result<()> {
+        let data_str = serde_json::to_string(data).unwrap_or_else(|_| "{}".to_string());
+        let options_str = serde_json::to_string(options).unwrap_or_else(|_| "{}".to_string());
+        self.conn.execute(
+            "INSERT INTO jobs (id, workspace_id, workflow_id, browser_id, task_id, name, data, options, status)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+            params![
+                job_id,
+                workspace_id,
+                workflow_id,
+                browser_id,
+                task_id,
+                name,
+                data_str,
+                options_str,
+                status,
+            ],
+        )?;
+        Ok(())
+    }
+
+    pub fn set_pending_gate(&self, job_id: &str, gate: Option<&Value>, status: &str) -> Result<()> {
+        let gate_str = gate.and_then(|v| serde_json::to_string(v).ok());
+        self.conn.execute(
+            "UPDATE jobs SET pending_gate_json = ?1, status = ?2, updated_at = CURRENT_TIMESTAMP WHERE id = ?3",
+            params![gate_str, status, job_id],
+        )?;
+        Ok(())
+    }
+
+    pub fn list_automation_runs(
+        &self,
+        workspace_id: &str,
+        limit: i64,
+    ) -> Result<Vec<AutomationRunRecord>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id, workspace_id, workflow_id, browser_id, task_id, name, status,
+                    pending_gate_json, created_at, updated_at
+             FROM jobs
+             WHERE workspace_id = ?1 AND workflow_id IS NOT NULL
+             ORDER BY rowid DESC
+             LIMIT ?2",
+        )?;
+        let rows = stmt.query_map(params![workspace_id, limit.clamp(1, 200)], |row| {
+            let raw_gate: Option<String> = row.get(7)?;
+            let pending_gate = raw_gate.and_then(|s| serde_json::from_str::<Value>(&s).ok());
+            Ok(AutomationRunRecord {
+                id: row.get(0)?,
+                workspace_id: row.get(1)?,
+                workflow_id: row.get(2)?,
+                browser_id: row.get(3)?,
+                task_id: row.get(4)?,
+                name: row.get(5)?,
+                status: row.get(6)?,
+                pending_gate,
+                created_at: row.get(8)?,
+                updated_at: row.get(9)?,
+            })
+        })?;
+        rows.collect()
+    }
+
+    pub fn get_automation_run(
+        &self,
+        workspace_id: &str,
+        job_id: &str,
+    ) -> Result<Option<AutomationRunRecord>> {
+        self.conn
+            .query_row(
+                "SELECT id, workspace_id, workflow_id, browser_id, task_id, name, status,
+                        pending_gate_json, created_at, updated_at
+                 FROM jobs
+                 WHERE workspace_id = ?1 AND id = ?2",
+                params![workspace_id, job_id],
+                |row| {
+                    let raw_gate: Option<String> = row.get(7)?;
+                    let pending_gate =
+                        raw_gate.and_then(|s| serde_json::from_str::<Value>(&s).ok());
+                    Ok(AutomationRunRecord {
+                        id: row.get(0)?,
+                        workspace_id: row.get(1)?,
+                        workflow_id: row.get(2)?,
+                        browser_id: row.get(3)?,
+                        task_id: row.get(4)?,
+                        name: row.get(5)?,
+                        status: row.get(6)?,
+                        pending_gate,
+                        created_at: row.get(8)?,
+                        updated_at: row.get(9)?,
+                    })
+                },
             )
             .optional()
     }

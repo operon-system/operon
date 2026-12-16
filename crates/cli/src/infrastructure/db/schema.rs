@@ -230,7 +230,79 @@ pub fn init_db(conn: &Connection) -> Result<()> {
         CREATE INDEX IF NOT EXISTS idx_workspace_memories_workspace
             ON workspace_memories(workspace_id, pinned DESC, updated_at DESC);
 
+        CREATE TABLE IF NOT EXISTS action_blocks (
+            id TEXT PRIMARY KEY,
+            workspace_id TEXT NOT NULL,
+            unique_id TEXT NOT NULL,
+            version INTEGER NOT NULL DEFAULT 1,
+            active_version INTEGER NOT NULL DEFAULT 1,
+            name TEXT NOT NULL,
+            description TEXT NOT NULL DEFAULT '',
+            domain_pattern TEXT NOT NULL DEFAULT '',
+            params_schema_json TEXT NOT NULL DEFAULT '[]',
+            steps_json TEXT NOT NULL DEFAULT '[]',
+            is_sensitive INTEGER NOT NULL DEFAULT 0,
+            candidate_steps_json TEXT,
+            candidate_version INTEGER,
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL,
+            UNIQUE(workspace_id, unique_id)
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_action_blocks_workspace
+            ON action_blocks(workspace_id, updated_at DESC);
+
+        CREATE TABLE IF NOT EXISTS workflow_definitions (
+            id TEXT PRIMARY KEY,
+            workspace_id TEXT NOT NULL,
+            slug TEXT NOT NULL,
+            name TEXT NOT NULL,
+            description TEXT NOT NULL DEFAULT '',
+            params_schema_json TEXT NOT NULL DEFAULT '[]',
+            pipeline_json TEXT NOT NULL DEFAULT '[]',
+            version INTEGER NOT NULL DEFAULT 1,
+            max_concurrency INTEGER NOT NULL DEFAULT 2,
+            fail_closed INTEGER NOT NULL DEFAULT 1,
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL,
+            UNIQUE(workspace_id, slug)
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_workflow_definitions_workspace
+            ON workflow_definitions(workspace_id, updated_at DESC);
+
         "#,
+    )?;
+
+    let mut job_stmt = conn.prepare("PRAGMA table_info(jobs)")?;
+    let job_cols = job_stmt
+        .query_map([], |row| row.get::<_, String>(1))?
+        .filter_map(Result::ok)
+        .collect::<Vec<String>>();
+    drop(job_stmt);
+
+    for (col_name, alter_sql) in [
+        (
+            "workspace_id",
+            "ALTER TABLE jobs ADD COLUMN workspace_id TEXT NOT NULL DEFAULT ''",
+        ),
+        (
+            "workflow_id",
+            "ALTER TABLE jobs ADD COLUMN workflow_id TEXT DEFAULT NULL",
+        ),
+        (
+            "pending_gate_json",
+            "ALTER TABLE jobs ADD COLUMN pending_gate_json TEXT DEFAULT NULL",
+        ),
+    ] {
+        if !job_cols.iter().any(|c| c == col_name) {
+            conn.execute(alter_sql, [])?;
+        }
+    }
+
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_jobs_workspace_status ON jobs(workspace_id, status, updated_at DESC)",
+        [],
     )?;
 
     // The legacy Automa-style storage tables are removed. Credentials live in the local secret store.

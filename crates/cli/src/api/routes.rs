@@ -52,6 +52,13 @@ use crate::api::handlers::tasks::{
     batch_delete_tasks, bulk_update_tasks, create_task, delete_task, list_tasks, patch_task,
 };
 use crate::api::handlers::terminal::{reject_disallowed_ws_origin, terminal_ws};
+use crate::api::handlers::workflows::{
+    approve_workflow_run, delete_action_block, delete_workflow, discard_action_block_heal,
+    draft_action_block_prompt, get_workflow_run, list_action_blocks, list_workflow_runs,
+    list_workflows, poll_block_recording, promote_action_block_heal, run_workflow,
+    self_heal_action_block, start_block_recording, stop_block_recording, upsert_action_block,
+    upsert_workflow,
+};
 use axum::{
     Router, response::IntoResponse, routing::delete, routing::get, routing::patch, routing::post,
     routing::put,
@@ -183,7 +190,24 @@ use utoipa_swagger_ui::SwaggerUi;
         crate::api::handlers::tasks::patch_task,
         crate::api::handlers::tasks::bulk_update_tasks,
         crate::api::handlers::tasks::batch_delete_tasks,
-        crate::api::handlers::tasks::delete_task
+        crate::api::handlers::tasks::delete_task,
+        crate::api::handlers::workflows::list_action_blocks,
+        crate::api::handlers::workflows::upsert_action_block,
+        crate::api::handlers::workflows::delete_action_block,
+        crate::api::handlers::workflows::draft_action_block_prompt,
+        crate::api::handlers::workflows::start_block_recording,
+        crate::api::handlers::workflows::poll_block_recording,
+        crate::api::handlers::workflows::stop_block_recording,
+        crate::api::handlers::workflows::self_heal_action_block,
+        crate::api::handlers::workflows::promote_action_block_heal,
+        crate::api::handlers::workflows::discard_action_block_heal,
+        crate::api::handlers::workflows::list_workflows,
+        crate::api::handlers::workflows::upsert_workflow,
+        crate::api::handlers::workflows::delete_workflow,
+        crate::api::handlers::workflows::run_workflow,
+        crate::api::handlers::workflows::list_workflow_runs,
+        crate::api::handlers::workflows::get_workflow_run,
+        crate::api::handlers::workflows::approve_workflow_run
     ),
     info(
         title = "CLI & Core Gateway API",
@@ -329,7 +353,32 @@ use utoipa_swagger_ui::SwaggerUi;
             crate::api::handlers::memory::CreateWorkspaceMemoryRequest,
             crate::api::handlers::memory::UpdateWorkspaceMemoryRequest,
             crate::core::models::settings::BrowsersSettings,
-            crate::core::models::settings::UpdateBrowsersSettingsRequest
+            crate::core::models::settings::UpdateBrowsersSettingsRequest,
+            crate::core::automation::ActionStepKind,
+            crate::core::automation::ActionStep,
+            crate::core::automation::ActionParamField,
+            crate::core::automation::ActionBlockDto,
+            crate::core::automation::UpsertActionBlockRequest,
+            crate::core::automation::ActionBlockListResponse,
+            crate::core::automation::PromptDraftRequest,
+            crate::core::automation::PromptDraftResponse,
+            crate::core::automation::StartRecordingRequest,
+            crate::core::automation::StopRecordingRequest,
+            crate::core::automation::RecordedEventDto,
+            crate::core::automation::RecordingSessionResponse,
+            crate::core::automation::WorkflowStage,
+            crate::core::automation::WorkflowDefinitionDto,
+            crate::core::automation::UpsertWorkflowRequest,
+            crate::core::automation::WorkflowListResponse,
+            crate::core::automation::RunWorkflowRequest,
+            crate::core::automation::RunWorkflowResponse,
+            crate::core::automation::PendingGateInfo,
+            crate::core::automation::AutomationRunLogDto,
+            crate::core::automation::AutomationRunDto,
+            crate::core::automation::AutomationRunListResponse,
+            crate::core::automation::ApproveRunRequest,
+            crate::core::automation::SelfHealRequest,
+            crate::core::automation::WorkspaceQuery
         )
     ),
     tags(
@@ -339,6 +388,7 @@ use utoipa_swagger_ui::SwaggerUi;
         (name = "Secrets", description = "Local encrypted secret store endpoints"),
         (name = "System", description = "System metrics and diagnostics endpoints"),
         (name = "Tasks", description = "SQLite tasks linked to browser profiles"),
+        (name = "Workflows", description = "Hybrid action-block workflow library, recorder, self-healing, and batch runs"),
         (name = "Workspaces", description = "Local workspace catalog and active workspace context")
     )
 )]
@@ -533,6 +583,45 @@ pub fn create_router(state: crate::AppState) -> Router {
             "/memory/{id}",
             put(update_workspace_memory).delete(delete_workspace_memory),
         )
+        .route(
+            "/automation/blocks",
+            get(list_action_blocks).post(upsert_action_block),
+        )
+        .route("/automation/blocks/{id}", delete(delete_action_block))
+        .route(
+            "/automation/blocks/draft-from-prompt",
+            post(draft_action_block_prompt),
+        )
+        .route(
+            "/automation/blocks/record/start",
+            post(start_block_recording),
+        )
+        .route("/automation/blocks/record/stop", post(stop_block_recording))
+        .route(
+            "/automation/blocks/record/{browser_id}",
+            get(poll_block_recording),
+        )
+        .route(
+            "/automation/blocks/{id}/self-heal",
+            post(self_heal_action_block),
+        )
+        .route(
+            "/automation/blocks/{id}/promote",
+            post(promote_action_block_heal),
+        )
+        .route(
+            "/automation/blocks/{id}/rollback",
+            post(discard_action_block_heal),
+        )
+        .route(
+            "/automation/workflows",
+            get(list_workflows).post(upsert_workflow),
+        )
+        .route("/automation/workflows/{id}", delete(delete_workflow))
+        .route("/automation/workflows/{id}/run", post(run_workflow))
+        .route("/automation/runs", get(list_workflow_runs))
+        .route("/automation/runs/{id}", get(get_workflow_run))
+        .route("/automation/runs/{id}/approve", post(approve_workflow_run))
         .route_layer(axum::middleware::from_fn_with_state(
             state.clone(),
             crate::api::middleware::require_gateway_auth,

@@ -127,6 +127,52 @@ impl ElementEngine {
         self.wait_for_selector_at(selector, 0, timeout).await
     }
 
+    /// Normalizes primary + fallback selectors into an ordered, deduplicated list.
+    pub fn normalize_selector_candidates(selectors: &[String]) -> Vec<String> {
+        let mut out = Vec::new();
+        for raw in selectors {
+            let trimmed = raw.trim();
+            if !trimmed.is_empty() && !out.iter().any(|existing: &String| existing == trimmed) {
+                out.push(trimmed.to_string());
+            }
+        }
+        out
+    }
+
+    /// Auto-waits across ordered fallback selectors, returning the first visible match.
+    pub async fn resolve_with_fallbacks(
+        &self,
+        selectors: &[String],
+        timeout: Duration,
+    ) -> Result<(String, ElementBoundingBox), String> {
+        let candidates = Self::normalize_selector_candidates(selectors);
+        if candidates.is_empty() {
+            return Err("No selectors provided for fallback resolution".to_string());
+        }
+
+        let start = std::time::Instant::now();
+        loop {
+            for candidate in &candidates {
+                if let Ok(Some(bbox)) = self.query_selector_at(candidate, 0).await
+                    && bbox.visible
+                {
+                    return Ok((candidate.clone(), bbox));
+                }
+            }
+
+            if start.elapsed() >= timeout {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+
+        Err(format!(
+            "No fallback selector became visible within {:?}: {}",
+            timeout,
+            candidates.join(" | ")
+        ))
+    }
+
     /// Checks whether at least one matching element exists within timeout
     pub async fn element_exists(&self, selector: &str, timeout: Duration) -> Result<bool, String> {
         let start = std::time::Instant::now();
@@ -423,5 +469,24 @@ mod tests {
         assert!(helper.contains("document.evaluate"));
         assert!(helper.contains("document.querySelectorAll"));
         assert!(!helper.contains("setAttribute"));
+    }
+
+    #[test]
+    fn normalize_selector_candidates_trims_and_dedups_in_order() {
+        let input = vec![
+            "  #submit  ".to_string(),
+            "".to_string(),
+            "#submit".to_string(),
+            "//button[contains(., 'Save')]".to_string(),
+            "button.primary".to_string(),
+        ];
+        assert_eq!(
+            ElementEngine::normalize_selector_candidates(&input),
+            vec![
+                "#submit".to_string(),
+                "//button[contains(., 'Save')]".to_string(),
+                "button.primary".to_string(),
+            ]
+        );
     }
 }

@@ -19,8 +19,8 @@ Give operators a workspace-scoped `task` board where work items can be tracked, 
   - Linking each `task` optionally to one `browser profile` in the same `workspace` (`N:1`).
   - Live UI synchronization across views when tasks change.
   - Reserved local storage schema for future `job` records and logs.
-- **Deferred (Not Active Yet):**
-  - Automated `workflow` graph playback (`AutomaDriver`) and cron `schedule` runners wait for a dedicated future automation spec; UI controls never claim active scheduled playback while deferred.
+- **Automated Playback Reference:**
+  - Hybrid `action_block` capture, batch playback, self-healing, and `ApprovalGate` rules live in [`05-hybrid-workflows.md`](05-hybrid-workflows.md) (`SPEC-0305`); cron `schedule` triggers remain deferred to Phase 2.
 - **Out-of-Scope:**
   - Remote task syncing, cloud job queues, or multi-user task assignment servers.
 
@@ -28,7 +28,7 @@ Give operators a workspace-scoped `task` board where work items can be tracked, 
 
 - **BR-1 (Same-Workspace Ownership):** A `task` and its linked `browser profile` must share the exact same `workspace`. Creating, editing, or bulk-linking across workspaces fails with `409 Conflict`.
 - **BR-2 (Safe Unlink on Profile Purge or Move):** Purging a `browser profile` preserves associated `tasks` with their linked profile cleared. Moving a `browser profile` to another `workspace` unlinks tasks in other workspaces automatically.
-- **BR-3 (Honest Execution Boundary):** Users run `browser sessions` directly (`SPEC-0301`) or via external `cdp` clients (`wsUrl`); Operon never simulates fake automated `workflow` runs while playback stays deferred, and offline view resilience follows the host shell boundary (`SPEC-0203`).
+- **BR-3 (Honest Execution Boundary):** Users run `browser sessions` directly (`SPEC-0301`), connect external `cdp` clients (`wsUrl`), or run Hybrid Action-Block Workflows (`SPEC-0305`); `tasks` rows never simulate fake scheduled runs while cron triggers remain deferred, and offline view resilience follows the host shell boundary (`SPEC-0203`).
 
 ## 4. Acceptance Scenarios
 

@@ -185,6 +185,843 @@
         }
       }
     },
+    "/api/v1/automation/blocks": {
+      "get": {
+        "tags": [
+          "Workflows"
+        ],
+        "summary": "List saved action blocks for a workspace",
+        "operationId": "list_action_blocks",
+        "parameters": [
+          {
+            "name": "workspaceId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Workspace action blocks",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActionBlockListResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Missing workspaceId",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Workflows"
+        ],
+        "summary": "Create or update an action block by uniqueId",
+        "operationId": "upsert_action_block",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpsertActionBlockRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Saved action block",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActionBlockDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/automation/blocks/draft-from-prompt": {
+      "post": {
+        "tags": [
+          "Workflows"
+        ],
+        "summary": "Generate a starter action block from a plain-language prompt",
+        "operationId": "draft_action_block_prompt",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PromptDraftRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Generated action block draft",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PromptDraftResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid prompt request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/automation/blocks/record/start": {
+      "post": {
+        "tags": [
+          "Workflows"
+        ],
+        "summary": "Attach an Isolated World recorder to a profile",
+        "operationId": "start_block_recording",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StartRecordingRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Recording active",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordingSessionResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Workspace mismatch or proxy fail-closed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/automation/blocks/record/stop": {
+      "post": {
+        "tags": [
+          "Workflows"
+        ],
+        "summary": "Stop CDP recording and save captured steps as a parameterized action block",
+        "operationId": "stop_block_recording",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StopRecordingRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Saved recorded action block",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActionBlockDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Recording session not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/automation/blocks/record/{browser_id}": {
+      "get": {
+        "tags": [
+          "Workflows"
+        ],
+        "summary": "Poll captured events from an active browser recorder",
+        "operationId": "poll_block_recording",
+        "parameters": [
+          {
+            "name": "browser_id",
+            "in": "path",
+            "description": "Profile ID being recorded",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "workspaceId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Current recorded event list",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordingSessionResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Recording session not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/automation/blocks/{id}": {
+      "delete": {
+        "tags": [
+          "Workflows"
+        ],
+        "summary": "Delete an action block from a workspace",
+        "operationId": "delete_action_block",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Block ID or uniqueId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "workspaceId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Action block deleted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SystemResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Action block not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/automation/blocks/{id}/promote": {
+      "post": {
+        "tags": [
+          "Workflows"
+        ],
+        "summary": "Promote staged v2 candidate selectors to active version",
+        "operationId": "promote_action_block_heal",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Block ID or uniqueId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkspaceQuery"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Updated action block",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActionBlockDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Action block not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/automation/blocks/{id}/rollback": {
+      "post": {
+        "tags": [
+          "Workflows"
+        ],
+        "summary": "Discard staged v2 candidate selectors and keep current v1 active",
+        "operationId": "discard_action_block_heal",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Block ID or uniqueId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkspaceQuery"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Action block with candidate discarded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActionBlockDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Action block not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/automation/blocks/{id}/self-heal": {
+      "post": {
+        "tags": [
+          "Workflows"
+        ],
+        "summary": "Stage a v2 self-heal candidate selector for an action block step",
+        "operationId": "self_heal_action_block",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Block ID or uniqueId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SelfHealRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Block with staged candidate v2",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActionBlockDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Action block or step not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/automation/runs": {
+      "get": {
+        "tags": [
+          "Workflows"
+        ],
+        "summary": "List workflow execution runs for a workspace",
+        "operationId": "list_workflow_runs",
+        "parameters": [
+          {
+            "name": "workspaceId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Workflow run list",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AutomationRunListResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/automation/runs/{id}": {
+      "get": {
+        "tags": [
+          "Workflows"
+        ],
+        "summary": "Inspect a single workflow run with logs and any pending approval gate",
+        "operationId": "get_workflow_run",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Run job ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "workspaceId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Workflow run detail",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AutomationRunDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Run not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/automation/runs/{id}/approve": {
+      "post": {
+        "tags": [
+          "Workflows"
+        ],
+        "summary": "Approve or block a paused approval gate on a running workflow job",
+        "operationId": "approve_workflow_run",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Run job ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApproveRunRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Updated run status",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AutomationRunDto"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Run is not awaiting approval",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/automation/workflows": {
+      "get": {
+        "tags": [
+          "Workflows"
+        ],
+        "summary": "List workflow pipelines for a workspace",
+        "operationId": "list_workflows",
+        "parameters": [
+          {
+            "name": "workspaceId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Workflow list",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkflowListResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Missing workspaceId",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Workflows"
+        ],
+        "summary": "Create or update a workflow pipeline",
+        "operationId": "upsert_workflow",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpsertWorkflowRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Saved workflow definition",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkflowDefinitionDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/automation/workflows/{id}": {
+      "delete": {
+        "tags": [
+          "Workflows"
+        ],
+        "summary": "Delete a workflow definition",
+        "operationId": "delete_workflow",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Workflow ID or slug",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "workspaceId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Workflow deleted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SystemResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Workflow not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/automation/workflows/{id}/run": {
+      "post": {
+        "tags": [
+          "Workflows"
+        ],
+        "summary": "Queue a workflow across one or more same-workspace browser profiles",
+        "operationId": "run_workflow",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Workflow ID or slug",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RunWorkflowRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Workflow runs queued",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunWorkflowResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Cross-workspace ownership conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/browsers": {
       "get": {
         "tags": [
@@ -5714,6 +6551,200 @@
           }
         }
       },
+      "ActionBlockDto": {
+        "type": "object",
+        "required": [
+          "id",
+          "workspaceId",
+          "uniqueId",
+          "version",
+          "activeVersion",
+          "name",
+          "description",
+          "domainPattern",
+          "paramsSchema",
+          "steps",
+          "isSensitive",
+          "createdAt",
+          "updatedAt"
+        ],
+        "properties": {
+          "activeVersion": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "candidateSteps": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/ActionStep"
+            }
+          },
+          "candidateVersion": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "domainPattern": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "isSensitive": {
+            "type": "boolean"
+          },
+          "name": {
+            "type": "string"
+          },
+          "paramsSchema": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ActionParamField"
+            }
+          },
+          "steps": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ActionStep"
+            }
+          },
+          "uniqueId": {
+            "type": "string"
+          },
+          "updatedAt": {
+            "type": "string"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "workspaceId": {
+            "type": "string"
+          }
+        }
+      },
+      "ActionBlockListResponse": {
+        "type": "object",
+        "required": [
+          "blocks"
+        ],
+        "properties": {
+          "blocks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ActionBlockDto"
+            }
+          }
+        }
+      },
+      "ActionParamField": {
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "defaultValue": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "kind": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "required": {
+            "type": "boolean"
+          },
+          "secret": {
+            "type": "boolean"
+          }
+        }
+      },
+      "ActionStep": {
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "label"
+        ],
+        "properties": {
+          "extractKey": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "fallbacks": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "id": {
+            "type": "string"
+          },
+          "isSensitive": {
+            "type": "boolean"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ActionStepKind"
+          },
+          "label": {
+            "type": "string"
+          },
+          "selector": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "timeoutMs": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "minimum": 0
+          },
+          "url": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "value": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "ActionStepKind": {
+        "type": "string",
+        "enum": [
+          "navigate",
+          "click",
+          "type",
+          "wait",
+          "extract",
+          "approval_gate"
+        ]
+      },
       "AddChatCheckpointRequest": {
         "type": "object",
         "required": [
@@ -5740,6 +6771,28 @@
           }
         }
       },
+      "ApproveRunRequest": {
+        "type": "object",
+        "required": [
+          "workspaceId",
+          "decision"
+        ],
+        "properties": {
+          "decision": {
+            "type": "string",
+            "description": "Accepted values: \"allow\" or \"block\"."
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "workspaceId": {
+            "type": "string"
+          }
+        }
+      },
       "AutoDetectBrowsersRequest": {
         "type": "object",
         "properties": {
@@ -5748,6 +6801,103 @@
               "string",
               "null"
             ]
+          }
+        }
+      },
+      "AutomationRunDto": {
+        "type": "object",
+        "required": [
+          "id",
+          "workspaceId",
+          "name",
+          "status",
+          "createdAt",
+          "updatedAt"
+        ],
+        "properties": {
+          "browserId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "logs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AutomationRunLogDto"
+            }
+          },
+          "name": {
+            "type": "string"
+          },
+          "pendingGate": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/PendingGateInfo"
+              }
+            ]
+          },
+          "status": {
+            "type": "string"
+          },
+          "updatedAt": {
+            "type": "string"
+          },
+          "workflowId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "workspaceId": {
+            "type": "string"
+          }
+        }
+      },
+      "AutomationRunListResponse": {
+        "type": "object",
+        "required": [
+          "runs"
+        ],
+        "properties": {
+          "runs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AutomationRunDto"
+            }
+          }
+        }
+      },
+      "AutomationRunLogDto": {
+        "type": "object",
+        "required": [
+          "id",
+          "logType",
+          "message",
+          "createdAt"
+        ],
+        "properties": {
+          "createdAt": {
+            "type": "string"
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "logType": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
           }
         }
       },
@@ -9416,6 +10566,33 @@
           }
         }
       },
+      "PendingGateInfo": {
+        "type": "object",
+        "required": [
+          "stepId",
+          "stepLabel",
+          "actionKind",
+          "targetPreview",
+          "requestedAt"
+        ],
+        "properties": {
+          "actionKind": {
+            "type": "string"
+          },
+          "requestedAt": {
+            "type": "string"
+          },
+          "stepId": {
+            "type": "string"
+          },
+          "stepLabel": {
+            "type": "string"
+          },
+          "targetPreview": {
+            "type": "string"
+          }
+        }
+      },
       "PortableCookie": {
         "type": "object",
         "required": [
@@ -9626,6 +10803,74 @@
           }
         }
       },
+      "PromptDraftRequest": {
+        "type": "object",
+        "required": [
+          "workspaceId",
+          "prompt"
+        ],
+        "properties": {
+          "prompt": {
+            "type": "string"
+          },
+          "targetUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "uniqueId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "workspaceId": {
+            "type": "string"
+          }
+        }
+      },
+      "PromptDraftResponse": {
+        "type": "object",
+        "required": [
+          "uniqueId",
+          "name",
+          "description",
+          "domainPattern",
+          "paramsSchema",
+          "steps",
+          "isSensitive"
+        ],
+        "properties": {
+          "description": {
+            "type": "string"
+          },
+          "domainPattern": {
+            "type": "string"
+          },
+          "isSensitive": {
+            "type": "boolean"
+          },
+          "name": {
+            "type": "string"
+          },
+          "paramsSchema": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ActionParamField"
+            }
+          },
+          "steps": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ActionStep"
+            }
+          },
+          "uniqueId": {
+            "type": "string"
+          }
+        }
+      },
       "ProxyResponse": {
         "type": "object",
         "required": [
@@ -9711,6 +10956,86 @@
           }
         }
       },
+      "RecordedEventDto": {
+        "type": "object",
+        "required": [
+          "kind",
+          "url",
+          "selector",
+          "fallbacks",
+          "tag",
+          "textPreview",
+          "isSensitive",
+          "timestampMs"
+        ],
+        "properties": {
+          "fallbacks": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "isSensitive": {
+            "type": "boolean"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "selector": {
+            "type": "string"
+          },
+          "tag": {
+            "type": "string"
+          },
+          "textPreview": {
+            "type": "string"
+          },
+          "timestampMs": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "url": {
+            "type": "string"
+          },
+          "valuePreview": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "RecordingSessionResponse": {
+        "type": "object",
+        "required": [
+          "sessionId",
+          "workspaceId",
+          "browserId",
+          "active",
+          "events"
+        ],
+        "properties": {
+          "active": {
+            "type": "boolean"
+          },
+          "browserId": {
+            "type": "string"
+          },
+          "events": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RecordedEventDto"
+            }
+          },
+          "sessionId": {
+            "type": "string"
+          },
+          "workspaceId": {
+            "type": "string"
+          }
+        }
+      },
       "ResourceSettings": {
         "type": "object",
         "properties": {
@@ -9755,6 +11080,57 @@
             "description": "Refuse new sessions when host free RAM drops below this MB floor (0 = disable guard)",
             "default": 1024,
             "minimum": 0
+          }
+        }
+      },
+      "RunWorkflowRequest": {
+        "type": "object",
+        "required": [
+          "workspaceId",
+          "browserIds"
+        ],
+        "properties": {
+          "browserIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "headless": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "params": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "workspaceId": {
+            "type": "string"
+          }
+        }
+      },
+      "RunWorkflowResponse": {
+        "type": "object",
+        "required": [
+          "runIds",
+          "status"
+        ],
+        "properties": {
+          "runIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "status": {
+            "type": "string"
           }
         }
       },
@@ -9918,6 +11294,48 @@
             "minimum": 0
           },
           "store_path": {
+            "type": "string"
+          }
+        }
+      },
+      "SelfHealRequest": {
+        "type": "object",
+        "required": [
+          "workspaceId",
+          "stepId"
+        ],
+        "properties": {
+          "browserId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "hint": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "proposedFallbacks": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            }
+          },
+          "proposedSelector": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "stepId": {
+            "type": "string"
+          },
+          "workspaceId": {
             "type": "string"
           }
         }
@@ -10315,6 +11733,27 @@
           }
         }
       },
+      "StartRecordingRequest": {
+        "type": "object",
+        "required": [
+          "workspaceId",
+          "browserId"
+        ],
+        "properties": {
+          "browserId": {
+            "type": "string"
+          },
+          "startUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "workspaceId": {
+            "type": "string"
+          }
+        }
+      },
       "StealthAuditCheckDto": {
         "type": "object",
         "required": [
@@ -10427,6 +11866,32 @@
             "type": "string"
           },
           "status": {
+            "type": "string"
+          }
+        }
+      },
+      "StopRecordingRequest": {
+        "type": "object",
+        "required": [
+          "workspaceId",
+          "browserId",
+          "uniqueId",
+          "name"
+        ],
+        "properties": {
+          "browserId": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "uniqueId": {
+            "type": "string"
+          },
+          "workspaceId": {
             "type": "string"
           }
         }
@@ -11557,6 +13022,89 @@
           }
         }
       },
+      "UpsertActionBlockRequest": {
+        "type": "object",
+        "required": [
+          "workspaceId",
+          "uniqueId",
+          "name",
+          "steps"
+        ],
+        "properties": {
+          "description": {
+            "type": "string"
+          },
+          "domainPattern": {
+            "type": "string"
+          },
+          "isSensitive": {
+            "type": "boolean"
+          },
+          "name": {
+            "type": "string"
+          },
+          "paramsSchema": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ActionParamField"
+            }
+          },
+          "steps": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ActionStep"
+            }
+          },
+          "uniqueId": {
+            "type": "string"
+          },
+          "workspaceId": {
+            "type": "string"
+          }
+        }
+      },
+      "UpsertWorkflowRequest": {
+        "type": "object",
+        "required": [
+          "workspaceId",
+          "slug",
+          "name",
+          "pipeline"
+        ],
+        "properties": {
+          "description": {
+            "type": "string"
+          },
+          "failClosed": {
+            "type": "boolean"
+          },
+          "maxConcurrency": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "name": {
+            "type": "string"
+          },
+          "paramsSchema": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ActionParamField"
+            }
+          },
+          "pipeline": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WorkflowStage"
+            }
+          },
+          "slug": {
+            "type": "string"
+          },
+          "workspaceId": {
+            "type": "string"
+          }
+        }
+      },
       "WorkflowCategory": {
         "type": "string",
         "enum": [
@@ -11565,6 +13113,69 @@
           "preview",
           "release"
         ]
+      },
+      "WorkflowDefinitionDto": {
+        "type": "object",
+        "required": [
+          "id",
+          "workspaceId",
+          "slug",
+          "name",
+          "description",
+          "paramsSchema",
+          "pipeline",
+          "version",
+          "maxConcurrency",
+          "failClosed",
+          "createdAt",
+          "updatedAt"
+        ],
+        "properties": {
+          "createdAt": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "failClosed": {
+            "type": "boolean"
+          },
+          "id": {
+            "type": "string"
+          },
+          "maxConcurrency": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "name": {
+            "type": "string"
+          },
+          "paramsSchema": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ActionParamField"
+            }
+          },
+          "pipeline": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WorkflowStage"
+            }
+          },
+          "slug": {
+            "type": "string"
+          },
+          "updatedAt": {
+            "type": "string"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "workspaceId": {
+            "type": "string"
+          }
+        }
       },
       "WorkflowJobSchema": {
         "type": "object",
@@ -11611,6 +13222,20 @@
           }
         }
       },
+      "WorkflowListResponse": {
+        "type": "object",
+        "required": [
+          "workflows"
+        ],
+        "properties": {
+          "workflows": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WorkflowDefinitionDto"
+            }
+          }
+        }
+      },
       "WorkflowSchema": {
         "type": "object",
         "required": [
@@ -11645,6 +13270,36 @@
             "items": {
               "type": "string"
             }
+          }
+        }
+      },
+      "WorkflowStage": {
+        "type": "object",
+        "required": [
+          "id",
+          "blockId"
+        ],
+        "properties": {
+          "blockId": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "params": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "requireApproval": {
+            "type": "boolean"
           }
         }
       },
@@ -11785,6 +13440,17 @@
           }
         }
       },
+      "WorkspaceQuery": {
+        "type": "object",
+        "required": [
+          "workspaceId"
+        ],
+        "properties": {
+          "workspaceId": {
+            "type": "string"
+          }
+        }
+      },
       "WorkspaceRecord": {
         "type": "object",
         "required": [
@@ -11857,6 +13523,10 @@
     {
       "name": "Tasks",
       "description": "SQLite tasks linked to browser profiles"
+    },
+    {
+      "name": "Workflows",
+      "description": "Hybrid action-block workflow library, recorder, self-healing, and batch runs"
     },
     {
       "name": "Workspaces",

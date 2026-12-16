@@ -5,6 +5,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 pub mod access_tokens;
+pub mod automation;
 pub mod browser_activity;
 pub mod browsers;
 pub mod chat;
@@ -24,6 +25,10 @@ pub use access_tokens::{
     AccessTokenAuthEntry, AccessTokenRecord, SqliteAccessTokenRepository,
     compute_access_token_status, is_timestamp_expired,
 };
+pub use automation::{
+    ActionBlockRecord, SqliteAutomationRepository, UpsertActionBlockRecord, UpsertWorkflowRecord,
+    WorkflowDefinitionRecord,
+};
 
 pub use browsers::{
     Browser, BrowserActivityLog, BrowserListQuery, CreateBrowserRecord, FingerprintConfig,
@@ -32,7 +37,9 @@ pub use browsers::{
 pub use chat::{
     ChatEngineSettingsRecord, ChatRecallMatch, SqliteChatRepository, StoredChatThreadSummary,
 };
-pub use jobs::{JobDetails, JobHistoryItem, JobInfo, LogItem, SqliteJobRepository};
+pub use jobs::{
+    AutomationRunRecord, JobDetails, JobHistoryItem, JobInfo, LogItem, SqliteJobRepository,
+};
 pub use memory::{
     MAX_WORKSPACE_MEMORY_CHARS, SqliteMemoryRepository, WorkspaceMemoryListResponse,
     WorkspaceMemoryRecord,
@@ -172,6 +179,10 @@ impl OperonDb {
 
     pub fn jobs(&self) -> SqliteJobRepository<'_> {
         SqliteJobRepository::new(&self.conn)
+    }
+
+    pub fn automation(&self) -> SqliteAutomationRepository<'_> {
+        SqliteAutomationRepository::new(&self.conn)
     }
 
     pub fn browsers(&self) -> SqliteBrowserRepository<'_> {
