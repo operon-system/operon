@@ -150,7 +150,7 @@
     },
     {
       "label": "dev: stack",
-      "dependsOn": ["dev: cli gateway", "dev: web"],
+      "dependsOn": ["dev: cli gateway", "dev: workbench"],
       "problemMatcher": []
     },
     {
@@ -230,15 +230,6 @@
       "type": "shell",
       "command": "pnpm install --frozen-lockfile",
       "options": { "cwd": "${workspaceFolder}/console" },
-      "problemMatcher": []
-    },
-    {
-      "label": "dev: web",
-      "type": "shell",
-      "command": "pnpm -F @operon/workbench dev",
-      "options": { "cwd": "${workspaceFolder}/console" },
-      "isBackground": true,
-      "presentation": { "panel": "dedicated" },
       "problemMatcher": []
     },
     {
