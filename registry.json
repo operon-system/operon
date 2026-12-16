@@ -3,8 +3,8 @@
   "product": "operon-console",
   "channels": {
     "stable": {
-      "tag": "console-v5.8.0",
-      "updatedAt": "2026-11-25T05:03:24.559Z",
+      "tag": "console-v5.8.1",
+      "updatedAt": "2026-12-16T03:05:14.321Z",
       "updatedBy": "tuquet"
     },
     "nightly": {
@@ -101,6 +101,59 @@
           }
         }
       }
+    },
+    "console-v5.8.1": {
+      "version": "5.8.1",
+      "channel": "stable",
+      "status": "published",
+      "githubReleaseId": 484200781,
+      "publishedAt": "2026-12-16T03:05:13Z",
+      "source": {
+        "consoleCommit": "b68f208159eb15e2ad9b7e0861d186c2ce3f7d6f",
+        "operonCommit": "16226d674d05e3a04d545c5005066243d0abce91"
+      },
+      "manifestUrl": "https://github.com/operon-system/operon/releases/download/console-v5.8.1/release-manifest.json",
+      "artifacts": [
+        {
+          "name": "Operon-5.8.1-windows-x86_64-setup.exe",
+          "kind": "installer",
+          "platform": "windows-x86_64",
+          "size": 5838547,
+          "sha256": "ea900330890396ee054cf34a11687ae67a0729bb28ac7a6ba79ad170f7f56578",
+          "url": "https://github.com/operon-system/operon/releases/download/console-v5.8.1/Operon-5.8.1-windows-x86_64-setup.exe",
+          "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVRY1pOc1Z6c0UwMTZpSkFHdm9FNXhKN09rcUQ4K0RCSi9URmZ1VjdxSlM2UmFpcnIwTlRNTVVRZCtOKzhhWXh6ZHV1RFBkWTRqeTQ3NG94RXFiaHRFemRkZ2JZWmtvakFBPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3MzkwMTc1CWZpbGU6T3Blcm9uXzUuOC4xX3g2NC1zZXR1cC5leGUJdmVyc2lvbjo1LjguMQpmckl4VThVRlNBVm5BdlVvRzhYUmxWNitTcmc4cGJvV24zK2NLRmxxQzIxdm84bUZFTzJKSkxqN0tCUWRRSHlla2oxSkRRblhrNFVVWFpEeHluMEtBUT09Cg==",
+          "githubAssetId": 888374388
+        },
+        {
+          "name": "Operon-5.8.1-windows-x86_64-portable.zip",
+          "kind": "portable",
+          "platform": "windows-x86_64",
+          "size": 7091217,
+          "sha256": "0a3924ed72fee3bcff365b0503adf4cf0e64c28099ecdecfea07871deff8b6e2",
+          "url": "https://github.com/operon-system/operon/releases/download/console-v5.8.1/Operon-5.8.1-windows-x86_64-portable.zip",
+          "githubAssetId": 888374314
+        },
+        {
+          "name": "Operon-5.8.1-web.zip",
+          "kind": "web",
+          "platform": "any",
+          "size": 2573824,
+          "sha256": "4a4edc76beeabb7af40cb7dd3c630b6b07e566809ec42d16569c52a67eaa79b7",
+          "url": "https://github.com/operon-system/operon/releases/download/console-v5.8.1/Operon-5.8.1-web.zip",
+          "githubAssetId": 888374232
+        }
+      ],
+      "updater": {
+        "version": "5.8.1",
+        "notes": "Operon 5.8.1. See the GitHub release for changes.",
+        "pub_date": "2026-12-16T02:58:16.919Z",
+        "platforms": {
+          "windows-x86_64": {
+            "url": "https://github.com/operon-system/operon/releases/download/console-v5.8.1/Operon-5.8.1-windows-x86_64-setup.exe",
+            "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVRY1pOc1Z6c0UwMTZpSkFHdm9FNXhKN09rcUQ4K0RCSi9URmZ1VjdxSlM2UmFpcnIwTlRNTVVRZCtOKzhhWXh6ZHV1RFBkWTRqeTQ3NG94RXFiaHRFemRkZ2JZWmtvakFBPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3MzkwMTc1CWZpbGU6T3Blcm9uXzUuOC4xX3g2NC1zZXR1cC5leGUJdmVyc2lvbjo1LjguMQpmckl4VThVRlNBVm5BdlVvRzhYUmxWNitTcmc4cGJvV24zK2NLRmxxQzIxdm84bUZFTzJKSkxqN0tCUWRRSHlla2oxSkRRblhrNFVVWFpEeHluMEtBUT09Cg=="
+          }
+        }
+      }
     }
   },
   "history": [
@@ -133,6 +186,21 @@
       "action": "promote",
       "channel": "nightly",
       "tag": "console-v5.8.0-nightly.6.1"
+    },
+    {
+      "at": "2026-12-16T03:05:14.321Z",
+      "actor": "tuquet",
+      "runUrl": "https://github.com/operon-system/operon/actions/runs/49704374605",
+      "action": "register",
+      "tag": "console-v5.8.1"
+    },
+    {
+      "at": "2026-12-16T03:05:14.321Z",
+      "actor": "tuquet",
+      "runUrl": "https://github.com/operon-system/operon/actions/runs/49704374605",
+      "action": "promote",
+      "channel": "stable",
+      "tag": "console-v5.8.1"
     }
   ]
 }
