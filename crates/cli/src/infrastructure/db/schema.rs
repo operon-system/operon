@@ -113,6 +113,22 @@ pub fn init_db(conn: &Connection) -> Result<()> {
         CREATE INDEX IF NOT EXISTS idx_browser_activity_logs_browser
             ON browser_activity_logs(browser_id, id DESC);
 
+        CREATE TABLE IF NOT EXISTS browser_session_checks (
+            browser_id TEXT NOT NULL REFERENCES browsers(id) ON DELETE CASCADE,
+            domain TEXT NOT NULL,
+            status_code INTEGER NOT NULL,
+            status TEXT NOT NULL,
+            platform_code TEXT NOT NULL,
+            checkpoint_id TEXT,
+            account_hint TEXT,
+            detail TEXT,
+            checked_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            PRIMARY KEY (browser_id, domain)
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_browser_session_checks_domain
+            ON browser_session_checks(domain, status_code);
+
         CREATE TABLE IF NOT EXISTS workspaces (
             id TEXT PRIMARY KEY,
             name TEXT NOT NULL,

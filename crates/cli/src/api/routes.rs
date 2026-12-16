@@ -2,10 +2,11 @@ use crate::api::handlers::access_tokens::{
     create_access_token, delete_access_token, list_access_tokens, revoke_access_token,
 };
 use crate::api::handlers::browser_ops::{
-    activate_browser_tab, batch_navigate_browsers, capture_browser_screenshot,
-    clear_browser_storage, close_browser_tab, evaluate_browser_js, export_browser_bundle,
-    export_browser_cookies, import_browser_bundle, import_browser_cookies, inspect_browser_stealth,
-    list_browser_presets, list_browser_tabs, list_trashed_browsers, operate_browser_tab,
+    activate_browser_tab, batch_live_check_browsers, batch_navigate_browsers,
+    capture_browser_screenshot, clear_browser_storage, close_browser_tab, evaluate_browser_js,
+    export_browser_bundle, export_browser_cookies, import_browser_bundle, import_browser_cookies,
+    inspect_browser_stealth, list_browser_presets, list_browser_sessions, list_browser_tabs,
+    list_live_check_presets, list_trashed_browsers, live_check_browser, operate_browser_tab,
     restore_browser,
 };
 use crate::api::handlers::browsers::{
@@ -156,6 +157,10 @@ use utoipa_swagger_ui::SwaggerUi;
         crate::api::handlers::browser_ops::import_browser_bundle,
         crate::api::handlers::browser_ops::export_browser_cookies,
         crate::api::handlers::browser_ops::import_browser_cookies,
+        crate::api::handlers::browser_ops::list_live_check_presets,
+        crate::api::handlers::browser_ops::list_browser_sessions,
+        crate::api::handlers::browser_ops::live_check_browser,
+        crate::api::handlers::browser_ops::batch_live_check_browsers,
         crate::api::handlers::browser_ops::inspect_browser_stealth,
         crate::api::handlers::browser_ops::list_browser_tabs,
         crate::api::handlers::browser_ops::operate_browser_tab,
@@ -304,6 +309,12 @@ use utoipa_swagger_ui::SwaggerUi;
             crate::api::handlers::browser_ops::InspectBrowserRequest,
             crate::api::handlers::browser_ops::StealthAuditCheckDto,
             crate::api::handlers::browser_ops::StealthAuditResponse,
+            crate::core::browser::live_check::LiveCheckPreset,
+            crate::core::browser::live_check::LiveCheckRequest,
+            crate::core::browser::live_check::BatchLiveCheckRequest,
+            crate::core::browser::live_check::ProfileLiveCheckResult,
+            crate::infrastructure::db::BrowserSessionCheckRecord,
+            crate::infrastructure::db::BrowserSessionRow,
             browser::PortableCookie,
             crate::api::handlers::proxies::ProxyResponse,
             crate::api::handlers::proxies::CreateProxyRequest,
@@ -487,7 +498,13 @@ pub fn create_router(state: crate::AppState) -> Router {
         .route("/browsers/batch", post(batch_create_browsers))
         .route("/browsers/batch/delete", post(batch_delete_browsers))
         .route("/browsers/batch/patch", post(batch_patch_browsers))
-        .route("/browsers/sessions", delete(kill_browsers))
+        .route(
+            "/browsers/sessions",
+            get(list_browser_sessions).delete(kill_browsers),
+        )
+        .route("/browsers/live-check/presets", get(list_live_check_presets))
+        .route("/browsers/batch/live-check", post(batch_live_check_browsers))
+        .route("/browsers/{id}/live-check", post(live_check_browser))
         .route("/browsers/grid/tile", post(tile_browser_windows))
         .route("/browsers/sync", get(get_browser_sync_status))
         .route("/browsers/sync/start", post(start_browser_sync))

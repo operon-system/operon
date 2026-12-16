@@ -7,6 +7,7 @@ use std::sync::{Arc, Mutex};
 pub mod access_tokens;
 pub mod automation;
 pub mod browser_activity;
+pub mod browser_sessions;
 pub mod browsers;
 pub mod chat;
 pub mod fts;
@@ -30,6 +31,10 @@ pub use automation::{
     WorkflowDefinitionRecord,
 };
 
+pub use browser_sessions::{
+    BrowserSessionCheckRecord, BrowserSessionRow, SessionCheckQuery,
+    SqliteBrowserSessionRepository, UpsertBrowserSessionCheck,
+};
 pub use browsers::{
     Browser, BrowserActivityLog, BrowserListQuery, CreateBrowserRecord, FingerprintConfig,
     MAX_BROWSER_ACTIVITY_LOGS_PER_PROFILE, PatchBrowserRecord, SqliteBrowserRepository,
@@ -191,6 +196,10 @@ impl OperonDb {
 
     pub fn settings(&self) -> SqliteSettingsRepository<'_> {
         SqliteSettingsRepository::new(&self.conn)
+    }
+
+    pub fn browser_sessions(&self) -> SqliteBrowserSessionRepository<'_> {
+        SqliteBrowserSessionRepository::new(&self.conn)
     }
 
     pub fn tasks(&self) -> SqliteTaskRepository<'_> {

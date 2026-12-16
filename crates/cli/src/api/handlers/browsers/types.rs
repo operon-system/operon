@@ -117,6 +117,7 @@ pub(crate) fn build_browser_response_with_context(
         active_title: None,
         tab_count: None,
         last_activity_at: None,
+        session_checks: Vec::new(),
     }
 }
 
@@ -356,6 +357,9 @@ pub struct BrowserResponse {
     /// Timestamp (ISO/SQLite UTC) of the most recent collected activity for this profile
     #[serde(skip_serializing_if = "Option::is_none")]
     pub last_activity_at: Option<String>,
+    /// Persisted multi-domain live session check results keyed by domain
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub session_checks: Vec<crate::infrastructure::db::BrowserSessionCheckRecord>,
 }
 
 #[derive(Deserialize, ToSchema, Default)]

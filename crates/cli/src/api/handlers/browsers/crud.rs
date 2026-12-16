@@ -131,7 +131,7 @@ pub async fn get_browsers(
 
     let ws_for_db = workspace_filter.clone();
     let running_ids_for_db = active_running_ids;
-    let (browsers, settings, latest_activities) = state
+    let (browsers, settings, latest_activities, mut session_checks_map) = state
         .db
         .read(move |db| {
             let include_ids = pushdown_include.then_some(running_ids_for_db.as_slice());
@@ -159,7 +159,14 @@ pub async fn get_browsers(
                     .get_latest_browser_activities_for_workspace(ws_for_db.as_deref())
                     .unwrap_or_default()
             };
-            Ok((rows, settings, latest_activities))
+            let session_checks_map = if rows.is_empty() {
+                std::collections::HashMap::new()
+            } else {
+                db.browser_sessions()
+                    .list_for_workspace_map(ws_for_db.as_deref())
+                    .unwrap_or_default()
+            };
+            Ok((rows, settings, latest_activities, session_checks_map))
         })
         .await?;
 
@@ -187,6 +194,7 @@ pub async fn get_browsers(
                 }
                 let sess = running_sessions.get(&p.id);
                 let last_log = latest_activities.get(&p.id);
+                let session_checks = session_checks_map.remove(&p.id).unwrap_or_default();
                 let mut item = build_browser_response_with_context(
                     p,
                     &settings,
@@ -198,6 +206,7 @@ pub async fn get_browsers(
                     &ssot_profiles_dir,
                     &proxy_store,
                 );
+                item.session_checks = session_checks;
                 apply_persisted_last_activity(&mut item, last_log);
                 Some(item)
             })
@@ -614,7 +623,7 @@ pub async fn get_browser_detail(
     }
 
     let id_clone = id.clone();
-    let (browser_opt, settings, latest_log) = state
+    let (browser_opt, settings, latest_log, session_checks) = state
         .db
         .read(move |db| {
             let b = db
@@ -627,7 +636,11 @@ pub async fn get_browser_detail(
                 .list_browser_activity(&id_clone, 1)
                 .ok()
                 .and_then(|mut list| list.drain(..).next());
-            Ok((b, settings, latest_log))
+            let session_checks = db
+                .browser_sessions()
+                .list_for_browser(&id_clone)
+                .unwrap_or_default();
+            Ok((b, settings, latest_log, session_checks))
         })
         .await?;
 
@@ -663,6 +676,7 @@ pub async fn get_browser_detail(
             &proxy_store,
         );
         apply_persisted_last_activity(&mut item, latest_log.as_ref());
+        item.session_checks = session_checks;
         item
     })
     .await

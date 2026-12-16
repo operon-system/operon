@@ -58,6 +58,7 @@ pub fn is_browser_mcp_tool(name: &str) -> bool {
             | "browser_evaluate"
             | "browser_clear_storage"
             | "browser_cookies"
+            | "browser_check_live"
             | "browser_interact"
     )
 }
@@ -325,6 +326,30 @@ pub async fn execute_browser_tool(name: &str, args: &Value) -> Result<Vec<Value>
             };
             text_blocks(&res)
         }
+        "browser_check_live" => {
+            let mut body = args.as_object().cloned().unwrap_or_default();
+            if let Some(ids) = args.get("ids").and_then(|v| v.as_array())
+                && !ids.is_empty()
+            {
+                let res = call_gateway(
+                    reqwest::Method::POST,
+                    "/api/v1/browsers/batch/live-check",
+                    Some(Value::Object(body)),
+                )
+                .await?;
+                text_blocks(&res)
+            } else {
+                let id = require_id(args, "id")?;
+                body.remove("id");
+                let res = call_gateway(
+                    reqwest::Method::POST,
+                    &format!("/api/v1/browsers/{id}/live-check"),
+                    Some(Value::Object(body)),
+                )
+                .await?;
+                text_blocks(&res)
+            }
+        }
         "browser_interact" => execute_interact_tool(args).await,
         other => Err(format!("Unsupported browser MCP tool '{other}'")),
     }
@@ -539,6 +564,7 @@ mod tests {
             "browser_evaluate",
             "browser_clear_storage",
             "browser_cookies",
+            "browser_check_live",
             "browser_interact",
         ] {
             assert!(is_browser_mcp_tool(name), "{name} should be recognized");

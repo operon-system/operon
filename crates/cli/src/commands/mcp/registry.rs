@@ -32,7 +32,7 @@ pub fn handle_prompts_list(id: Option<Value>) -> JsonRpcResponse {
 }
 
 pub fn handle_tools_list(id: Option<Value>) -> JsonRpcResponse {
-    let tools = json!([
+    let mut tools = match json!([
         {
             "name": "status",
             "description": "Inspect unified status across local subsystems: local gateway health and isolated Chromium runtime.",
@@ -335,6 +335,27 @@ pub fn handle_tools_list(id: Option<Value>) -> JsonRpcResponse {
                 },
                 "required": ["id", "action"]
             }
+        }
+    ]) {
+        Value::Array(items) => items,
+        _ => Vec::new(),
+    };
+
+    if let Value::Array(extra) = json!([
+        {
+            "name": "browser_check_live",
+            "description": "Verify multi-domain session health (e.g. facebook.com, tiktok.com, google.com) for one or multiple profiles and return normalized status codes (100 unverified, 200 live, 401 logged_out, 403 checkpoint with FB_CP_956/FB_CP_282/FB_CP_2FA, 404 no_session).",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "id": { "type": "string", "description": "Single browser profile ID" },
+                    "ids": { "type": "array", "items": { "type": "string" }, "description": "Batch of browser profile IDs" },
+                    "domains": { "type": "array", "items": { "type": "string" }, "description": "Target domains/presets (e.g. ['facebook.com'])" },
+                    "mode": { "type": "string", "enum": ["auto", "selected"] },
+                    "offlineOnly": { "type": "boolean", "description": "Inspect cookie DB only (returns 100 unverified or 404 no_session without launching Chrome)" },
+                    "concurrency": { "type": "integer" }
+                }
+            }
         },
         {
             "name": "browser_interact",
@@ -524,7 +545,9 @@ pub fn handle_tools_list(id: Option<Value>) -> JsonRpcResponse {
                 "required": ["workspaceId", "runId", "decision"]
             }
         }
-    ]);
+    ]) {
+        tools.extend(extra);
+    }
 
     JsonRpcResponse::ok(id, json!({ "tools": tools }))
 }
