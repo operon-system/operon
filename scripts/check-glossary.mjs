@@ -8,14 +8,36 @@ import {
   outroSummary,
   parseCliArgs,
   stepLine,
-  withSpinner,
 } from './lib/cli-ui.mjs';
 import { ROOT, gitLsFiles } from './lib/exec.mjs';
 
 const HELP = `Usage: node scripts/check-glossary.mjs [-h|--help]`;
 
+export const GLOSSARY_ROOT_DOCS = ['README.md', 'CONTRIBUTING.md', 'CONSTRAINTS.md', 'AGENTS.md'];
+export const GLOSSARY_EXTRA_DOC_PATHS = [
+  'docs/specs/',
+  'docs/README.md',
+  'docs/ASSEMBLY_CHECKLIST.md',
+  'docs/WORKSPACE_QNA.md',
+  'docs/QNA.md',
+];
+export const GLOSSARY_LOCALE_GLOBS = [
+  'apps/*/src/locales/langs/en-US/*.json',
+  'packages/locales/src/langs/en-US/*.json',
+];
+
 function stripCodeBlocksAndLinks(line) {
   return line.replace(/`[^`]*`/g, ' ').replace(/\]\([^)]+\)/g, ']');
+}
+
+function collectOrnateWordErrors(text, prefix, location, avoidRegex, preferPairs, errors) {
+  if (!avoidRegex) return;
+  for (const match of text.matchAll(avoidRegex)) {
+    const word = match[1];
+    const hint = preferPairs[word.toLowerCase()];
+    const suggestion = hint ? ` (use "${hint}")` : '';
+    errors.push(`[writing:${prefix}] Avoid ornate word "${word}"${suggestion} -> ${location}`);
+  }
 }
 
 function scanMarkdown(label, repoDir, files, avoidRegex, preferPairs, errors) {
@@ -31,13 +53,14 @@ function scanMarkdown(label, repoDir, files, avoidRegex, preferPairs, errors) {
         return;
       }
       if (inFence) return;
-      const prose = stripCodeBlocksAndLinks(rawLine);
-      for (const match of prose.matchAll(avoidRegex)) {
-        const word = match[1];
-        const hint = preferPairs[word.toLowerCase()];
-        const suggestion = hint ? ` (use "${hint}")` : '';
-        errors.push(`[writing:${label}] Avoid ornate word "${word}"${suggestion} -> ${rel}:${idx + 1}`);
-      }
+      collectOrnateWordErrors(
+        stripCodeBlocksAndLinks(rawLine),
+        label,
+        `${rel}:${idx + 1}`,
+        avoidRegex,
+        preferPairs,
+        errors,
+      );
     });
   }
 }
@@ -46,13 +69,14 @@ function scanLocaleJsonStrings(obj, pathPrefix, rel, avoidRegex, preferPairs, hi
   for (const [key, val] of Object.entries(obj)) {
     const keyPath = pathPrefix ? `${pathPrefix}.${key}` : key;
     if (typeof val === 'string') {
-      const text = val.replace(/`[^`]*`/g, ' ');
-      for (const match of text.matchAll(avoidRegex)) {
-        const word = match[1];
-        const hint = preferPairs[word.toLowerCase()];
-        const suggestion = hint ? ` (use "${hint}")` : '';
-        hits.push(`[writing:locale] Avoid ornate word "${word}"${suggestion} -> console/${rel} (${keyPath})`);
-      }
+      collectOrnateWordErrors(
+        val.replace(/`[^`]*`/g, ' '),
+        'locale',
+        `console/${rel} (${keyPath})`,
+        avoidRegex,
+        preferPairs,
+        hits,
+      );
     } else if (val && typeof val === 'object') {
       scanLocaleJsonStrings(val, keyPath, rel, avoidRegex, preferPairs, hits);
     }
@@ -85,20 +109,12 @@ export function runGlossaryCheck(rootDir = ROOT) {
     ? new RegExp(`\\b(${avoidWords.map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})\\b`, 'gi')
     : null;
 
-  const docFiles = [
-    'README.md',
-    'CONTRIBUTING.md',
-    'CONSTRAINTS.md',
-    'AGENTS.md',
-    ...gitLsFiles(rootDir, ['docs/specs/', 'docs/README.md', 'docs/ASSEMBLY_CHECKLIST.md', 'docs/WORKSPACE_QNA.md', 'docs/QNA.md']),
-  ];
+  const docFiles = [...GLOSSARY_ROOT_DOCS, ...gitLsFiles(rootDir, GLOSSARY_EXTRA_DOC_PATHS)];
   scanMarkdown('docs', rootDir, docFiles, avoidRegex, preferPairs, errors);
 
   const consoleDir = resolve(rootDir, 'console');
   const localeFiles = existsSync(consoleDir)
-    ? gitLsFiles(consoleDir, ['apps/*/src/locales/langs/en-US/*.json', 'packages/locales/src/langs/en-US/*.json']).filter(
-        (f) => !f.startsWith('apps/chat/'),
-      )
+    ? gitLsFiles(consoleDir, GLOSSARY_LOCALE_GLOBS).filter((f) => !f.startsWith('apps/chat/'))
     : [];
 
   if (avoidRegex) {
@@ -149,9 +165,7 @@ async function main() {
     badgeHeader('GLOSSARY', 'Simple English & Domain Terms Check');
   }
 
-  const result = await withSpinner('Scanning GLOSSARY.json, docs, and locales…', () => runGlossaryCheck(), {
-    successMessage: 'Glossary & Simple English scan complete',
-  });
+  const result = runGlossaryCheck();
 
   if (result.errors.length > 0) {
     if (isInteractiveTTY()) {

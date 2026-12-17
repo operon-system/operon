@@ -148,7 +148,7 @@ function formatMatrixRow(state, frameIdx, maxCols, nameWidth) {
 /**
  * Run specs concurrently while painting an animated multi-row dashboard on interactive TTYs.
  */
-export async function runLiveMatrix(specs, { tag = 'CHECKS', subtitle = '' } = {}) {
+export async function runLiveMatrix(specs, { tag = 'CHECKS', subtitle = '', silent = false } = {}) {
   const startedAt = performance.now();
   const states = specs.map((spec) => ({
     name: spec.name,
@@ -161,7 +161,7 @@ export async function runLiveMatrix(specs, { tag = 'CHECKS', subtitle = '' } = {
     durationMs: 0,
   }));
 
-  const interactive = isInteractiveTTY();
+  const interactive = !silent && isInteractiveTTY();
   const nameWidth = Math.max(13, ...specs.map((s) => s.name.length));
   let frameIdx = 0;
   let renderedLines = 0;

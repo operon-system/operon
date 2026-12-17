@@ -16,46 +16,6 @@ Interactive Clack prompt wizard for daily Operon ops scripts:
   - Browser manifest    (crates/browser/scripts/sync-manifest.mjs)
   - Reset local DB      (scripts/db-reset.mjs)`;
 
-/**
- * Resolve script path and argv for a chosen wizard action without invoking child processes.
- */
-export function resolveWizardCommand(action, options = {}) {
-  switch (action) {
-    case 'release-next': {
-      const target = options.target || 'console';
-      const args = ['scripts/releases.mjs', '--next', target];
-      if (options.bump === 'minor') args.push('--minor');
-      if (options.bump === 'major') args.push('--major');
-      if (options.push) args.push('--push');
-      return args;
-    }
-    case 'release-status':
-      return ['scripts/releases.mjs', '--commands'];
-    case 'ci':
-      return ['scripts/local-ci.mjs', options.suite || 'all'];
-    case 'switch': {
-      const mode = options.mode || 'status';
-      const args = ['scripts/switch.mjs', mode];
-      if (options.build && mode === 'dev') args.push('--build');
-      return args;
-    }
-    case 'doctor':
-      return ['scripts/doctor.mjs'];
-    case 'glossary':
-      return ['scripts/check-glossary.mjs'];
-    case 'secrets':
-      return ['scripts/check-secrets.mjs'];
-    case 'sync-manifest':
-      return options.dryRun
-        ? ['crates/browser/scripts/sync-manifest.mjs', '--dry-run']
-        : ['crates/browser/scripts/sync-manifest.mjs'];
-    case 'db-reset':
-      return options.all ? ['scripts/db-reset.mjs', '--all', '--yes'] : ['scripts/db-reset.mjs'];
-    default:
-      throw new Error(`Unknown wizard action: ${action}`);
-  }
-}
-
 function unwrap(value) {
   if (isCancel(value)) {
     cancel('Operation cancelled.');
@@ -114,6 +74,139 @@ async function runReleaseNextFlow() {
   return pushCode;
 }
 
+const WIZARD_TASKS = {
+  doctor: {
+    label: 'Doctor',
+    hint: 'Parallel check: submodules, Rust, pnpm, Docker',
+    buildArgs: () => ['scripts/doctor.mjs'],
+  },
+  ci: {
+    label: 'Local CI',
+    hint: 'Run suites or view CI run logs',
+    buildArgs: (opts = {}) => ['scripts/local-ci.mjs', opts.suite || 'all'],
+    promptArgs: async () => {
+      const suite = unwrap(
+        await select({
+          message: 'Select CI suite:',
+          options: [
+            { value: 'all', label: 'all', hint: 'secrets + glossary + core + console + vscode + docker' },
+            { value: 'core', label: 'core', hint: 'cargo fmt, clippy, test' },
+            { value: 'console', label: 'console', hint: 'type, lint, unit, build' },
+            { value: 'glossary', label: 'glossary', hint: 'GLOSSARY.json check' },
+            { value: 'secrets', label: 'secrets', hint: 'gitleaks secret scan' },
+            { value: 'docker', label: 'docker', hint: 'docker compose config' },
+            { value: 'vscode', label: 'vscode', hint: 'extension typecheck/build/test' },
+            { value: 'logs', label: 'logs', hint: 'Summarize ~/.operon/logs/ci' },
+          ],
+        }),
+      );
+      return { suite };
+    },
+  },
+  switch: {
+    label: 'Switch opn binary',
+    hint: 'status, dev (--build), or release',
+    buildArgs: (opts = {}) => {
+      const mode = opts.mode || 'status';
+      return opts.build && mode === 'dev' ? ['scripts/switch.mjs', mode, '--build'] : ['scripts/switch.mjs', mode];
+    },
+    promptArgs: async () => {
+      const choice = unwrap(
+        await select({
+          message: 'Switch opn binary mode:',
+          options: [
+            { value: 'status', label: 'status', hint: 'Show active ~/.operon/bin/opn mode' },
+            { value: 'dev-build', label: 'dev --build', hint: 'Build debug CLI and switch' },
+            { value: 'dev', label: 'dev', hint: 'Switch to existing debug CLI' },
+            { value: 'release', label: 'release', hint: 'Switch to release binary' },
+          ],
+        }),
+      );
+      return choice === 'dev-build' ? { mode: 'dev', build: true } : { mode: choice };
+    },
+  },
+  'release-next': {
+    label: 'Release tag ++',
+    hint: 'Preview & push core-v* / console-v*',
+    buildArgs: (opts = {}) => {
+      const args = ['scripts/releases.mjs', '--next', opts.target || 'console'];
+      if (opts.bump === 'minor') args.push('--minor');
+      if (opts.bump === 'major') args.push('--major');
+      if (opts.push) args.push('--push');
+      return args;
+    },
+    runCustom: runReleaseNextFlow,
+  },
+  'release-status': {
+    label: 'Release status',
+    hint: 'Latest tags & install commands',
+    buildArgs: () => ['scripts/releases.mjs', '--commands'],
+  },
+  glossary: {
+    label: 'Check glossary',
+    hint: 'Simple English & GLOSSARY.json check',
+    buildArgs: () => ['scripts/check-glossary.mjs'],
+  },
+  secrets: {
+    label: 'Check secrets',
+    hint: 'Scan repo & dirty files with gitleaks',
+    buildArgs: () => ['scripts/check-secrets.mjs'],
+  },
+  'sync-manifest': {
+    label: 'Sync browser manifest',
+    hint: 'Fetch fingerprint-chromium releases',
+    buildArgs: (opts = {}) =>
+      opts.dryRun
+        ? ['crates/browser/scripts/sync-manifest.mjs', '--dry-run']
+        : ['crates/browser/scripts/sync-manifest.mjs'],
+    promptArgs: async () => {
+      const dryRun = unwrap(
+        await confirm({
+          message: 'Preview upstream releases without writing manifest.json (--dry-run)?',
+          initialValue: true,
+        }),
+      );
+      return { dryRun };
+    },
+  },
+  'db-reset': {
+    label: 'Reset local DB',
+    hint: 'Reset & seed local SQLite fixtures',
+    buildArgs: (opts = {}) => (opts.all ? ['scripts/db-reset.mjs', '--all', '--yes'] : ['scripts/db-reset.mjs']),
+    promptArgs: async () => {
+      const scope = unwrap(
+        await select({
+          message: 'Select SQLite reset scope:',
+          options: [
+            { value: 'active', label: 'Active workspace only' },
+            { value: 'all', label: 'All workspaces (--all)' },
+          ],
+        }),
+      );
+      const ok = unwrap(
+        await confirm({
+          message: 'Reset local SQLite tables and seed fixtures?',
+          initialValue: false,
+        }),
+      );
+      if (!ok) {
+        outro('DB reset skipped.');
+        return null;
+      }
+      return { all: scope === 'all' };
+    },
+  },
+};
+
+/**
+ * Resolve script path and argv for a chosen wizard action without invoking child processes.
+ */
+export function resolveWizardCommand(action, options = {}) {
+  const task = WIZARD_TASKS[action];
+  if (!task) throw new Error(`Unknown wizard action: ${action}`);
+  return task.buildArgs(options);
+}
+
 async function main() {
   const parsed = parseCliArgs(process.argv.slice(2), { allowPositionals: false });
   if (parsed.help) {
@@ -131,92 +224,21 @@ async function main() {
   const action = unwrap(
     await select({
       message: 'Choose a task:',
-      options: [
-        { value: 'doctor', label: 'Doctor', hint: 'Parallel check: submodules, Rust, pnpm, Docker' },
-        { value: 'ci', label: 'Local CI', hint: 'Run suites or view CI run logs' },
-        { value: 'switch', label: 'Switch opn binary', hint: 'status, dev (--build), or release' },
-        { value: 'release-next', label: 'Release tag ++', hint: 'Preview & push core-v* / console-v*' },
-        { value: 'release-status', label: 'Release status', hint: 'Latest tags & install commands' },
-        { value: 'glossary', label: 'Check glossary', hint: 'Simple English & GLOSSARY.json check' },
-        { value: 'secrets', label: 'Check secrets', hint: 'Scan repo & dirty files with gitleaks' },
-        { value: 'sync-manifest', label: 'Sync browser manifest', hint: 'Fetch fingerprint-chromium releases' },
-        { value: 'db-reset', label: 'Reset local DB', hint: 'Reset & seed local SQLite fixtures' },
-      ],
+      options: Object.entries(WIZARD_TASKS).map(([value, task]) => ({
+        value,
+        label: task.label,
+        hint: task.hint,
+      })),
     }),
   );
 
-  if (action === 'release-next') {
-    return await runReleaseNextFlow();
-  }
+  const task = WIZARD_TASKS[action];
+  if (task.runCustom) return await task.runCustom();
 
-  let scriptArgs;
-  if (action === 'ci') {
-    const suite = unwrap(
-      await select({
-        message: 'Select CI suite:',
-        options: [
-          { value: 'all', label: 'all', hint: 'secrets + glossary + core + console + vscode + docker' },
-          { value: 'core', label: 'core', hint: 'cargo fmt, clippy, test' },
-          { value: 'console', label: 'console', hint: 'type, lint, unit, build' },
-          { value: 'glossary', label: 'glossary', hint: 'GLOSSARY.json check' },
-          { value: 'secrets', label: 'secrets', hint: 'gitleaks secret scan' },
-          { value: 'docker', label: 'docker', hint: 'docker compose config' },
-          { value: 'vscode', label: 'vscode', hint: 'extension typecheck/build/test' },
-          { value: 'logs', label: 'logs', hint: 'Summarize ~/.operon/logs/ci' },
-        ],
-      }),
-    );
-    scriptArgs = resolveWizardCommand('ci', { suite });
-  } else if (action === 'switch') {
-    const choice = unwrap(
-      await select({
-        message: 'Switch opn binary mode:',
-        options: [
-          { value: 'status', label: 'status', hint: 'Show active ~/.operon/bin/opn mode' },
-          { value: 'dev-build', label: 'dev --build', hint: 'Build debug CLI and switch' },
-          { value: 'dev', label: 'dev', hint: 'Switch to existing debug CLI' },
-          { value: 'release', label: 'release', hint: 'Switch to release binary' },
-        ],
-      }),
-    );
-    scriptArgs =
-      choice === 'dev-build'
-        ? resolveWizardCommand('switch', { mode: 'dev', build: true })
-        : resolveWizardCommand('switch', { mode: choice });
-  } else if (action === 'sync-manifest') {
-    const dryRun = unwrap(
-      await confirm({
-        message: 'Preview upstream releases without writing manifest.json (--dry-run)?',
-        initialValue: true,
-      }),
-    );
-    scriptArgs = resolveWizardCommand('sync-manifest', { dryRun });
-  } else if (action === 'db-reset') {
-    const scope = unwrap(
-      await select({
-        message: 'Select SQLite reset scope:',
-        options: [
-          { value: 'active', label: 'Active workspace only' },
-          { value: 'all', label: 'All workspaces (--all)' },
-        ],
-      }),
-    );
-    const ok = unwrap(
-      await confirm({
-        message: 'Reset local SQLite tables and seed fixtures?',
-        initialValue: false,
-      }),
-    );
-    if (!ok) {
-      outro('DB reset skipped.');
-      return 0;
-    }
-    scriptArgs = resolveWizardCommand('db-reset', { all: scope === 'all' });
-  } else {
-    scriptArgs = resolveWizardCommand(action);
-  }
+  const opts = task.promptArgs ? await task.promptArgs() : {};
+  if (opts === null) return 0;
 
-  const code = runNodeScript(scriptArgs);
+  const code = runNodeScript(task.buildArgs(opts));
   outro(code === 0 ? 'Done.' : `Exited with code ${code}.`);
   return code;
 }

@@ -11,10 +11,16 @@ import {
   parseCliArgs,
   renderTable,
   stepLine,
+  withSpinner,
 } from './lib/cli-ui.mjs';
 import { ROOT, fetchGithubJson, gitRun } from './lib/exec.mjs';
 
 const HELP = `Usage: node scripts/releases.mjs [--commands] [--tag <tag>] [--next <core|console|all> [--minor|--major] [--push]] [--json] [-h|--help]`;
+
+const RELEASE_STREAMS = {
+  core: { prefix: 'core-v', label: 'CLI' },
+  console: { prefix: 'console-v', label: 'Desktop' },
+};
 
 const readJson = (rel) => JSON.parse(fs.readFileSync(path.join(ROOT, rel), 'utf8'));
 
@@ -129,10 +135,12 @@ function printCommands({ repo, stateBranch, cliVersion, consoleVersion, hasLates
   }
 }
 
-async function runNextTag({ target, level, shouldPush, cliReleases, desktopReleases }) {
-  if (!['core', 'console', 'all'].includes(target)) {
-    throw new Error(`Invalid --next target '${target}' (use core | console | all)`);
+async function runNextTag({ target, level, shouldPush, streamReleases }) {
+  const validTargets = [...Object.keys(RELEASE_STREAMS), 'all'];
+  if (!validTargets.includes(target)) {
+    throw new Error(`Invalid --next target '${target}' (use ${validTargets.join(' | ')})`);
   }
+  const targetKeys = target === 'all' ? Object.keys(RELEASE_STREAMS) : [target];
 
   const consoleDir = path.join(ROOT, 'console');
   if (shouldPush) {
@@ -142,7 +150,7 @@ async function runNextTag({ target, level, shouldPush, cliReleases, desktopRelea
     if (gitRun(ROOT, ['status', '--porcelain'])) {
       throw new Error('operon root has uncommitted changes. Commit before tagging.');
     }
-    if (target === 'console' || target === 'all') {
+    if (targetKeys.includes('console')) {
       assertSubmoduleGitlinkSynced(consoleDir);
     }
 
@@ -159,12 +167,10 @@ async function runNextTag({ target, level, shouldPush, cliReleases, desktopRelea
   }
 
   const localTags = gitRun(ROOT, ['tag', '-l']).split(/\r?\n/).filter(Boolean);
-  const allCliTags = [...new Set([...cliReleases.map((r) => r.tag), ...localTags])];
-  const allConsoleTags = [...new Set([...desktopReleases.map((r) => r.tag), ...localTags])];
-
-  const plan = [];
-  if (target === 'core' || target === 'all') plan.push(nextTagVersion(allCliTags, 'core-v', level));
-  if (target === 'console' || target === 'all') plan.push(nextTagVersion(allConsoleTags, 'console-v', level));
+  const plan = targetKeys.map((key) => {
+    const knownTags = [...new Set([...streamReleases[key].map((r) => r.tag), ...localTags])];
+    return nextTagVersion(knownTags, RELEASE_STREAMS[key].prefix, level);
+  });
 
   // Atomic preflight: verify every planned tag is unused locally & remotely before creating any tag.
   assertPlanTagsFree(
@@ -266,12 +272,15 @@ async function main() {
     { silent: isJson, successMessage: `Loaded GitHub releases for ${repo}` },
   );
 
-  const cliReleases = releases.filter((r) => r.tag_name.startsWith('core-v')).map((r) => fmtRelease(r, latestCli?.id));
-  const desktopReleases = releases.filter((r) => r.tag_name.startsWith('console-v')).map((r) => fmtRelease(r, null));
+  const streamReleases = {
+    core: releases.filter((r) => r.tag_name.startsWith(RELEASE_STREAMS.core.prefix)).map((r) => fmtRelease(r, latestCli?.id)),
+    console: releases.filter((r) => r.tag_name.startsWith(RELEASE_STREAMS.console.prefix)).map((r) => fmtRelease(r, null)),
+  };
+  const { core: cliReleases, console: desktopReleases } = streamReleases;
   const channels = registry?.channels ?? {};
 
   if (nextTarget) {
-    await runNextTag({ target: nextTarget, level, shouldPush, cliReleases, desktopReleases });
+    await runNextTag({ target: nextTarget, level, shouldPush, streamReleases });
     return 0;
   }
 

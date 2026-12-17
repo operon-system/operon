@@ -186,20 +186,7 @@ export function renderPlainReport(checks) {
  * Run all environment checks concurrently without TTY animations.
  */
 export async function runDoctorChecks({ root = ROOT } = {}) {
-  const specs = createCheckSpecs(root);
-  const checks = await Promise.all(
-    specs.map(async (spec) => {
-      const t0 = performance.now();
-      const res = await spec.run();
-      return {
-        name: spec.name,
-        status: res.status,
-        detail: res.detail,
-        fix: res.fix ?? '',
-        durationMs: Math.round(performance.now() - t0),
-      };
-    }),
-  );
+  const { checks } = await runLiveMatrix(createCheckSpecs(root), { silent: true });
   return checks;
 }
 
