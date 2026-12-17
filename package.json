@@ -2,6 +2,10 @@
   "name": "operon-ops",
   "private": true,
   "type": "module",
+  "engines": {
+    "node": ">=20.18.0",
+    "pnpm": ">=9.0.0"
+  },
   "scripts": {
     "ci": "node scripts/local-ci.mjs",
     "db:reset": "node scripts/db-reset.mjs",
@@ -12,9 +16,9 @@
     "secrets": "node scripts/check-secrets.mjs",
     "switch": "node scripts/switch.mjs",
     "sync:browser": "node crates/browser/scripts/sync-manifest.mjs",
-    "wizard": "node scripts/wizard.mjs"
+    "test": "node --test scripts/__tests__/*.test.mjs"
   },
-  "dependencies": {
+  "devDependencies": {
     "@clack/prompts": "^1.9.0"
   }
 }

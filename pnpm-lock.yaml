@@ -7,7 +7,7 @@ settings:
 importers:
 
   .:
-    dependencies:
+    devDependencies:
       '@clack/prompts':
         specifier: ^1.9.0
         version: 1.9.0
