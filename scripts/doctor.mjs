@@ -83,7 +83,11 @@ function createCheckSpecs(root = ROOT) {
       name: 'node',
       label: 'comparing Node.js version…',
       run: async () => {
-        const wantNode = fs.readFileSync(path.join(root, 'console/.node-version'), 'utf8').trim();
+        const nodeVerFile = path.join(root, 'console/.node-version');
+        if (!fs.existsSync(nodeVerFile)) {
+          return { status: 'WARN', detail: `${process.version} (.node-version missing)`, fix: '' };
+        }
+        const wantNode = fs.readFileSync(nodeVerFile, 'utf8').trim();
         const sameMajor = process.version.replace(/^v/, '').split('.')[0] === wantNode.replace(/^v/, '').split('.')[0];
         return {
           status: sameMajor ? 'OK' : 'WARN',

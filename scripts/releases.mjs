@@ -11,7 +11,6 @@ import {
   parseCliArgs,
   renderTable,
   stepLine,
-  withSpinner,
 } from './lib/cli-ui.mjs';
 import { ROOT, fetchGithubJson, gitRun } from './lib/exec.mjs';
 
@@ -68,15 +67,38 @@ const fmtRelease = (r, latestId) => ({
   url: r.html_url,
 });
 
-function assertSubmoduleGitlinkSynced(consoleDir) {
+export function parseGitlinkSha(treeEntry) {
+  return treeEntry.match(/\b([0-9a-f]{40})\b/)?.[1] ?? null;
+}
+
+export function assertSubmoduleGitlinkSynced(consoleDir, rootDir = ROOT) {
   if (!fs.existsSync(consoleDir)) return;
   const consoleHead = gitRun(consoleDir, ['rev-parse', 'HEAD']);
-  const treeEntry = gitRun(ROOT, ['ls-tree', 'HEAD', 'console']);
-  const rootGitlink = treeEntry.match(/\b([0-9a-f]{40})\b/)?.[1];
+  const rootGitlink = parseGitlinkSha(gitRun(rootDir, ['ls-tree', 'HEAD', 'console']));
   if (rootGitlink && rootGitlink !== consoleHead) {
     throw new Error(
       `console/ HEAD (${consoleHead.slice(0, 7)}) is not committed in operon HEAD (${rootGitlink.slice(0, 7)}). Run \`git add console && git commit --no-verify\` in operon before tagging.`,
     );
+  }
+}
+
+export function assertPlanTagsFree(plan, localTags, checkRemoteExists) {
+  for (const item of plan) {
+    if (localTags.includes(item.next)) {
+      throw new Error(`Tag '${item.next}' already exists locally.`);
+    }
+    if (checkRemoteExists?.(item.next)) {
+      throw new Error(`Tag '${item.next}' already exists on origin.`);
+    }
+  }
+}
+
+function resolveBranchOrDetachedPushRef(cwd) {
+  try {
+    gitRun(cwd, ['symbolic-ref', '--short', '-q', 'HEAD']);
+    return 'main';
+  } catch {
+    return 'HEAD:refs/heads/main';
   }
 }
 
@@ -124,17 +146,16 @@ async function runNextTag({ target, level, shouldPush, cliReleases, desktopRelea
       assertSubmoduleGitlinkSynced(consoleDir);
     }
 
-    await withSpinner('Syncing tags & pushing main branches…', async () => {
-      gitRun(ROOT, ['fetch', '--tags', 'origin']);
-      const consolePush = resolvePushSubcommand(consoleDir);
-      const rootPush = resolvePushSubcommand(ROOT);
-      if (Number(gitRun(consoleDir, ['rev-list', '--count', 'origin/main..HEAD']) || 0) > 0) {
-        gitRun(consoleDir, [consolePush, 'origin', 'main']);
-      }
-      if (Number(gitRun(ROOT, ['rev-list', '--count', 'origin/main..HEAD']) || 0) > 0) {
-        gitRun(ROOT, [rootPush, 'origin', 'main']);
-      }
-    });
+    stepLine('INFO', 'git', 'Fetching tags & pushing main branches if ahead…');
+    gitRun(ROOT, ['fetch', '--tags', 'origin'], { inherit: true });
+    const consolePush = resolvePushSubcommand(consoleDir);
+    const rootPush = resolvePushSubcommand(ROOT);
+    if (Number(gitRun(consoleDir, ['rev-list', '--count', 'origin/main..HEAD']) || 0) > 0) {
+      gitRun(consoleDir, [consolePush, 'origin', resolveBranchOrDetachedPushRef(consoleDir)], { inherit: true });
+    }
+    if (Number(gitRun(ROOT, ['rev-list', '--count', 'origin/main..HEAD']) || 0) > 0) {
+      gitRun(ROOT, [rootPush, 'origin', 'main'], { inherit: true });
+    }
   }
 
   const localTags = gitRun(ROOT, ['tag', '-l']).split(/\r?\n/).filter(Boolean);
@@ -146,17 +167,11 @@ async function runNextTag({ target, level, shouldPush, cliReleases, desktopRelea
   if (target === 'console' || target === 'all') plan.push(nextTagVersion(allConsoleTags, 'console-v', level));
 
   // Atomic preflight: verify every planned tag is unused locally & remotely before creating any tag.
-  for (const item of plan) {
-    if (localTags.includes(item.next)) {
-      throw new Error(`Tag '${item.next}' already exists locally.`);
-    }
-    if (shouldPush) {
-      const remoteRef = gitRun(ROOT, ['ls-remote', '--tags', 'origin', `refs/tags/${item.next}`]);
-      if (remoteRef) {
-        throw new Error(`Tag '${item.next}' already exists on origin.`);
-      }
-    }
-  }
+  assertPlanTagsFree(
+    plan,
+    localTags,
+    shouldPush ? (tag) => Boolean(gitRun(ROOT, ['ls-remote', '--tags', 'origin', `refs/tags/${tag}`])) : null,
+  );
 
   for (const item of plan) {
     stepLine(shouldPush ? 'OK' : 'INFO', item.next, `from ${item.latest ?? '(none)'}`);
@@ -176,12 +191,11 @@ async function runNextTag({ target, level, shouldPush, cliReleases, desktopRelea
   }
 
   const pushCmd = resolvePushSubcommand(ROOT);
-  await withSpinner(`Creating and pushing ${plan.map((p) => p.next).join(', ')}…`, async () => {
-    for (const item of plan) {
-      gitRun(ROOT, ['tag', item.next, 'HEAD']);
-      gitRun(ROOT, [pushCmd, 'origin', item.next]);
-    }
-  });
+  for (const item of plan) {
+    stepLine('INFO', 'tag', `Creating and pushing ${item.next}…`);
+    gitRun(ROOT, ['tag', item.next, 'HEAD'], { inherit: true });
+    gitRun(ROOT, [pushCmd, 'origin', item.next], { inherit: true });
+  }
   outroSummary({ ok: plan.length, noteLines: plan.map((p) => `Pushed ${p.next}`), noteTitle: 'Published Tags' });
 }
 

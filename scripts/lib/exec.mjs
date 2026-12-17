@@ -1,5 +1,4 @@
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
-import fs from 'node:fs';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
@@ -187,5 +186,5 @@ export function isOperonProcessRunning() {
     const out = ps.stdout.toLowerCase();
     return out.includes('operon.exe') || out.includes('opn.exe');
   }
-  return fs.existsSync('/proc') && runCmdSync('pgrep', ['-x', 'opn|operon']).ok;
+  return runCmdSync('pgrep', ['-x', 'opn|operon']).ok;
 }
