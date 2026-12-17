@@ -1,110 +1,103 @@
-# Quy trình Release Hàng Ngày (Operon CLI & Console)
+# Hướng dẫn Release hàng ngày
 
-Tài liệu tiếng Việt chính thức (SSOT) cho quy trình kiểm tra local, tạo tag, và phát hành bản build trên GitHub cho cả **CLI/Gateway (`core-v*`)** và **Desktop + Web Console (`console-v*`)**.
+Operon phát hành **2 phần độc lập** (sửa phần nào thì release phần đó, hoặc release cả 2):
 
-Hướng dẫn setup/contribution tổng quan xem tại [`CONTRIBUTING.md`](../CONTRIBUTING.md).
-
----
-
-## 1. Tổng quan 3 luồng CI/CD trên GitHub (`operon-system/operon`)
-
-Mọi workflow release tập trung tại `.github/workflows/` của repo gốc `operon`:
-
-| Sản phẩm / Tag | Workflow | Trigger thực tế | Kết quả xuất ra |
-| :--- | :--- | :--- | :--- |
-| **CLI & Gateway** (`core-v*`) | [`.github/workflows/release.yml`](../.github/workflows/release.yml) | Push tag `core-v*` hoặc chạy tay (`workflow_dispatch`) | `opn.exe` (asset `operon-windows-x64.exe`), `install.ps1`, `install.sh`, `SHA256SUMS.txt` |
-| **Desktop & Web Console** (`console-v*`) | [`.github/workflows/console-release.yml`](../.github/workflows/console-release.yml) | Push tag `console-v*` hoặc chạy tay (`workflow_dispatch`) | `Operon-*-setup.exe` (+ `.sig` Minisign), `portable.zip`, `Operon-*-web.zip`, `release-manifest.json`, `latest.json`, `checksums.sha256` + cập nhật nhánh `release-state` |
-| **Chuẩn bị PR tăng version Console** | [`.github/workflows/console-release-prepare.yml`](../.github/workflows/console-release-prepare.yml) | Chạy tay (`workflow_dispatch`, nhập `version`) | Mở PR tăng `console/release/version.json` & kích hoạt `console-quality.yml` |
-| **Quản lý channel** (`promote` / `revoke` / `prune`) | [`.github/workflows/console-release-manage.yml`](../.github/workflows/console-release-manage.yml) | Chạy tay hoặc cron Chủ nhật 04:17 UTC | Cập nhật `release-state/registry.json` & `updates/<channel>/latest.json` (`stable`, `beta`, `nightly`) |
-| **Landing / Web Pages** | [`.github/workflows/console-deploy-pages.yml`](../.github/workflows/console-deploy-pages.yml) | Push `main` (có thay đổi trong `console`) | Deploy lên Cloudflare Pages |
-
-> **Lưu ý nguồn sự thật (`version`):**
-> - CLI đọc từ `crates/cli/Cargo.toml` (`version = "X.Y.Z"`).
-> - Desktop/Web Console đọc từ `console/release/version.json` (sync bằng `pnpm --dir console release:version X.Y.Z`).
-> - Tag phải khớp đúng version trong file cấu hình tương ứng và **không tag đè** version đã phát hành.
+| Bạn vừa sửa gì? | Phát hành bằng tag nào? | Đầu ra cho người dùng |
+| :--- | :--- | :--- |
+| **Rust / CLI / Gateway** (`crates/`, `opn.exe`) | `core-vX.Y.Z` | `opn.exe`, `install.ps1`, `install.sh` |
+| **Giao diện Web / Desktop App** (`console/`) | `console-vX.Y.Z` | `opn web` (`web.zip`), `opn desk` (`Setup.exe`, `portable.zip`) |
 
 ---
 
-## 2. Checklist bắt buộc trước khi push / tạo release
+## Bước 1: Kiểm tra & đẩy code lên `main`
 
-1. **Commit submodule trước, root sau:**
-   - Nếu có thay đổi trong `console/`, commit trong `console/` trước -> push `console` -> sau đó commit con trỏ `console` ở repo gốc `operon` rồi push `operon`.
-2. **Chạy CI local đầy đủ (tránh lên GitHub Actions mới fail):**
+1. Chạy CI local trước khi push (tránh đẩy lên GitHub mới báo lỗi):
    ```bash
-   node scripts/local-ci.mjs all        # glossary, core (fmt, clippy -D warnings, test), console, docker
-   gitleaks detect --no-banner --redact
+   node scripts/local-ci.mjs all
    ```
-   Hoặc chạy riêng từng phần khi sửa nhanh:
+2. Đảm bảo tunnel đang bật (`tunnel status`), commit `console/` trước rồi mới commit repo gốc `operon/`:
    ```bash
-   node scripts/local-ci.mjs core
-   node scripts/local-ci.mjs console
-   ```
-3. **Push qua tunnel SOCKS5 (`git spush`):**
-   - Kiểm tra `tunnel status` đang `ONLINE` trước khi đẩy commit hoặc tag:
-   ```bash
+   # Nếu có sửa trong console/
+   git -C console spush origin main
+
+   # Đẩy repo gốc operon
    git spush origin main
    ```
 
 ---
 
-## 3. Các bước Release hàng ngày
+## Bước 2: Gắn tag phát hành
 
-### A. Phát hành bản CLI / Gateway mới (`core-vX.Y.Z`)
-1. Cập nhật `version` trong `crates/cli/Cargo.toml` (nếu tăng phiên bản) và đồng bộ `crates/cli/openapi.json` nếu có thay đổi API (`OPERON_UPDATE_OPENAPI=1 cargo test -p operon --lib test_openapi_spec_generation`).
-2. Chạy `node scripts/local-ci.mjs core` đạt xanh toàn bộ.
-3. Commit và push lên `main`:
-   ```bash
-   git spush origin main
-   ```
-4. Tạo và push tag:
+### A. Phát hành CLI (`core-vX.Y.Z`)
+1. Tăng `version` trong [`crates/cli/Cargo.toml`](../crates/cli/Cargo.toml).
+   *(Nếu có sửa API Gateway, nhớ chạy `OPERON_UPDATE_OPENAPI=1 cargo test -p operon --lib test_openapi_spec_generation` rồi commit trước.)*
+2. Đẩy tag lên GitHub để tự build:
    ```bash
    git tag core-vX.Y.Z origin/main
    git spush origin core-vX.Y.Z
    ```
-5. Theo dõi workflow **Release: Operon CLI** trên GitHub Actions hoàn tất.
 
-### B. Phát hành bản Desktop & Web Console mới (`console-vX.Y.Z`)
-1. **Bước 1 — Chuẩn bị version:**
-   - Cách chuẩn: vào GitHub Actions -> chạy tay **Release: console prepare** ([`console-release-prepare.yml`](../.github/workflows/console-release-prepare.yml)) nhập version (ví dụ `5.8.2` hoặc `5.9.0-beta.1`), chờ CI xanh và merge PR vào `main`.
-   - Hoặc tự bump local trong `console/`: `pnpm --dir console release:version X.Y.Z`, chạy `node scripts/local-ci.mjs console`, commit & push vào `console` và `operon`.
-2. **Bước 2 — Gắn tag phát hành trên repo gốc `operon`:**
+### B. Phát hành Web & Desktop (`console-vX.Y.Z`)
+1. **Tăng version:**
+   - **Cách 1 (tự động trên GitHub):** Vào tab **Actions** -> chạy workflow `Release: console prepare` -> nhập version (vd: `5.8.2` hoặc `5.9.0-beta.1`) -> chờ CI xanh rồi merge PR vào `main`.
+   - **Cách 2 (làm ở máy):**
+     ```bash
+     pnpm --dir console release:version X.Y.Z
+     # Commit & push cả console lẫn operon lên main
+     ```
+2. **Đẩy tag để build & đóng gói:**
    ```bash
    git fetch origin main
    git tag console-vX.Y.Z origin/main
    git spush origin console-vX.Y.Z
    ```
-3. **Bước 3 — Duyệt publish (chỉ áp dụng bản `stable`):**
-   - Tag `-beta.*` tự publish prerelease lên channel `beta`.
-   - Tag `stable` (`console-vX.Y.Z`) cần Admin vào GitHub Actions **Approve** environment `release-stable` ở job **Publish immutable release**.
+3. **Duyệt phát hành (chỉ cần với bản `stable`):**
+   - Tag `-beta.*` tự động đăng lên kênh `beta`.
+   - Tag `stable` (`console-vX.Y.Z`) cần vào **GitHub Actions** -> bấm **Approve** ở bước `Publish immutable release` (`release-stable`).
 
 ---
 
-## 4. Kiểm tra & xử lý sự cố sau release
+## Bước 3: Kiểm tra bản mới đã lên chưa
 
-- **Xem trạng thái release & lệnh cài đặt hiện hành:**
-  ```bash
-  node scripts/releases.mjs --commands
-  ```
-- **Hoàn tác / Chuyển kênh (`promote` / `revoke` / `reconcile`):**
-  - Chạy tay workflow [`console-release-manage.yml`](../.github/workflows/console-release-manage.yml) trên GitHub Actions:
-    - `promote`: đẩy channel (`stable` / `beta` / `nightly`) sang một tag hợp lệ có sẵn (không downgrade; không đưa bản prerelease lên `stable`).
-    - `revoke`: thu hồi một bản lỗi (bắt buộc nhập `reason`; máy đã cài bản lỗi cần phát hành bản patch cao hơn).
-    - `reconcile`: đăng ký lại GitHub Release đã publish vào nhánh `release-state` nếu bước cập nhật state bị lỗi mạng.
-    - `prune`: giữ tối thiểu 14 bản nightly và các build trong 30 ngày; không bao giờ xóa `stable`, `beta`, hoặc bản đang gán trên channel.
-- **Ký Minisign & Bootstrap Repo (`one-time`):**
-  - Mỗi release Console đều được ký SHA-256 + Ed25519 Minisign (`TAURI_SIGNING_PRIVATE_KEY`, `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`) và kiểm tra chữ ký qua `pnpm --dir console release:verify`.
-  - Thiết lập biến/environment trên GitHub một lần: `node console/scripts/release/configure-github.mjs --apply`.
-- **Lệnh cài / cập nhật phía người dùng cuối:**
-  - Cài CLI (PowerShell): `irm https://github.com/operon-system/operon/releases/latest/download/install.ps1 | iex`
-  - Mở giao diện Web (`:5320`): `opn web` | Mở Desktop App: `opn desk` | Tự cập nhật: `opn update --all`
-
----
-
-## 5. Mô phỏng Updater Local
-
-Kiểm thử ký Minisign, server `latest.json` (`http://127.0.0.1:4567/latest.json`) và luồng tự cập nhật không cần CI hay key production:
+Chạy lệnh sau để xem danh sách tag, asset và link cài đặt mới nhất:
 
 ```bash
-pnpm --dir console updater:simulate                                # Generate, serve và tự verify trong một lần
-pnpm --dir console updater:simulate --server-only --apply-config   # Chạy server test cùng pnpm dev:desktop (Ctrl+C tự khôi phục tauri.conf.json)
+node scripts/releases.mjs --commands
 ```
+
+Phía người dùng cuối cập nhật bằng:
+- **Cài mới CLI:** `irm https://github.com/operon-system/operon/releases/latest/download/install.ps1 | iex`
+- **Mở Web UI / Desktop:** `opn web` hoặc `opn desk`
+- **Tự cập nhật:** `opn update --all`
+
+---
+
+## Khi gặp sự cố & Tra cứu kỹ thuật
+
+### Xử lý sự cố thường gặp (`Release: manage` trên GitHub Actions)
+Chạy tay workflow [`console-release-manage.yml`](../.github/workflows/console-release-manage.yml) và chọn action tương ứng:
+
+| Tình huống | Chọn Action | Ghi chú |
+| :--- | :--- | :--- |
+| Bản vừa phát hành bị lỗi, cần gỡ khỏi kênh | `revoke` | Bắt buộc ghi lý do (`reason`). Để khách tự cập nhật đè lên, hãy phát hành bản patch cao hơn. |
+| Đẩy một bản `beta` đã ổn lên `stable` | `promote` | Không cho phép hạ phiên bản (downgrade) hoặc đưa tag `-beta` lên `stable`. |
+| Build release xong nhưng chưa hiện trong feed | `reconcile` | Đăng ký lại GitHub Release vào nhánh `release-state`. |
+| Dọn bớt bản `nightly` cũ | `prune` | Tự chạy Chủ nhật hàng tuần; luôn giữ tối thiểu 14 bản nightly và các bản trong 30 ngày (`stable`/`beta` không bao giờ bị xóa). |
+
+### Thử nghiệm cập nhật tại máy (không cần push GitHub)
+```bash
+pnpm --dir console updater:simulate --server-only --apply-config
+```
+Mở `pnpm --dir console dev:desktop` để test luồng tải/verify Minisign; nhấn `Ctrl+C` để khôi phục `tauri.conf.json`.
+
+### Bản đồ file & workflow (dành cho người sửa CI)
+
+| Thành phần | Vị trí |
+| :--- | :--- |
+| Version CLI | [`crates/cli/Cargo.toml`](../crates/cli/Cargo.toml) |
+| Version Web / Desktop | `console/release/version.json` |
+| Workflow build CLI (`core-v*`) | [`.github/workflows/release.yml`](../.github/workflows/release.yml) |
+| Workflow build Console (`console-v*`) | [`.github/workflows/console-release.yml`](../.github/workflows/console-release.yml) |
+| Trạng thái channel & file `latest.json` | Nhánh `release-state` (`registry.json`, `updates/<channel>/latest.json`) |
+| Deploy Web Pages (khi push `main`) | [`.github/workflows/console-deploy-pages.yml`](../.github/workflows/console-deploy-pages.yml) |
+| Thiết lập secret / env GitHub (chạy 1 lần) | `node console/scripts/release/configure-github.mjs --apply` |
