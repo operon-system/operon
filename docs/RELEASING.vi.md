@@ -1,8 +1,8 @@
 # Quy trình Release Hàng Ngày (Operon CLI & Console)
 
-Tài liệu tiếng Việt chính thức cho quy trình kiểm tra local, tạo tag, và phát hành bản build trên GitHub cho cả **CLI/Gateway (`core-v*`)** và **Desktop + Web Console (`console-v*`)**.
+Tài liệu tiếng Việt chính thức (SSOT) cho quy trình kiểm tra local, tạo tag, và phát hành bản build trên GitHub cho cả **CLI/Gateway (`core-v*`)** và **Desktop + Web Console (`console-v*`)**.
 
-Bản tiếng Anh chi tiết về cấu trúc signing/channel nằm tại [`CONTRIBUTING.md`](../CONTRIBUTING.md) và [`console/docs/RELEASING.md`](../console/docs/RELEASING.md).
+Hướng dẫn setup/contribution tổng quan xem tại [`CONTRIBUTING.md`](../CONTRIBUTING.md).
 
 ---
 
@@ -87,9 +87,24 @@ Mọi workflow release tập trung tại `.github/workflows/` của repo gốc `
   ```
 - **Hoàn tác / Chuyển kênh (`promote` / `revoke` / `reconcile`):**
   - Chạy tay workflow [`console-release-manage.yml`](../.github/workflows/console-release-manage.yml) trên GitHub Actions:
-    - `promote`: đẩy channel (`stable` / `beta` / `nightly`) sang một tag hợp lệ có sẵn.
+    - `promote`: đẩy channel (`stable` / `beta` / `nightly`) sang một tag hợp lệ có sẵn (không downgrade; không đưa bản prerelease lên `stable`).
     - `revoke`: thu hồi một bản lỗi (bắt buộc nhập `reason`; máy đã cài bản lỗi cần phát hành bản patch cao hơn).
     - `reconcile`: đăng ký lại GitHub Release đã publish vào nhánh `release-state` nếu bước cập nhật state bị lỗi mạng.
+    - `prune`: giữ tối thiểu 14 bản nightly và các build trong 30 ngày; không bao giờ xóa `stable`, `beta`, hoặc bản đang gán trên channel.
+- **Ký Minisign & Bootstrap Repo (`one-time`):**
+  - Mỗi release Console đều được ký SHA-256 + Ed25519 Minisign (`TAURI_SIGNING_PRIVATE_KEY`, `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`) và kiểm tra chữ ký qua `pnpm --dir console release:verify`.
+  - Thiết lập biến/environment trên GitHub một lần: `node console/scripts/release/configure-github.mjs --apply`.
 - **Lệnh cài / cập nhật phía người dùng cuối:**
   - Cài CLI (PowerShell): `irm https://github.com/operon-system/operon/releases/latest/download/install.ps1 | iex`
   - Mở giao diện Web (`:5320`): `opn web` | Mở Desktop App: `opn desk` | Tự cập nhật: `opn update --all`
+
+---
+
+## 5. Mô phỏng Updater Local
+
+Kiểm thử ký Minisign, server `latest.json` (`http://127.0.0.1:4567/latest.json`) và luồng tự cập nhật không cần CI hay key production:
+
+```bash
+pnpm --dir console updater:simulate                                # Generate, serve và tự verify trong một lần
+pnpm --dir console updater:simulate --server-only --apply-config   # Chạy server test cùng pnpm dev:desktop (Ctrl+C tự khôi phục tauri.conf.json)
+```

@@ -11,6 +11,7 @@ Contracts, glossary, and delivery specs for `operon-system/operon`.
 - [`QNA.md`](QNA.md): Complete module-by-module Q&A for the 100% local build.
 - [`CONTRIBUTING.md`](../CONTRIBUTING.md): Setup, local development, `db-reset`, updater simulation, local CI, and releases.
 - [`RELEASING.vi.md`](RELEASING.vi.md): Hướng dẫn quy trình release hàng ngày bằng tiếng Việt (CLI `core-v*` & Console `console-v*`).
+- Console guides: [`console/ARCHITECTURE.md`](console/ARCHITECTURE.md), [`console/DEVELOPMENT.md`](console/DEVELOPMENT.md), [`console/SIDEBAR.md`](console/SIDEBAR.md).
 
 ## Specifications and Status (`specs/`)
 
