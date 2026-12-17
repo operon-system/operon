@@ -31,6 +31,7 @@ operon/
 ├── crates/              # Rust workspace (cli, browser)
 ├── console/             # Submodule (operon-system/console) for Vue 3 host shell, micro-apps, Tauri v2
 ├── docs/                # Glossary, ADRs, specs, index (docs/README.md)
+├── skills/              # Agent skills (operon, operon-browser, operon-dev)
 └── docker-compose.yml   # Local stack
 ```
 
@@ -61,6 +62,9 @@ pnpm --dir console dev:desktop  # desktop
 
 # Reset & seed local SQLite for UI acceptance testing
 node scripts/db-reset.mjs
+
+# Open interactive repo operations menu
+pnpm ops
 ```
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for local CI checks, `db-reset` flags, and release pipelines.
@@ -69,7 +73,9 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for local CI checks, `db-reset` flags, an
 
 ```bash
 opn gateway status
-opn gateway start
+opn gateway start -d
+opn web
+opn mcp
 opn browser launch "Campaign-US" --proxy socks5://127.0.0.1:1080
 opn secret list
 ```
