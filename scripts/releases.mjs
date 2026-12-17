@@ -48,6 +48,15 @@ function gitRun(cwd, args, { inherit = false } = {}) {
   });
 }
 
+function resolvePushSubcommand(cwd) {
+  try {
+    gitRun(cwd, ['config', '--get', 'alias.spush']);
+    return 'spush';
+  } catch {
+    return 'push';
+  }
+}
+
 function ghToken() {
   if (process.env.GH_TOKEN || process.env.GITHUB_TOKEN) return process.env.GH_TOKEN ?? process.env.GITHUB_TOKEN;
   try {
@@ -122,13 +131,15 @@ async function runNextTag({ target, level, shouldPush, cliReleases, desktopRelea
       throw new Error('operon root has uncommitted changes. Commit before tagging.');
     }
     gitRun(ROOT, ['fetch', '--tags', 'origin'], { inherit: true });
+    const consolePush = resolvePushSubcommand(consoleDir);
+    const rootPush = resolvePushSubcommand(ROOT);
     if (Number(gitRun(consoleDir, ['rev-list', '--count', 'origin/main..HEAD']).trim() || 0) > 0) {
-      console.log('[release] Pushing console/ -> origin main via git spush...');
-      gitRun(consoleDir, ['spush', 'origin', 'main'], { inherit: true });
+      console.log(`[release] Pushing console/ -> origin main via git ${consolePush}...`);
+      gitRun(consoleDir, [consolePush, 'origin', 'main'], { inherit: true });
     }
     if (Number(gitRun(ROOT, ['rev-list', '--count', 'origin/main..HEAD']).trim() || 0) > 0) {
-      console.log('[release] Pushing operon -> origin main via git spush...');
-      gitRun(ROOT, ['spush', 'origin', 'main'], { inherit: true });
+      console.log(`[release] Pushing operon -> origin main via git ${rootPush}...`);
+      gitRun(ROOT, [rootPush, 'origin', 'main'], { inherit: true });
     }
   }
 
@@ -151,7 +162,7 @@ async function runNextTag({ target, level, shouldPush, cliReleases, desktopRelea
         throw new Error(`Tag '${item.next}' already exists locally`);
       }
       gitRun(ROOT, ['tag', item.next, 'HEAD'], { inherit: true });
-      gitRun(ROOT, ['spush', 'origin', item.next], { inherit: true });
+      gitRun(ROOT, [resolvePushSubcommand(ROOT), 'origin', item.next], { inherit: true });
     }
   }
 

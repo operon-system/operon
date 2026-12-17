@@ -15,21 +15,21 @@ Operon phát hành **1 kênh chính thức (`stable`)** cho 2 thành phần riê
 node scripts/local-ci.mjs all
 ```
 
-Sau đó đẩy code qua proxy (`tunnel status` đang `ONLINE`), luôn đẩy `console/` trước rồi mới đẩy `operon/`:
+Sau đó đẩy `console/` trước rồi mới đẩy `operon/`:
 
 ```bash
 # Nếu có sửa trong console/
-git -C console spush origin main
+git -C console push origin main
 
 # Đẩy repo gốc operon
-git spush origin main
+git push origin main
 ```
 
 ---
 
 ## Bước 2: Đánh tag phát hành (`tag ++` tự động)
 
-Không cần sửa file version bằng tay — GitHub Actions tự lấy version từ tên tag. Có sẵn script tự tăng tag (`patch`, hoặc thêm `--minor` / `--major`) và push qua `git spush`:
+Không cần sửa file version bằng tay — GitHub Actions tự lấy version từ tên tag. Có sẵn script tự tăng tag (`patch`, hoặc thêm `--minor` / `--major`) và push lên GitHub:
 
 ```bash
 # 1. Xem trước tag kế tiếp (an toàn, chưa push)
@@ -41,7 +41,7 @@ node scripts/releases.mjs --next console --push
 node scripts/releases.mjs --next all --push
 ```
 
-*(Nếu muốn tự gõ tay: `git tag core-vX.Y.Z origin/main && git spush origin core-vX.Y.Z` hoặc `console-vX.Y.Z`; nhớ sync `crates/cli/openapi.json` ở Bước 1 nếu có sửa API Gateway.)*
+*(Nếu muốn tự gõ tay: `git tag core-vX.Y.Z origin/main && git push origin core-vX.Y.Z` hoặc `console-vX.Y.Z`; nhớ sync `crates/cli/openapi.json` ở Bước 1 nếu có sửa API Gateway.)*
 
 ---
 
