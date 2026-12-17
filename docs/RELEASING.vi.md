@@ -27,24 +27,21 @@ git spush origin main
 
 ---
 
-## Bước 2: Đánh tag phát hành (CI tự gắn version theo tag)
+## Bước 2: Đánh tag phát hành (`tag ++` tự động)
 
-Không cần sửa file version bằng tay trước khi release — GitHub Actions tự lấy số version từ tên tag để build và đóng gói:
+Không cần sửa file version bằng tay — GitHub Actions tự lấy version từ tên tag. Có sẵn script tự tăng tag (`patch`, hoặc thêm `--minor` / `--major`) và push qua `git spush`:
 
-### A. Phát hành CLI (`core-vX.Y.Z`)
 ```bash
-git fetch origin main
-git tag core-vX.Y.Z origin/main
-git spush origin core-vX.Y.Z
-```
-*(Lưu ý: Nếu có sửa API Gateway, nhớ sync `crates/cli/openapi.json` trước ở Bước 1.)*
+# 1. Xem trước tag kế tiếp (an toàn, chưa push)
+node scripts/releases.mjs --next all
 
-### B. Phát hành Web & Desktop (`console-vX.Y.Z`)
-```bash
-git fetch origin main
-git tag console-vX.Y.Z origin/main
-git spush origin console-vX.Y.Z
+# 2. Tự đẩy main + tạo tag ++ và push lên GitHub (chọn core | console | all)
+node scripts/releases.mjs --next core --push
+node scripts/releases.mjs --next console --push
+node scripts/releases.mjs --next all --push
 ```
+
+*(Nếu muốn tự gõ tay: `git tag core-vX.Y.Z origin/main && git spush origin core-vX.Y.Z` hoặc `console-vX.Y.Z`; nhớ sync `crates/cli/openapi.json` ở Bước 1 nếu có sửa API Gateway.)*
 
 ---
 

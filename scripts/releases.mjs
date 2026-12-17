@@ -1,12 +1,52 @@
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const HELP = `Usage: node scripts/releases.mjs [--commands] [--tag <tag>] [--json] [-h|--help]`;
+const HELP = `Usage: node scripts/releases.mjs [--commands] [--tag <tag>] [--next <core|console|all> [--minor|--major] [--push]] [--json] [-h|--help]`;
 
 const readJson = (rel) => JSON.parse(fs.readFileSync(path.join(ROOT, rel), 'utf8'));
+
+export function parseSemver(ver) {
+  const m = String(ver).trim().match(/^(\d+)\.(\d+)\.(\d+)(?:-.+)?$/);
+  return m ? [Number(m[1]), Number(m[2]), Number(m[3])] : null;
+}
+
+export function compareSemverDesc(a, b) {
+  const pa = parseSemver(a);
+  const pb = parseSemver(b);
+  if (!pa || !pb) return 0;
+  for (let i = 0; i < 3; i += 1) {
+    if (pb[i] !== pa[i]) return pb[i] - pa[i];
+  }
+  return 0;
+}
+
+export function nextTagVersion(tags, prefix, level = 'patch') {
+  const versions = tags
+    .filter((t) => t.startsWith(prefix))
+    .map((t) => t.slice(prefix.length))
+    .filter((v) => parseSemver(v));
+  versions.sort(compareSemverDesc);
+  const latest = versions[0];
+  const [maj, min, pat] = latest ? parseSemver(latest) : [0, 0, 0];
+  const next =
+    level === 'major'
+      ? `${maj + 1}.0.0`
+      : level === 'minor'
+        ? `${maj}.${min + 1}.0`
+        : `${maj}.${min}.${pat + 1}`;
+  return { latest: latest ? `${prefix}${latest}` : null, next: `${prefix}${next}` };
+}
+
+function gitRun(cwd, args, { inherit = false } = {}) {
+  return execFileSync('git', args, {
+    cwd,
+    encoding: 'utf8',
+    stdio: inherit ? 'inherit' : ['ignore', 'pipe', 'pipe'],
+  });
+}
 
 function ghToken() {
   if (process.env.GH_TOKEN || process.env.GITHUB_TOKEN) return process.env.GH_TOKEN ?? process.env.GITHUB_TOKEN;
@@ -68,12 +108,68 @@ function printCommands({ repo, stateBranch, cliVersion, consoleVersion, hasLates
   console.log(`  Tag Desktop:   git tag console-v${consoleVersion} && git push origin console-v${consoleVersion}`);
 }
 
+async function runNextTag({ target, level, shouldPush, cliReleases, desktopReleases }) {
+  if (!['core', 'console', 'all'].includes(target)) {
+    throw new Error(`Invalid --next target '${target}' (use core | console | all)`);
+  }
+
+  const consoleDir = path.join(ROOT, 'console');
+  if (shouldPush) {
+    if (gitRun(consoleDir, ['status', '--porcelain']).trim()) {
+      throw new Error('console/ has uncommitted changes. Commit before tagging.');
+    }
+    if (gitRun(ROOT, ['status', '--porcelain']).trim()) {
+      throw new Error('operon root has uncommitted changes. Commit before tagging.');
+    }
+    gitRun(ROOT, ['fetch', '--tags', 'origin'], { inherit: true });
+    if (Number(gitRun(consoleDir, ['rev-list', '--count', 'origin/main..HEAD']).trim() || 0) > 0) {
+      console.log('[release] Pushing console/ -> origin main via git spush...');
+      gitRun(consoleDir, ['spush', 'origin', 'main'], { inherit: true });
+    }
+    if (Number(gitRun(ROOT, ['rev-list', '--count', 'origin/main..HEAD']).trim() || 0) > 0) {
+      console.log('[release] Pushing operon -> origin main via git spush...');
+      gitRun(ROOT, ['spush', 'origin', 'main'], { inherit: true });
+    }
+  }
+
+  const localTags = gitRun(ROOT, ['tag', '-l']).trim().split(/\r?\n/).filter(Boolean);
+  const allCliTags = [...new Set([...cliReleases.map((r) => r.tag), ...localTags])];
+  const allConsoleTags = [...new Set([...desktopReleases.map((r) => r.tag), ...localTags])];
+
+  const plan = [];
+  if (target === 'core' || target === 'all') {
+    plan.push(nextTagVersion(allCliTags, 'core-v', level));
+  }
+  if (target === 'console' || target === 'all') {
+    plan.push(nextTagVersion(allConsoleTags, 'console-v', level));
+  }
+
+  for (const item of plan) {
+    console.log(`${item.latest ?? '(none)'} -> ${item.next}`);
+    if (shouldPush) {
+      if (localTags.includes(item.next)) {
+        throw new Error(`Tag '${item.next}' already exists locally`);
+      }
+      gitRun(ROOT, ['tag', item.next, 'HEAD'], { inherit: true });
+      gitRun(ROOT, ['spush', 'origin', item.next], { inherit: true });
+    }
+  }
+
+  if (!shouldPush) {
+    console.log('\nDry run only. Add --push to push main and create/push the tag(s) above.');
+  }
+}
+
 async function main() {
   const args = process.argv.slice(2);
   if (args.includes('--help') || args.includes('-h')) return console.log(HELP);
 
   const tagIdx = args.indexOf('--tag');
   const selectedTag = tagIdx >= 0 ? args[tagIdx + 1] : undefined;
+  const nextIdx = args.indexOf('--next');
+  const nextTarget = nextIdx >= 0 ? args[nextIdx + 1] : undefined;
+  const level = args.includes('--major') ? 'major' : args.includes('--minor') ? 'minor' : 'patch';
+  const shouldPush = args.includes('--push');
   const cliCargo = fs.readFileSync(path.join(ROOT, 'crates/cli/Cargo.toml'), 'utf8');
   const cliVersion = cliCargo.match(/^version\s*=\s*"([^"]+)"/m)?.[1] ?? 'unknown';
   const consoleVersion = readJson('console/release/version.json').version ?? 'unknown';
@@ -88,6 +184,11 @@ async function main() {
   const cliReleases = releases.filter((r) => r.tag_name.startsWith('core-v')).map((r) => fmtRelease(r, latestCli?.id));
   const desktopReleases = releases.filter((r) => r.tag_name.startsWith('console-v')).map((r) => fmtRelease(r, null));
   const channels = registry?.channels ?? {};
+
+  if (nextTarget) {
+    await runNextTag({ target: nextTarget, level, shouldPush, cliReleases, desktopReleases });
+    return;
+  }
 
   if (args.includes('--json')) {
     return console.log(JSON.stringify({ repo, stateBranch, cliVersion, consoleVersion, channels, cliReleases, desktopReleases }, null, 2));
@@ -107,7 +208,9 @@ async function main() {
   }
 }
 
-main().catch((err) => {
-  console.error(err.message);
-  process.exit(1);
-});
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  main().catch((err) => {
+    console.error(err.message);
+    process.exit(1);
+  });
+}
