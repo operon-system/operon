@@ -4,7 +4,6 @@ on:
   push:
     tags:
       - 'console-v*'
-  workflow_dispatch:
 
 permissions:
   contents: write
@@ -78,7 +77,7 @@ jobs:
     name: Publish immutable release
     needs: build
     runs-on: ubuntu-latest
-    environment: ${{ needs.build.outputs.channel == 'stable' && 'release-stable' || 'release-prerelease' }}
+    environment: release-stable
     permissions:
       contents: write
     concurrency:
