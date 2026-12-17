@@ -77,7 +77,6 @@ jobs:
     name: Publish immutable release
     needs: build
     runs-on: ubuntu-latest
-    environment: release-stable
     permissions:
       contents: write
     concurrency:

@@ -42,13 +42,12 @@ git spush origin main
    ```bash
    pnpm --dir console release:version X.Y.Z
    ```
-2. Gắn tag trên repo gốc `operon/`:
+2. Gắn tag trên repo gốc `operon/` để GitHub Actions tự build, ký và publish hoàn toàn tự động:
    ```bash
    git fetch origin main
    git tag console-vX.Y.Z origin/main
    git spush origin console-vX.Y.Z
    ```
-3. Vào **GitHub Actions** -> bấm **Approve** ở bước `Publish immutable release` (`release-stable`).
 
 ---
 
