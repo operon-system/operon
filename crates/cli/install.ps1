@@ -67,7 +67,19 @@ try {
         Start-Sleep -Milliseconds 250
     }
 
-    Move-Item -Path $TmpExe -Destination $TargetExe -Force
+    # Avoid pwsh Move-Item -Force ERROR_ALREADY_EXISTS when replacing an existing binary across providers/volumes.
+    $BackupExe = "$TargetExe.old"
+    Remove-Item -Path $BackupExe -Force -ErrorAction SilentlyContinue
+    if (Test-Path $TargetExe) {
+        try {
+            Remove-Item -Path $TargetExe -Force -ErrorAction Stop
+        } catch {
+            # Windows locks open executables against delete/overwrite, but allows renaming them aside.
+            Move-Item -Path $TargetExe -Destination $BackupExe -Force
+        }
+    }
+    Copy-Item -Path $TmpExe -Destination $TargetExe -Force
+    Remove-Item -Path $BackupExe -Force -ErrorAction SilentlyContinue
     Remove-Item -Path $LegacyExe -Force -ErrorAction SilentlyContinue
     Write-Host "[operon] Installed binary: $TargetExe" -ForegroundColor Green
 } finally {
