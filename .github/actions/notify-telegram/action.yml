@@ -1,0 +1,106 @@
+name: 'Notify Telegram'
+description: 'Send Operon release workflow status notifications to Telegram'
+
+inputs:
+  bot-token:
+    description: 'Telegram Bot Token'
+    required: true
+  chat-id:
+    description: 'Telegram Chat or Channel ID'
+    required: true
+  component:
+    description: 'Release target label (e.g. Operon CLI, Operon Desktop)'
+    required: true
+  tag:
+    description: 'Release tag or ref name'
+    required: false
+    default: ''
+  channel:
+    description: 'Optional release channel (e.g. stable, beta, nightly)'
+    required: false
+    default: ''
+  stages:
+    description: 'Comma-separated stage=result pairs (e.g. verify=success,build=success,release=success)'
+    required: true
+
+runs:
+  using: 'composite'
+  steps:
+    - name: Send Telegram Notification
+      shell: bash
+      env:
+        TELEGRAM_BOT_TOKEN: ${{ inputs.bot-token }}
+        TELEGRAM_CHAT_ID: ${{ inputs.chat-id }}
+        COMPONENT: ${{ inputs.component }}
+        RELEASE_TAG: ${{ inputs.tag }}
+        RELEASE_CHANNEL: ${{ inputs.channel }}
+        STAGE_RESULTS: ${{ inputs.stages }}
+        REPO: ${{ github.repository }}
+        WORKFLOW_NAME: ${{ github.workflow }}
+        BRANCH: ${{ github.ref_name }}
+        ACTOR: ${{ github.actor }}
+        RUN_ID: ${{ github.run_id }}
+        SERVER_URL: ${{ github.server_url }}
+      run: |
+        if [ -z "$TELEGRAM_BOT_TOKEN" ] || [ -z "$TELEGRAM_CHAT_ID" ]; then
+          echo "Telegram credentials (TELEGRAM_BOT_TOKEN / TELEGRAM_CHAT_ID) not configured; skipping notification."
+          exit 0
+        fi
+
+        escape_html() {
+          printf '%s' "$1" | sed 's/&/\&amp;/g; s/</\&lt;/g; s/>/\&gt;/g'
+        }
+
+        STATUS="success"
+        FAILED_STAGES=""
+        IFS=',' read -ra PAIRS <<< "$STAGE_RESULTS"
+        for pair in "${PAIRS[@]}"; do
+          stage="${pair%%=*}"
+          res="${pair#*=}"
+          if [ "$res" = "failure" ]; then
+            STATUS="failure"
+            FAILED_STAGES="${FAILED_STAGES:+${FAILED_STAGES}, }${stage}"
+          elif [ "$res" = "cancelled" ] && [ "$STATUS" != "failure" ]; then
+            STATUS="cancelled"
+          fi
+        done
+
+        TAG_VALUE="${RELEASE_TAG:-$BRANCH}"
+        SAFE_COMPONENT=$(escape_html "$COMPONENT")
+        SAFE_REPO=$(escape_html "$REPO")
+        SAFE_TAG=$(escape_html "$TAG_VALUE")
+        SAFE_ACTOR=$(escape_html "$ACTOR")
+        SAFE_WORKFLOW=$(escape_html "$WORKFLOW_NAME")
+        RUN_URL="${SERVER_URL}/${REPO}/actions/runs/${RUN_ID}"
+        RELEASE_URL="${SERVER_URL}/${REPO}/releases/tag/${TAG_VALUE}"
+
+        CHANNEL_LINE=""
+        if [ -n "$RELEASE_CHANNEL" ]; then
+          SAFE_CHANNEL=$(escape_html "$RELEASE_CHANNEL")
+          CHANNEL_LINE=$'\n'"📡 <b>Channel:</b> <code>${SAFE_CHANNEL}</code>"
+        fi
+
+        if [ "$STATUS" = "success" ]; then
+          TEXT="🚀 <b>Release Published: ${SAFE_COMPONENT}</b>"$'\n\n'"📦 <b>Repo:</b> <a href=\"${SERVER_URL}/${REPO}\">${SAFE_REPO}</a>"$'\n'"🏷️ <b>Tag:</b> <code>${SAFE_TAG}</code>${CHANNEL_LINE}"$'\n'"👤 <b>Actor:</b> ${SAFE_ACTOR}"$'\n'"🔗 <a href=\"${RELEASE_URL}\">View Release</a> | <a href=\"${RUN_URL}\">Run #${RUN_ID}</a>"
+        elif [ "$STATUS" = "cancelled" ]; then
+          TEXT="⚠️ <b>Release Cancelled: ${SAFE_COMPONENT}</b>"$'\n\n'"📦 <b>Repo:</b> <a href=\"${SERVER_URL}/${REPO}\">${SAFE_REPO}</a>"$'\n'"⚙️ <b>Workflow:</b> ${SAFE_WORKFLOW}"$'\n'"🏷️ <b>Tag:</b> <code>${SAFE_TAG}</code>${CHANNEL_LINE}"$'\n'"👤 <b>Actor:</b> ${SAFE_ACTOR}"$'\n'"🔗 <a href=\"${RUN_URL}\">View Run</a>"
+        else
+          SAFE_FAILED=$(escape_html "${FAILED_STAGES:-unknown}")
+          TEXT="❌ <b>Release Failed: ${SAFE_COMPONENT}</b>"$'\n\n'"📦 <b>Repo:</b> <a href=\"${SERVER_URL}/${REPO}\">${SAFE_REPO}</a>"$'\n'"⚙️ <b>Workflow:</b> ${SAFE_WORKFLOW}"$'\n'"🏷️ <b>Tag:</b> <code>${SAFE_TAG}</code>${CHANNEL_LINE}"$'\n'"🛑 <b>Failed stage:</b> <code>${SAFE_FAILED}</code>"$'\n'"👤 <b>Actor:</b> ${SAFE_ACTOR}"$'\n'"🔗 <a href=\"${RUN_URL}\">View Failed Run</a>"
+        fi
+
+        HTTP_OUT=$(curl -sS -w "\n%{http_code}" -X POST \
+          "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage" \
+          -d "chat_id=${TELEGRAM_CHAT_ID}" \
+          --data-urlencode "text=${TEXT}" \
+          -d "parse_mode=HTML" \
+          -d "disable_web_page_preview=true" 2>/dev/null) || true
+
+        HTTP_CODE=$(printf '%s\n' "$HTTP_OUT" | tail -n 1)
+        RESP_BODY=$(printf '%s\n' "$HTTP_OUT" | sed '$d')
+        if [ "$HTTP_CODE" = "200" ]; then
+          echo "Telegram notification sent (HTTP 200)."
+        else
+          SAFE_BODY=$(printf '%s' "$RESP_BODY" | tr '\r\n' ' ')
+          echo "::warning::Telegram notification returned HTTP ${HTTP_CODE:-unknown}: ${SAFE_BODY}"
+        fi

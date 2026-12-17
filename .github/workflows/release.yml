@@ -148,3 +148,25 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release create "${GITHUB_REF_NAME}" --latest --generate-notes release-assets/*
+
+  notify:
+    name: Notify Telegram
+    needs: [verify, build, release]
+    if: always()
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - name: Checkout Notify Action
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          sparse-checkout: .github/actions/notify-telegram
+          persist-credentials: false
+
+      - name: Send Telegram Notification
+        uses: ./.github/actions/notify-telegram
+        with:
+          bot-token: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          chat-id: ${{ secrets.TELEGRAM_CHAT_ID || vars.TELEGRAM_CHAT_ID }}
+          component: Operon CLI
+          tag: ${{ github.ref_name }}
+          stages: verify=${{ needs.verify.result }},build=${{ needs.build.result }},release=${{ needs.release.result }}

@@ -99,3 +99,26 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: node scripts/release/publish.mjs
+
+  notify:
+    name: Notify Telegram
+    needs: [quality, build, publish]
+    if: always()
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - name: Checkout Notify Action
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          sparse-checkout: .github/actions/notify-telegram
+          persist-credentials: false
+
+      - name: Send Telegram Notification
+        uses: ./.github/actions/notify-telegram
+        with:
+          bot-token: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          chat-id: ${{ secrets.TELEGRAM_CHAT_ID || vars.TELEGRAM_CHAT_ID }}
+          component: Operon Desktop
+          tag: ${{ needs.build.outputs.tag || github.ref_name }}
+          channel: ${{ needs.build.outputs.channel }}
+          stages: quality=${{ needs.quality.result }},build=${{ needs.build.result }},publish=${{ needs.publish.result }}
