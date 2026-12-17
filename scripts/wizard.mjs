@@ -52,9 +52,9 @@ async function runReleaseNextFlow() {
   ]);
 
   const bump = await promptSelect('Select version bump:', [
-    { value: 'patch', label: 'patch (x.y.Z+1)', hint: 'Default', cmd: `pnpm release -- --next ${target}` },
-    { value: 'minor', label: 'minor (x.Y+1.0)', hint: 'Minor feature bump', cmd: `pnpm release -- --next ${target} --minor` },
-    { value: 'major', label: 'major (X+1.0.0)', hint: 'Breaking bump', cmd: `pnpm release -- --next ${target} --major` },
+    { value: 'patch', label: 'patch (x.y.Z+1)', hint: 'Default', cmd: `node scripts/releases.mjs --next ${target}` },
+    { value: 'minor', label: 'minor (x.Y+1.0)', hint: 'Minor feature bump', cmd: `node scripts/releases.mjs --next ${target} --minor` },
+    { value: 'major', label: 'major (X+1.0.0)', hint: 'Breaking bump', cmd: `node scripts/releases.mjs --next ${target} --major` },
   ]);
 
   const previewCode = runNodeScript(resolveWizardCommand('release-next', { target, bump, push: false }));
@@ -73,19 +73,19 @@ const WIZARD_TASKS = {
   doctor: {
     label: 'Doctor',
     hint: 'Parallel check: submodules, Rust, pnpm, Docker',
-    cmd: 'pnpm check:env   (node scripts/doctor.mjs)',
+    cmd: 'node scripts/doctor.mjs',
     buildArgs: () => ['scripts/doctor.mjs'],
   },
   ci: {
     label: 'Local CI',
     hint: 'Run suites or view CI run logs',
-    cmd: 'pnpm local-ci  (node scripts/local-ci.mjs)',
+    cmd: 'node scripts/local-ci.mjs',
     buildArgs: (opts = {}) => (opts.suite ? ['scripts/local-ci.mjs', opts.suite] : ['scripts/local-ci.mjs']),
   },
   switch: {
     label: 'Switch opn binary',
     hint: 'status, dev (--build), or release',
-    cmd: 'pnpm switch    (node scripts/switch.mjs)',
+    cmd: 'node scripts/switch.mjs',
     buildArgs: (opts = {}) => {
       if (!opts.mode) return ['scripts/switch.mjs'];
       return opts.build && opts.mode === 'dev'
@@ -96,7 +96,7 @@ const WIZARD_TASKS = {
   'release-next': {
     label: 'Release tag ++',
     hint: 'Preview & push core-v* / console-v*',
-    cmd: 'pnpm release -- --next <core|console|all>',
+    cmd: 'node scripts/releases.mjs --next <core|console|all>',
     buildArgs: (opts = {}) => {
       const args = ['scripts/releases.mjs', '--next', opts.target || 'console'];
       if (opts.bump === 'minor') args.push('--minor');
@@ -109,25 +109,25 @@ const WIZARD_TASKS = {
   'release-status': {
     label: 'Release status',
     hint: 'Latest tags & install commands',
-    cmd: 'pnpm release -- --commands',
+    cmd: 'node scripts/releases.mjs --commands',
     buildArgs: () => ['scripts/releases.mjs', '--commands'],
   },
   glossary: {
     label: 'Check glossary',
     hint: 'Simple English & GLOSSARY.json check',
-    cmd: 'pnpm glossary  (node scripts/check-glossary.mjs)',
+    cmd: 'node scripts/check-glossary.mjs',
     buildArgs: () => ['scripts/check-glossary.mjs'],
   },
   secrets: {
     label: 'Check secrets',
     hint: 'Scan repo & dirty files with gitleaks',
-    cmd: 'pnpm secrets   (node scripts/check-secrets.mjs)',
+    cmd: 'node scripts/check-secrets.mjs',
     buildArgs: () => ['scripts/check-secrets.mjs'],
   },
   'sync-manifest': {
     label: 'Sync browser manifest',
     hint: 'Fetch fingerprint-chromium releases',
-    cmd: 'pnpm sync:browser -- --dry-run',
+    cmd: 'node crates/browser/scripts/sync-manifest.mjs --dry-run',
     buildArgs: (opts = {}) =>
       opts.dryRun
         ? ['crates/browser/scripts/sync-manifest.mjs', '--dry-run']
@@ -139,7 +139,7 @@ const WIZARD_TASKS = {
   'db-reset': {
     label: 'Reset local DB',
     hint: 'Reset & seed local SQLite fixtures',
-    cmd: 'pnpm db:reset  (node scripts/db-reset.mjs)',
+    cmd: 'node scripts/db-reset.mjs',
     buildArgs: (opts = {}) => (opts.all ? ['scripts/db-reset.mjs', '--all', '--yes'] : ['scripts/db-reset.mjs']),
   },
 };
@@ -161,7 +161,7 @@ async function main() {
   }
 
   if (!process.stdin.isTTY || !process.stdout.isTTY) {
-    console.error('Interactive wizard requires a TTY. Run a script directly, e.g. `pnpm release -- --commands`.');
+    console.error('Interactive wizard requires a TTY. Run a script directly, e.g. `node scripts/releases.mjs --commands`.');
     return 1;
   }
 

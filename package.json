@@ -7,15 +7,7 @@
     "pnpm": ">=9.0.0"
   },
   "scripts": {
-    "check:env": "node scripts/doctor.mjs",
-    "db:reset": "node scripts/db-reset.mjs",
-    "glossary": "node scripts/check-glossary.mjs",
-    "local-ci": "node scripts/local-ci.mjs",
     "ops": "node scripts/wizard.mjs",
-    "release": "node scripts/releases.mjs",
-    "secrets": "node scripts/check-secrets.mjs",
-    "switch": "node scripts/switch.mjs",
-    "sync:browser": "node crates/browser/scripts/sync-manifest.mjs",
     "test": "node --test scripts/__tests__/*.test.mjs"
   },
   "devDependencies": {
