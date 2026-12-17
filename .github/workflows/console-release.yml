@@ -118,6 +118,7 @@ jobs:
         with:
           bot-token: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           chat-id: ${{ secrets.TELEGRAM_CHAT_ID || vars.TELEGRAM_CHAT_ID }}
+          announcement-chat-id: ${{ secrets.TELEGRAM_ANNOUNCEMENT_CHAT_ID || vars.TELEGRAM_ANNOUNCEMENT_CHAT_ID }}
           component: Operon Desktop
           tag: ${{ needs.build.outputs.tag || github.ref_name }}
           channel: ${{ needs.build.outputs.channel }}

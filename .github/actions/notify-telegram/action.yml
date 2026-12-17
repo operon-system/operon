@@ -6,8 +6,13 @@ inputs:
     description: 'Telegram Bot Token'
     required: true
   chat-id:
-    description: 'Telegram Chat or Channel ID'
-    required: true
+    description: 'Telegram Chat ID for CI/release notifications and failure alerts'
+    required: false
+    default: ''
+  announcement-chat-id:
+    description: 'Optional Telegram Chat ID for published release announcements'
+    required: false
+    default: ''
   component:
     description: 'Release target label (e.g. Operon CLI, Operon Desktop)'
     required: true
@@ -31,6 +36,7 @@ runs:
       env:
         TELEGRAM_BOT_TOKEN: ${{ inputs.bot-token }}
         TELEGRAM_CHAT_ID: ${{ inputs.chat-id }}
+        TELEGRAM_ANNOUNCEMENT_CHAT_ID: ${{ inputs.announcement-chat-id }}
         COMPONENT: ${{ inputs.component }}
         RELEASE_TAG: ${{ inputs.tag }}
         RELEASE_CHANNEL: ${{ inputs.channel }}
@@ -42,8 +48,8 @@ runs:
         RUN_ID: ${{ github.run_id }}
         SERVER_URL: ${{ github.server_url }}
       run: |
-        if [ -z "$TELEGRAM_BOT_TOKEN" ] || [ -z "$TELEGRAM_CHAT_ID" ]; then
-          echo "Telegram credentials (TELEGRAM_BOT_TOKEN / TELEGRAM_CHAT_ID) not configured; skipping notification."
+        if [ -z "$TELEGRAM_BOT_TOKEN" ] || { [ -z "$TELEGRAM_CHAT_ID" ] && [ -z "$TELEGRAM_ANNOUNCEMENT_CHAT_ID" ]; }; then
+          echo "Telegram credentials (TELEGRAM_BOT_TOKEN / chat ID) not configured; skipping notification."
           exit 0
         fi
 
@@ -89,18 +95,30 @@ runs:
           TEXT="❌ <b>Release Failed: ${SAFE_COMPONENT}</b>"$'\n\n'"📦 <b>Repo:</b> <a href=\"${SERVER_URL}/${REPO}\">${SAFE_REPO}</a>"$'\n'"⚙️ <b>Workflow:</b> ${SAFE_WORKFLOW}"$'\n'"🏷️ <b>Tag:</b> <code>${SAFE_TAG}</code>${CHANNEL_LINE}"$'\n'"🛑 <b>Failed stage:</b> <code>${SAFE_FAILED}</code>"$'\n'"👤 <b>Actor:</b> ${SAFE_ACTOR}"$'\n'"🔗 <a href=\"${RUN_URL}\">View Failed Run</a>"
         fi
 
-        HTTP_OUT=$(curl -sS -w "\n%{http_code}" -X POST \
-          "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage" \
-          -d "chat_id=${TELEGRAM_CHAT_ID}" \
-          --data-urlencode "text=${TEXT}" \
-          -d "parse_mode=HTML" \
-          -d "disable_web_page_preview=true" 2>/dev/null) || true
+        send_to_chat() {
+          local target_chat="$1"
+          local http_out http_code resp_body safe_body
+          http_out=$(curl -sS -w "\n%{http_code}" -X POST \
+            "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage" \
+            -d "chat_id=${target_chat}" \
+            --data-urlencode "text=${TEXT}" \
+            -d "parse_mode=HTML" \
+            -d "disable_web_page_preview=true" 2>/dev/null) || true
 
-        HTTP_CODE=$(printf '%s\n' "$HTTP_OUT" | tail -n 1)
-        RESP_BODY=$(printf '%s\n' "$HTTP_OUT" | sed '$d')
-        if [ "$HTTP_CODE" = "200" ]; then
-          echo "Telegram notification sent (HTTP 200)."
-        else
-          SAFE_BODY=$(printf '%s' "$RESP_BODY" | tr '\r\n' ' ')
-          echo "::warning::Telegram notification returned HTTP ${HTTP_CODE:-unknown}: ${SAFE_BODY}"
+          http_code=$(printf '%s\n' "$http_out" | tail -n 1)
+          resp_body=$(printf '%s\n' "$http_out" | sed '$d')
+          if [ "$http_code" = "200" ]; then
+            echo "Telegram notification sent to chat ${target_chat} (HTTP 200)."
+          else
+            safe_body=$(printf '%s' "$resp_body" | tr '\r\n' ' ')
+            echo "::warning::Telegram notification to chat ${target_chat} returned HTTP ${http_code:-unknown}: ${safe_body}"
+          fi
+        }
+
+        if [ -n "$TELEGRAM_CHAT_ID" ]; then
+          send_to_chat "$TELEGRAM_CHAT_ID"
+        fi
+
+        if [ "$STATUS" = "success" ] && [ -n "$TELEGRAM_ANNOUNCEMENT_CHAT_ID" ] && [ "$TELEGRAM_ANNOUNCEMENT_CHAT_ID" != "$TELEGRAM_CHAT_ID" ]; then
+          send_to_chat "$TELEGRAM_ANNOUNCEMENT_CHAT_ID"
         fi
