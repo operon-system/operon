@@ -87,5 +87,5 @@ test('interpolateRgb and renderSelectFrame build bounded animated selector frame
   const plain = lines.map((l) => stripAnsi(l));
   assert.ok(plain.some((l) => l.includes('Doctor') && l.includes('1')));
   assert.ok(plain.some((l) => l.includes('pnpm check:env')));
-  assert.ok(plain.at(-1).includes('Enter run'));
+  assert.ok(plain.at(-1).includes('Enter select'));
 });

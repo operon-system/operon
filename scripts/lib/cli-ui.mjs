@@ -8,17 +8,17 @@ import { S_BAR, S_BAR_END, S_BAR_START, cancel, confirm, isCI, isCancel, note, o
 
 const ANSI_REGEX = /\x1b\[[0-9;]*m/g;
 const BAR_GRADIENT = [
-  [56, 189, 248],
-  [45, 212, 191],
-  [52, 211, 153],
+  [100, 116, 139],
+  [148, 163, 184],
+  [125, 211, 252],
 ];
-const AURORA_STOPS = [
-  [56, 189, 248],
-  [129, 140, 248],
-  [192, 132, 252],
-  [45, 212, 191],
+const SPECULAR_STOPS = [
+  [100, 116, 139],
+  [203, 213, 225],
+  [248, 250, 252],
+  [125, 211, 252],
 ];
-const PULSE_GLYPHS = unicodeOr('✦', '*') === '✦' ? ['✦', '◆', '✧', '◆'] : ['>', '*', '+', '*'];
+const ORBIT_FRAMES = unicodeOr('◐', '*') === '◐' ? ['◐', '◓', '◑', '◒'] : ['|', '/', '-', '\\'];
 
 export const ICONS = {
   OK: unicodeOr('✓', '+'),
@@ -44,12 +44,14 @@ export function isInteractiveTTY() {
 
 export const palette = {
   bold: (s) => (isColorEnabled() ? `\x1b[1m${s}\x1b[0m` : s),
-  dim: (s) => (isColorEnabled() ? `\x1b[90m${s}\x1b[0m` : s),
-  cyan: (s) => (isColorEnabled() ? `\x1b[38;2;56;189;248m${s}\x1b[0m` : s),
-  green: (s) => (isColorEnabled() ? `\x1b[38;2;52;211;153m${s}\x1b[0m` : s),
-  amber: (s) => (isColorEnabled() ? `\x1b[38;2;251;191;36m${s}\x1b[0m` : s),
-  red: (s) => (isColorEnabled() ? `\x1b[38;2;248;113;113m${s}\x1b[0m` : s),
-  badge: (s) => (isColorEnabled() ? `\x1b[1;38;2;15;23;42;48;2;56;189;248m${s}\x1b[0m` : s),
+  dim: (s) => (isColorEnabled() ? `\x1b[38;2;100;116;139m${s}\x1b[0m` : s),
+  silver: (s) => (isColorEnabled() ? `\x1b[38;2;203;213;225m${s}\x1b[0m` : s),
+  white: (s) => (isColorEnabled() ? `\x1b[1;38;2;248;250;252m${s}\x1b[0m` : s),
+  cyan: (s) => (isColorEnabled() ? `\x1b[38;2;125;211;252m${s}\x1b[0m` : s),
+  green: (s) => (isColorEnabled() ? `\x1b[38;2;110;231;183m${s}\x1b[0m` : s),
+  amber: (s) => (isColorEnabled() ? `\x1b[38;2;252;211;77m${s}\x1b[0m` : s),
+  red: (s) => (isColorEnabled() ? `\x1b[38;2;252;165;165m${s}\x1b[0m` : s),
+  badge: (s) => (isColorEnabled() ? `\x1b[1;38;2;248;250;252m${s}\x1b[0m` : s),
 };
 
 export function isMain(metaUrl) {
@@ -84,35 +86,43 @@ export function interpolateRgb(stops, t) {
 }
 
 /**
- * Render per-character Aurora gradient text shifted by phase for smooth terminal shimmer.
+ * Render restrained monochrome-to-ice specular light sweep across text.
  */
-export function renderShimmerText(text, phase = 0, { bold = true, stops = AURORA_STOPS } = {}) {
+export function renderShimmerText(text, phase = 0, { bold = true, stops = SPECULAR_STOPS } = {}) {
   if (!isColorEnabled()) return text;
   const len = Math.max(1, text.length);
   const prefix = bold ? '\x1b[1;' : '\x1b[';
   let out = '';
   for (let i = 0; i < text.length; i += 1) {
-    const wave = (Math.sin((i / len) * Math.PI * 2 - phase) + 1) / 2;
+    const wave = Math.pow((Math.sin((i / len) * Math.PI * 1.5 - phase) + 1) / 2, 2);
     const [r, g, b] = interpolateRgb(stops, wave);
     out += `${prefix}38;2;${r};${g};${b}m${text[i]}`;
   }
   return `${out}\x1b[0m`;
 }
 
-export async function animateBanner(tag, subtitle = '', { frames = 8, intervalMs = 40 } = {}) {
+export async function animateBanner(tag, subtitle = '', { frames = 10, intervalMs = 32 } = {}) {
   if (!isInteractiveTTY()) {
     badgeHeader(tag, subtitle);
     return;
   }
-  const star = unicodeOr('✦', '*');
-  const title = `${star} OPERON ${tag.toUpperCase()}`;
-  const sub = subtitle ? `  ${palette.dim(subtitle)}` : '';
+  const title = `OPERON ${tag.toUpperCase()}`;
+  const mark = unicodeOr('◆', '*');
+  const maxRule = Math.min(48, Math.max(24, title.length + subtitle.length + 6));
   process.stdout.write('\n\x1b[?25l');
   try {
     for (let f = 0; f < frames; f += 1) {
+      const progress = (f + 1) / frames;
       const prefix = f === 0 ? '' : '\x1b[2A\x1b[0J';
-      const glow = renderShimmerText(title, (f / frames) * Math.PI * 2);
-      process.stdout.write(`${prefix}${palette.dim(S_BAR_START)}  ${glow}${sub}\n${palette.dim(S_BAR)}\n`);
+      const glow =
+        f === frames - 1
+          ? `${palette.cyan(mark)}  ${palette.white(title)}`
+          : `${palette.cyan(mark)}  ${renderShimmerText(title, progress * Math.PI * 2.2)}`;
+      const subTone = progress > 0.6 ? palette.dim(subtitle) : '';
+      const sub = subtitle && subTone ? `  ${subTone}` : '';
+      const ruleLen = Math.round(maxRule * Math.min(1, progress * 1.25));
+      const rule = palette.dim(ICONS.BAR_EMPTY.repeat(ruleLen));
+      process.stdout.write(`${prefix}${palette.dim(S_BAR_START)}  ${glow}${sub}\n${palette.dim(S_BAR)}  ${rule}\n`);
       if (f < frames - 1) await delay(intervalMs);
     }
   } finally {
@@ -122,9 +132,10 @@ export async function animateBanner(tag, subtitle = '', { frames = 8, intervalMs
 
 export function badgeHeader(tag, subtitle = '') {
   if (isInteractiveTTY()) {
-    const sub = subtitle ? ` ${palette.dim(subtitle)}` : '';
+    const mark = palette.cyan(unicodeOr('◆', '*'));
+    const sub = subtitle ? `  ${palette.dim(subtitle)}` : '';
     process.stdout.write(
-      `\n${palette.dim(S_BAR_START)}  ${palette.badge(` OPERON ${tag.toUpperCase()} `)}${sub}\n${palette.dim(S_BAR)}\n`,
+      `\n${palette.dim(S_BAR_START)}  ${mark}  ${palette.badge(`OPERON ${tag.toUpperCase()}`)}${sub}\n${palette.dim(S_BAR)}\n`,
     );
     return;
   }
@@ -324,18 +335,27 @@ export function renderTable(headers, rows, { indent = '  ' } = {}) {
 }
 
 /**
- * Pure frame renderer for the animated Antigravity-style interactive selector.
+ * Pure frame renderer for a restrained, animated minimal interactive selector.
  */
 export function renderSelectFrame({ message, options, cursor, frameIdx = 0, maxCols = 100 }) {
   const rail = `${palette.dim(S_BAR)}  `;
-  const phase = frameIdx * 0.45;
-  const activeGlyph = PULSE_GLYPHS[frameIdx % PULSE_GLYPHS.length];
-  const [ar, ag, ab] = interpolateRgb(AURORA_STOPS, (Math.sin(phase) + 1) / 2);
-  const pulseRgb = (s) => (isColorEnabled() ? `\x1b[1;38;2;${ar};${ag};${ab}m${s}\x1b[0m` : s);
+  const activeBeam = `${palette.cyan(unicodeOr('▍', '>'))}  `;
+  const orbit = palette.cyan(ORBIT_FRAMES[frameIdx % ORBIT_FRAMES.length]);
+  const breath = (Math.sin(frameIdx * 0.4) + 1) / 2;
+  const [cr, cg, cb] = interpolateRgb(
+    [
+      [148, 163, 184],
+      [125, 211, 252],
+    ],
+    breath,
+  );
+  const pointer = isColorEnabled()
+    ? `\x1b[1;38;2;${cr};${cg};${cb}m${unicodeOr('▸', '>')}\x1b[0m`
+    : '>';
 
   const labelWidth = Math.min(24, Math.max(14, ...options.map((o) => String(o.label ?? o.value).length + 1)));
   const hintBudget = Math.max(14, maxCols - labelWidth - 15);
-  const lines = [`${rail}${pulseRgb(activeGlyph)}  ${palette.bold(message)}`];
+  const lines = [`${rail}${orbit}  ${palette.white(message)}`];
 
   options.forEach((opt, idx) => {
     const selected = idx === cursor;
@@ -343,12 +363,9 @@ export function renderSelectFrame({ message, options, cursor, frameIdx = 0, maxC
     const num = idx < 9 ? `${idx + 1}` : ' ';
     const hint = opt.hint ? truncateText(opt.hint, hintBudget) : '';
     if (selected) {
-      const tag = renderShimmerText(`${unicodeOr('▸', '>')} ${num}`, phase);
-      const styledLabel = isColorEnabled()
-        ? `\x1b[1;38;2;241;245;249m${label.padEnd(labelWidth)}\x1b[0m`
-        : label.padEnd(labelWidth);
-      const styledHint = hint ? palette.cyan(hint) : '';
-      lines.push(`${rail}${tag} ${styledLabel} ${styledHint}`);
+      const styledLabel = palette.white(label.padEnd(labelWidth));
+      const styledHint = hint ? palette.silver(hint) : '';
+      lines.push(`${activeBeam}  ${pointer} ${palette.silver(num)} ${styledLabel} ${styledHint}`);
     } else {
       const numCol = palette.dim(`  ${num}`);
       const styledLabel = palette.dim(label.padEnd(labelWidth));
@@ -358,12 +375,12 @@ export function renderSelectFrame({ message, options, cursor, frameIdx = 0, maxC
   });
 
   const active = options[cursor];
-  const preview = active?.cmd ? `${unicodeOr('›', '>')} ${active.cmd}` : active?.hint || '';
+  const preview = active?.cmd ? `$ ${active.cmd}` : active?.hint || '';
   if (preview) {
     lines.push(`${palette.dim(S_BAR)}`);
-    lines.push(`${rail}${pulseRgb(unicodeOr('›', '>'))}  ${palette.dim(truncateText(preview, maxCols - 8))}`);
+    lines.push(`${rail}${palette.silver(truncateText(preview, maxCols - 6))}`);
   }
-  const controls = '↑↓ move · 1-9 jump · Enter run · Esc cancel';
+  const controls = '↑↓ move · 1-9 run · Enter select · Esc cancel';
   lines.push(`${palette.dim(S_BAR_END)}  ${palette.dim(truncateText(controls, maxCols - 6))}`);
   return lines;
 }
