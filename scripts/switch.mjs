@@ -10,6 +10,7 @@ import {
   outroSummary,
   palette,
   parseCliArgs,
+  promptSelect,
   stepLine,
   withSpinner,
 } from './lib/cli-ui.mjs';
@@ -203,17 +204,32 @@ async function main() {
     return 0;
   }
 
-  const cmd = parsed.positionals[0] || 'status';
+  let cmd = parsed.positionals[0];
+  let shouldBuild = parsed.flags.has('--build');
   if (parsed.positionals.length > 1) {
     throw new Error(`Unexpected argument '${parsed.positionals[1]}'.\n${HELP}`);
   }
   const paths = resolveSwitchPaths();
-  badgeHeader('SWITCH', `${cmd} · ${paths.binDir}`);
+
+  if (!cmd && !shouldBuild && isInteractiveTTY() && process.stdin.isTTY) {
+    badgeHeader('SWITCH', paths.binDir);
+    const choice = await promptSelect('Switch opn binary mode:', [
+      { value: 'status', label: 'status', hint: 'Show active ~/.operon/bin/opn mode' },
+      { value: 'dev-build', label: 'dev --build', hint: 'Build debug CLI and switch' },
+      { value: 'dev', label: 'dev', hint: 'Switch to existing debug CLI' },
+      { value: 'release', label: 'release', hint: 'Switch to release binary' },
+    ]);
+    cmd = choice === 'dev-build' ? 'dev' : choice;
+    shouldBuild = choice === 'dev-build';
+  } else {
+    cmd = cmd || 'status';
+    badgeHeader('SWITCH', `${cmd} · ${paths.binDir}`);
+  }
 
   if (cmd === 'status') {
     showStatus(paths);
   } else if (cmd === 'dev') {
-    await switchToDev(parsed.flags.has('--build'), paths);
+    await switchToDev(shouldBuild, paths);
   } else if (cmd === 'release' || cmd === 'prod') {
     await switchToRelease(paths);
   } else {

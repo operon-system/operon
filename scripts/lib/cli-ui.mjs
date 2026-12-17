@@ -2,7 +2,7 @@ import path from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { S_BAR, S_BAR_START, isCI, note, outro, spinner, unicodeOr } from '@clack/prompts';
+import { S_BAR, S_BAR_START, cancel, confirm, isCI, isCancel, note, outro, select, spinner, unicodeOr } from '@clack/prompts';
 
 const ANSI_REGEX = /\x1b\[[0-9;]*m/g;
 const BAR_GRADIENT = [
@@ -261,6 +261,24 @@ export function renderTable(headers, rows, { indent = '  ' } = {}) {
     `${rail}${ruleLine}`,
     ...body.map((line) => `${rail}${line}`),
   ].join('\n');
+}
+
+export async function promptSelect(message, options) {
+  const value = await select({ message, options });
+  if (isCancel(value)) {
+    cancel('Operation cancelled.');
+    process.exit(0);
+  }
+  return value;
+}
+
+export async function promptConfirm(message, initialValue = false) {
+  const value = await confirm({ message, initialValue });
+  if (isCancel(value)) {
+    cancel('Operation cancelled.');
+    process.exit(0);
+  }
+  return value;
 }
 
 export function outroSummary({ ok = 0, warn = 0, fail = 0, totalMs, noteLines = [], noteTitle = 'Notes' }) {

@@ -18,6 +18,7 @@ import {
   outroSummary,
   palette,
   parseCliArgs,
+  promptSelect,
   renderTable,
   stepLine,
 } from './lib/cli-ui.mjs';
@@ -232,12 +233,12 @@ async function runSuite({ name, steps, cwd, env, useCache, runStream, store, sui
   return { name, code: failedCode, seconds: total, cached: false, logPath };
 }
 
-function showLogs(store) {
+function showLogs(store, showHeader = true) {
   const files = store.listLogFiles();
   if (!files.length) return console.log(`No ci-*.log files found in ${store.logsDir}.`);
 
   if (isInteractiveTTY()) {
-    badgeHeader('CI LOGS', store.logsDir);
+    if (showHeader) badgeHeader('CI LOGS', store.logsDir);
     const rows = files.map((file) => {
       const lines = fs.readFileSync(path.join(store.logsDir, file), 'utf8').split(/\r?\n/).filter(Boolean);
       const summaryLines = lines.filter((l) => l.startsWith('[PASS]') || l.startsWith('[FAIL'));
@@ -341,11 +342,28 @@ async function main() {
 
   const workflowFlag = parsed.values['--workflow'] ?? null;
   const jobFlag = parsed.values['--job'] ?? null;
-  const target = parsed.positionals[0];
+  let target = parsed.positionals[0];
+  let headerShown = false;
   const store = createCiStore();
 
+  if (!target && !workflowFlag && isInteractiveTTY() && process.stdin.isTTY) {
+    badgeHeader('LOCAL CI', 'Interactive Suite Selector');
+    headerShown = true;
+    target = await promptSelect('Select CI suite:', [
+      { value: 'all', label: 'all', hint: 'secrets + glossary + core + console + vscode + docker' },
+      { value: 'core', label: 'core', hint: 'cargo fmt, clippy, test' },
+      { value: 'console', label: 'console', hint: 'type, lint, unit, build' },
+      { value: 'glossary', label: 'glossary', hint: 'GLOSSARY.json check' },
+      { value: 'secrets', label: 'secrets', hint: 'gitleaks secret scan' },
+      { value: 'docker', label: 'docker', hint: 'docker compose config' },
+      { value: 'vscode', label: 'vscode', hint: 'extension typecheck/build/test' },
+      { value: 'logs', label: 'logs', hint: 'Summarize ~/.operon/logs/ci' },
+      { value: 'scan', label: 'scan', hint: 'Inspect parsed GitHub workflows JSON' },
+    ]);
+  }
+
   if (target === 'logs') {
-    showLogs(store);
+    showLogs(store, !headerShown);
     return 0;
   }
   const scannedWorkflows = scanGithubWorkflows(ROOT);
@@ -364,7 +382,7 @@ async function main() {
   }
 
   const { meta, executionPlan } = built;
-  if (isInteractiveTTY()) {
+  if (isInteractiveTTY() && !headerShown) {
     badgeHeader('LOCAL CI', `${meta.title}${useCache ? '' : ' (no-cache)'}`);
   }
 

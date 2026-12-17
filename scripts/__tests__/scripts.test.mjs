@@ -73,3 +73,19 @@ for (const script of [
     assert.match(badRes.stderr, /Unknown option/);
   });
 }
+
+test('non-TTY local-ci with no args fails fast with usage and switch defaults to status', () => {
+  const ciRes = spawnSync(process.execPath, [path.join(ROOT, 'scripts/local-ci.mjs')], {
+    cwd: ROOT,
+    encoding: 'utf8',
+  });
+  assert.equal(ciRes.status, 2);
+  assert.match(ciRes.stderr, /Usage:/);
+
+  const swRes = spawnSync(process.execPath, [path.join(ROOT, 'scripts/switch.mjs')], {
+    cwd: ROOT,
+    encoding: 'utf8',
+  });
+  assert.equal(swRes.status, 0);
+  assert.match(swRes.stdout, /mode:/);
+});

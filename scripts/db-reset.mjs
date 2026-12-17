@@ -1,13 +1,14 @@
 #!/usr/bin/env node
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
-import { cancel, confirm, isCancel } from '@clack/prompts';
 import {
   badgeHeader,
   isInteractiveTTY,
   isMain,
   outroSummary,
   parseCliArgs,
+  promptConfirm,
+  promptSelect,
   stepLine,
 } from './lib/cli-ui.mjs';
 import { ROOT, isOperonProcessRunning } from './lib/exec.mjs';
@@ -34,24 +35,33 @@ async function main() {
   }
 
   const workspaceId = parsed.values['--workspace'] ?? parsed.values['-w'] ?? '';
-  const clearAll = parsed.flags.has('--all');
+  let clearAll = parsed.flags.has('--all');
   const skipPrompt = parsed.flags.has('-y') || parsed.flags.has('--yes');
+  const noArgs = process.argv.slice(2).length === 0;
 
   badgeHeader('DB RESET', clearAll ? 'All workspaces' : workspaceId || 'Active local workspace');
 
-  if (isOperonProcessRunning()) {
-    stepLine('WARN', 'gateway', 'Running opn process detected; SQLite may report locked if busy.');
-  }
-
-  if (clearAll && !skipPrompt && isInteractiveTTY()) {
-    const ok = await confirm({
-      message: 'Clear ALL local workspaces before seeding fixtures?',
-      initialValue: false,
-    });
-    if (isCancel(ok) || !ok) {
-      cancel('DB reset cancelled.');
+  if (noArgs && isInteractiveTTY() && process.stdin.isTTY) {
+    const scope = await promptSelect('Select SQLite reset scope:', [
+      { value: 'active', label: 'Active workspace only' },
+      { value: 'all', label: 'All workspaces (--all)' },
+    ]);
+    clearAll = scope === 'all';
+    const ok = await promptConfirm('Reset local SQLite tables and seed fixtures?', false);
+    if (!ok) {
+      outroSummary({ warn: 1, noteLines: ['DB reset skipped.'], noteTitle: 'Cancelled' });
       return 0;
     }
+  } else if (clearAll && !skipPrompt && isInteractiveTTY() && process.stdin.isTTY) {
+    const ok = await promptConfirm('Clear ALL local workspaces before seeding fixtures?', false);
+    if (!ok) {
+      outroSummary({ warn: 1, noteLines: ['DB reset cancelled.'], noteTitle: 'Cancelled' });
+      return 0;
+    }
+  }
+
+  if (isOperonProcessRunning()) {
+    stepLine('WARN', 'gateway', 'Running opn process detected; SQLite may report locked if busy.');
   }
 
   const cargoArgs = ['run', '--manifest-path', path.join(ROOT, 'Cargo.toml'), '-p', 'operon', '--example', 'db_reset', '--'];
