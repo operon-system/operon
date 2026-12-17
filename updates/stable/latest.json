@@ -1,11 +1,11 @@
 {
-  "version": "5.8.1",
-  "notes": "Operon 5.8.1. See the GitHub release for changes.",
-  "pub_date": "2026-12-16T02:58:16.919Z",
+  "version": "5.8.4",
+  "notes": "Operon 5.8.4. See the GitHub release for changes.",
+  "pub_date": "2026-12-17T07:00:24.674Z",
   "platforms": {
     "windows-x86_64": {
-      "url": "https://github.com/operon-system/operon/releases/download/console-v5.8.1/Operon-5.8.1-windows-x86_64-setup.exe",
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVRY1pOc1Z6c0UwMTZpSkFHdm9FNXhKN09rcUQ4K0RCSi9URmZ1VjdxSlM2UmFpcnIwTlRNTVVRZCtOKzhhWXh6ZHV1RFBkWTRqeTQ3NG94RXFiaHRFemRkZ2JZWmtvakFBPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3MzkwMTc1CWZpbGU6T3Blcm9uXzUuOC4xX3g2NC1zZXR1cC5leGUJdmVyc2lvbjo1LjguMQpmckl4VThVRlNBVm5BdlVvRzhYUmxWNitTcmc4cGJvV24zK2NLRmxxQzIxdm84bUZFTzJKSkxqN0tCUWRRSHlla2oxSkRRblhrNFVVWFpEeHluMEtBUT09Cg=="
+      "url": "https://github.com/operon-system/operon/releases/download/console-v5.8.4/Operon-5.8.4-windows-x86_64-setup.exe",
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVRY1pOc1Z6c0UwMStuUHZGNzhJU2FmNGtoYVNoZDMvRzl1S0Jadk1va2dSbkJMYmFMVEZDbEVwWGx1RklsSjJTaGNtSjZzd0cwaXN0VnRmTDRIVWlRVUZTVGdyeGhoeFFJPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3NDkxMTkxCWZpbGU6T3Blcm9uXzUuOC40X3g2NC1zZXR1cC5leGUJdmVyc2lvbjo1LjguNApkM016VUhNbzRSaFI3K0x2bzJmaVBmbXpkcjArdEM2b0ZtdjJlM0ExTUI2dG03T09MMjBEcjYyK0xxbVUvWUV2OXl4bXkrMnJBcWlQSUorUkN6RzZEdz09Cg=="
     }
   }
 }

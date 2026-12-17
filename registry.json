@@ -3,8 +3,8 @@
   "product": "operon-console",
   "channels": {
     "stable": {
-      "tag": "console-v5.8.1",
-      "updatedAt": "2026-12-16T03:05:14.321Z",
+      "tag": "console-v5.8.4",
+      "updatedAt": "2026-12-17T07:08:22.887Z",
       "updatedBy": "tuquet"
     },
     "nightly": {
@@ -154,6 +154,59 @@
           }
         }
       }
+    },
+    "console-v5.8.4": {
+      "version": "5.8.4",
+      "channel": "stable",
+      "status": "published",
+      "githubReleaseId": 485965422,
+      "publishedAt": "2026-12-17T07:08:21Z",
+      "source": {
+        "consoleCommit": "f281cbd2dd884252d13268ba9e26486d19a53204",
+        "operonCommit": "ea4d200fd92f5b2e06046dd4cfdfe1e4f39e72ab"
+      },
+      "manifestUrl": "https://github.com/operon-system/operon/releases/download/console-v5.8.4/release-manifest.json",
+      "artifacts": [
+        {
+          "name": "Operon-5.8.4-windows-x86_64-setup.exe",
+          "kind": "installer",
+          "platform": "windows-x86_64",
+          "size": 5866105,
+          "sha256": "e493f909b9f47d07bf9b25529e1e8573ef0c71e95f9239c40abb05ccf9524222",
+          "url": "https://github.com/operon-system/operon/releases/download/console-v5.8.4/Operon-5.8.4-windows-x86_64-setup.exe",
+          "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVRY1pOc1Z6c0UwMStuUHZGNzhJU2FmNGtoYVNoZDMvRzl1S0Jadk1va2dSbkJMYmFMVEZDbEVwWGx1RklsSjJTaGNtSjZzd0cwaXN0VnRmTDRIVWlRVUZTVGdyeGhoeFFJPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3NDkxMTkxCWZpbGU6T3Blcm9uXzUuOC40X3g2NC1zZXR1cC5leGUJdmVyc2lvbjo1LjguNApkM016VUhNbzRSaFI3K0x2bzJmaVBmbXpkcjArdEM2b0ZtdjJlM0ExTUI2dG03T09MMjBEcjYyK0xxbVUvWUV2OXl4bXkrMnJBcWlQSUorUkN6RzZEdz09Cg==",
+          "githubAssetId": 894521423
+        },
+        {
+          "name": "Operon-5.8.4-windows-x86_64-portable.zip",
+          "kind": "portable",
+          "platform": "windows-x86_64",
+          "size": 7120851,
+          "sha256": "11dcd0e8fb436b627c5e6e75f1052cda1d4a79532d3baa6ccd05c64328f4a41c",
+          "url": "https://github.com/operon-system/operon/releases/download/console-v5.8.4/Operon-5.8.4-windows-x86_64-portable.zip",
+          "githubAssetId": 894521356
+        },
+        {
+          "name": "Operon-5.8.4-web.zip",
+          "kind": "web",
+          "platform": "any",
+          "size": 2607417,
+          "sha256": "7c2d753946955ede9ba78876ab257454b4bdbb6b1d8f61ee16cae2ff88ec7d6a",
+          "url": "https://github.com/operon-system/operon/releases/download/console-v5.8.4/Operon-5.8.4-web.zip",
+          "githubAssetId": 894521305
+        }
+      ],
+      "updater": {
+        "version": "5.8.4",
+        "notes": "Operon 5.8.4. See the GitHub release for changes.",
+        "pub_date": "2026-12-17T07:00:24.674Z",
+        "platforms": {
+          "windows-x86_64": {
+            "url": "https://github.com/operon-system/operon/releases/download/console-v5.8.4/Operon-5.8.4-windows-x86_64-setup.exe",
+            "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVRY1pOc1Z6c0UwMStuUHZGNzhJU2FmNGtoYVNoZDMvRzl1S0Jadk1va2dSbkJMYmFMVEZDbEVwWGx1RklsSjJTaGNtSjZzd0cwaXN0VnRmTDRIVWlRVUZTVGdyeGhoeFFJPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3NDkxMTkxCWZpbGU6T3Blcm9uXzUuOC40X3g2NC1zZXR1cC5leGUJdmVyc2lvbjo1LjguNApkM016VUhNbzRSaFI3K0x2bzJmaVBmbXpkcjArdEM2b0ZtdjJlM0ExTUI2dG03T09MMjBEcjYyK0xxbVUvWUV2OXl4bXkrMnJBcWlQSUorUkN6RzZEdz09Cg=="
+          }
+        }
+      }
     }
   },
   "history": [
@@ -201,6 +254,21 @@
       "action": "promote",
       "channel": "stable",
       "tag": "console-v5.8.1"
+    },
+    {
+      "at": "2026-12-17T07:08:22.887Z",
+      "actor": "tuquet",
+      "runUrl": "https://github.com/operon-system/operon/actions/runs/49995244441",
+      "action": "register",
+      "tag": "console-v5.8.4"
+    },
+    {
+      "at": "2026-12-17T07:08:22.887Z",
+      "actor": "tuquet",
+      "runUrl": "https://github.com/operon-system/operon/actions/runs/49995244441",
+      "action": "promote",
+      "channel": "stable",
+      "tag": "console-v5.8.4"
     }
   ]
 }
