@@ -1,8 +1,10 @@
 import path from 'node:path';
 import { performance } from 'node:perf_hooks';
+import readline from 'node:readline';
+import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { S_BAR, S_BAR_START, cancel, confirm, isCI, isCancel, note, outro, select, spinner, unicodeOr } from '@clack/prompts';
+import { S_BAR, S_BAR_END, S_BAR_START, cancel, confirm, isCI, isCancel, note, outro, select, spinner, unicodeOr } from '@clack/prompts';
 
 const ANSI_REGEX = /\x1b\[[0-9;]*m/g;
 const BAR_GRADIENT = [
@@ -10,6 +12,13 @@ const BAR_GRADIENT = [
   [45, 212, 191],
   [52, 211, 153],
 ];
+const AURORA_STOPS = [
+  [56, 189, 248],
+  [129, 140, 248],
+  [192, 132, 252],
+  [45, 212, 191],
+];
+const PULSE_GLYPHS = unicodeOr('✦', '*') === '✦' ? ['✦', '◆', '✧', '◆'] : ['>', '*', '+', '*'];
 
 export const ICONS = {
   OK: unicodeOr('✓', '+'),
@@ -58,6 +67,57 @@ export function truncateText(text, maxLen) {
 
 export function formatDuration(ms) {
   return ms >= 1000 ? `${(ms / 1000).toFixed(2)}s` : `${Math.round(ms)}ms`;
+}
+
+export function interpolateRgb(stops, t) {
+  const clamped = Math.max(0, Math.min(1, t));
+  const scaled = clamped * (stops.length - 1);
+  const idx = Math.min(stops.length - 2, Math.floor(scaled));
+  const frac = scaled - idx;
+  const [r1, g1, b1] = stops[idx];
+  const [r2, g2, b2] = stops[idx + 1];
+  return [
+    Math.round(r1 + (r2 - r1) * frac),
+    Math.round(g1 + (g2 - g1) * frac),
+    Math.round(b1 + (b2 - b1) * frac),
+  ];
+}
+
+/**
+ * Render per-character Aurora gradient text shifted by phase for smooth terminal shimmer.
+ */
+export function renderShimmerText(text, phase = 0, { bold = true, stops = AURORA_STOPS } = {}) {
+  if (!isColorEnabled()) return text;
+  const len = Math.max(1, text.length);
+  const prefix = bold ? '\x1b[1;' : '\x1b[';
+  let out = '';
+  for (let i = 0; i < text.length; i += 1) {
+    const wave = (Math.sin((i / len) * Math.PI * 2 - phase) + 1) / 2;
+    const [r, g, b] = interpolateRgb(stops, wave);
+    out += `${prefix}38;2;${r};${g};${b}m${text[i]}`;
+  }
+  return `${out}\x1b[0m`;
+}
+
+export async function animateBanner(tag, subtitle = '', { frames = 8, intervalMs = 40 } = {}) {
+  if (!isInteractiveTTY()) {
+    badgeHeader(tag, subtitle);
+    return;
+  }
+  const star = unicodeOr('✦', '*');
+  const title = `${star} OPERON ${tag.toUpperCase()}`;
+  const sub = subtitle ? `  ${palette.dim(subtitle)}` : '';
+  process.stdout.write('\n\x1b[?25l');
+  try {
+    for (let f = 0; f < frames; f += 1) {
+      const prefix = f === 0 ? '' : '\x1b[2A\x1b[0J';
+      const glow = renderShimmerText(title, (f / frames) * Math.PI * 2);
+      process.stdout.write(`${prefix}${palette.dim(S_BAR_START)}  ${glow}${sub}\n${palette.dim(S_BAR)}\n`);
+      if (f < frames - 1) await delay(intervalMs);
+    }
+  } finally {
+    process.stdout.write('\x1b[?25h');
+  }
 }
 
 export function badgeHeader(tag, subtitle = '') {
@@ -263,13 +323,141 @@ export function renderTable(headers, rows, { indent = '  ' } = {}) {
   ].join('\n');
 }
 
-export async function promptSelect(message, options) {
-  const value = await select({ message, options });
-  if (isCancel(value)) {
-    cancel('Operation cancelled.');
-    process.exit(0);
+/**
+ * Pure frame renderer for the animated Antigravity-style interactive selector.
+ */
+export function renderSelectFrame({ message, options, cursor, frameIdx = 0, maxCols = 100 }) {
+  const rail = `${palette.dim(S_BAR)}  `;
+  const phase = frameIdx * 0.45;
+  const activeGlyph = PULSE_GLYPHS[frameIdx % PULSE_GLYPHS.length];
+  const [ar, ag, ab] = interpolateRgb(AURORA_STOPS, (Math.sin(phase) + 1) / 2);
+  const pulseRgb = (s) => (isColorEnabled() ? `\x1b[1;38;2;${ar};${ag};${ab}m${s}\x1b[0m` : s);
+
+  const labelWidth = Math.min(24, Math.max(14, ...options.map((o) => String(o.label ?? o.value).length + 1)));
+  const hintBudget = Math.max(14, maxCols - labelWidth - 15);
+  const lines = [`${rail}${pulseRgb(activeGlyph)}  ${palette.bold(message)}`];
+
+  options.forEach((opt, idx) => {
+    const selected = idx === cursor;
+    const label = String(opt.label ?? opt.value);
+    const num = idx < 9 ? `${idx + 1}` : ' ';
+    const hint = opt.hint ? truncateText(opt.hint, hintBudget) : '';
+    if (selected) {
+      const tag = renderShimmerText(`${unicodeOr('▸', '>')} ${num}`, phase);
+      const styledLabel = isColorEnabled()
+        ? `\x1b[1;38;2;241;245;249m${label.padEnd(labelWidth)}\x1b[0m`
+        : label.padEnd(labelWidth);
+      const styledHint = hint ? palette.cyan(hint) : '';
+      lines.push(`${rail}${tag} ${styledLabel} ${styledHint}`);
+    } else {
+      const numCol = palette.dim(`  ${num}`);
+      const styledLabel = palette.dim(label.padEnd(labelWidth));
+      const styledHint = hint ? palette.dim(hint) : '';
+      lines.push(`${rail}${numCol} ${styledLabel} ${styledHint}`);
+    }
+  });
+
+  const active = options[cursor];
+  const preview = active?.cmd ? `${unicodeOr('›', '>')} ${active.cmd}` : active?.hint || '';
+  if (preview) {
+    lines.push(`${palette.dim(S_BAR)}`);
+    lines.push(`${rail}${pulseRgb(unicodeOr('›', '>'))}  ${palette.dim(truncateText(preview, maxCols - 8))}`);
   }
-  return value;
+  const controls = '↑↓ move · 1-9 jump · Enter run · Esc cancel';
+  lines.push(`${palette.dim(S_BAR_END)}  ${palette.dim(truncateText(controls, maxCols - 6))}`);
+  return lines;
+}
+
+export async function promptSelect(message, options) {
+  if (!isInteractiveTTY() || !process.stdin.isTTY) {
+    const value = await select({ message, options });
+    if (isCancel(value)) {
+      cancel('Operation cancelled.');
+      process.exit(0);
+    }
+    return value;
+  }
+
+  let cursor = 0;
+  let frameIdx = 0;
+  let renderedLines = 0;
+
+  const paint = () => {
+    const maxCols = Math.max(60, (process.stdout.columns || 100) - 1);
+    const lines = renderSelectFrame({ message, options, cursor, frameIdx, maxCols });
+    const moveUp = renderedLines > 0 ? `\x1b[${renderedLines}A\x1b[0J` : '';
+    process.stdout.write(`${moveUp}${lines.join('\n')}\n`);
+    renderedLines = lines.length;
+  };
+
+  readline.emitKeypressEvents(process.stdin);
+  const prevRaw = process.stdin.isRaw;
+  process.stdin.setRawMode(true);
+  process.stdin.resume();
+  process.stdout.write('\x1b[?25l');
+
+  return await new Promise((resolve) => {
+    let timer = null;
+    const cleanup = () => {
+      if (timer) clearInterval(timer);
+      process.stdin.removeListener('keypress', onKeypress);
+      if (process.stdin.isTTY) process.stdin.setRawMode(Boolean(prevRaw));
+      process.stdin.pause();
+      process.stdout.write('\x1b[?25h');
+    };
+
+    const finish = (cancelled, chosen) => {
+      cleanup();
+      const moveUp = renderedLines > 0 ? `\x1b[${renderedLines}A\x1b[0J` : '';
+      if (cancelled) {
+        process.stdout.write(`${moveUp}${palette.dim(S_BAR)}  ${palette.amber(ICONS.WARN)}  Cancelled.\n`);
+        cancel('Operation cancelled.');
+        process.exit(0);
+      }
+      process.stdout.write(
+        `${moveUp}${palette.dim(S_BAR)}  ${palette.green(ICONS.OK)}  ${palette.bold(message)}  ${palette.cyan(String(chosen.label ?? chosen.value))}\n`,
+      );
+      resolve(chosen.value);
+    };
+
+    const onKeypress = (str, key = {}) => {
+      if (key.ctrl && key.name === 'c') return finish(true);
+      if (key.name === 'escape' || str === 'q') return finish(true);
+      if (key.name === 'up' || str === 'k') {
+        cursor = (cursor - 1 + options.length) % options.length;
+        return paint();
+      }
+      if (key.name === 'down' || str === 'j') {
+        cursor = (cursor + 1) % options.length;
+        return paint();
+      }
+      if (key.name === 'home') {
+        cursor = 0;
+        return paint();
+      }
+      if (key.name === 'end') {
+        cursor = options.length - 1;
+        return paint();
+      }
+      if (key.name === 'return' || key.name === 'enter') {
+        return finish(false, options[cursor]);
+      }
+      if (/^[1-9]$/.test(str || '')) {
+        const idx = Number(str) - 1;
+        if (idx < options.length) {
+          cursor = idx;
+          return finish(false, options[idx]);
+        }
+      }
+    };
+
+    paint();
+    timer = setInterval(() => {
+      frameIdx += 1;
+      paint();
+    }, 85);
+    process.stdin.on('keypress', onKeypress);
+  });
 }
 
 export async function promptConfirm(message, initialValue = false) {

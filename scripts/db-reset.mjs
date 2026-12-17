@@ -2,6 +2,7 @@
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import {
+  animateBanner,
   badgeHeader,
   isInteractiveTTY,
   isMain,
@@ -39,12 +40,11 @@ async function main() {
   const skipPrompt = parsed.flags.has('-y') || parsed.flags.has('--yes');
   const noArgs = process.argv.slice(2).length === 0;
 
-  badgeHeader('DB RESET', clearAll ? 'All workspaces' : workspaceId || 'Active local workspace');
-
   if (noArgs && isInteractiveTTY() && process.stdin.isTTY) {
+    await animateBanner('DB RESET', 'Select SQLite reset scope');
     const scope = await promptSelect('Select SQLite reset scope:', [
-      { value: 'active', label: 'Active workspace only' },
-      { value: 'all', label: 'All workspaces (--all)' },
+      { value: 'active', label: 'Active workspace only', cmd: 'node scripts/db-reset.mjs' },
+      { value: 'all', label: 'All workspaces (--all)', cmd: 'node scripts/db-reset.mjs --all' },
     ]);
     clearAll = scope === 'all';
     const ok = await promptConfirm('Reset local SQLite tables and seed fixtures?', false);
@@ -52,11 +52,14 @@ async function main() {
       outroSummary({ warn: 1, noteLines: ['DB reset skipped.'], noteTitle: 'Cancelled' });
       return 0;
     }
-  } else if (clearAll && !skipPrompt && isInteractiveTTY() && process.stdin.isTTY) {
-    const ok = await promptConfirm('Clear ALL local workspaces before seeding fixtures?', false);
-    if (!ok) {
-      outroSummary({ warn: 1, noteLines: ['DB reset cancelled.'], noteTitle: 'Cancelled' });
-      return 0;
+  } else {
+    badgeHeader('DB RESET', clearAll ? 'All workspaces' : workspaceId || 'Active local workspace');
+    if (clearAll && !skipPrompt && isInteractiveTTY() && process.stdin.isTTY) {
+      const ok = await promptConfirm('Clear ALL local workspaces before seeding fixtures?', false);
+      if (!ok) {
+        outroSummary({ warn: 1, noteLines: ['DB reset cancelled.'], noteTitle: 'Cancelled' });
+        return 0;
+      }
     }
   }
 

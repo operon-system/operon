@@ -1,20 +1,40 @@
 #!/usr/bin/env node
 import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
 import { outro } from '@clack/prompts';
-import { badgeHeader, isMain, parseCliArgs, promptConfirm, promptSelect } from './lib/cli-ui.mjs';
-import { ROOT } from './lib/exec.mjs';
+import {
+  animateBanner,
+  isMain,
+  parseCliArgs,
+  promptConfirm,
+  promptSelect,
+} from './lib/cli-ui.mjs';
+import { ROOT, gitRun, resolveOperonHome } from './lib/exec.mjs';
 
 const HELP = `Usage: node scripts/wizard.mjs [-h|--help]
 
 Interactive Clack prompt wizard for daily Operon ops scripts:
-  - Release tag ++      (scripts/releases.mjs --next)
-  - Release status      (scripts/releases.mjs --commands)
+  - Doctor              (scripts/doctor.mjs)
   - Local CI            (scripts/local-ci.mjs)
   - Switch opn binary   (scripts/switch.mjs)
-  - Environment doctor  (scripts/doctor.mjs)
+  - Release tag ++      (scripts/releases.mjs --next)
+  - Release status      (scripts/releases.mjs --commands)
   - Glossary & Secrets  (check-glossary.mjs / check-secrets.mjs)
   - Browser manifest    (crates/browser/scripts/sync-manifest.mjs)
   - Reset local DB      (scripts/db-reset.mjs)`;
+
+function readWorkspaceMeta() {
+  let gitMeta = '';
+  try {
+    gitMeta = `${gitRun(ROOT, ['rev-parse', '--abbrev-ref', 'HEAD'])} @ ${gitRun(ROOT, ['rev-parse', '--short', 'HEAD'])}`;
+  } catch {}
+  let mode = 'release';
+  try {
+    mode = fs.readFileSync(path.join(resolveOperonHome(), 'bin', '.mode'), 'utf8').trim() || 'release';
+  } catch {}
+  return [gitMeta, `opn:${mode}`].filter(Boolean).join(' · ');
+}
 
 function runNodeScript(scriptArgs) {
   const result = spawnSync(process.execPath, scriptArgs, {
@@ -26,15 +46,15 @@ function runNodeScript(scriptArgs) {
 
 async function runReleaseNextFlow() {
   const target = await promptSelect('Which release stream should be bumped?', [
-    { value: 'console', label: 'console (console-v*)', hint: 'Web Console & Desktop' },
-    { value: 'core', label: 'core (core-v*)', hint: 'opn CLI & Gateway' },
-    { value: 'all', label: 'all (core-v* + console-v*)' },
+    { value: 'console', label: 'console (console-v*)', hint: 'Web Console & Desktop', cmd: 'node scripts/releases.mjs --next console' },
+    { value: 'core', label: 'core (core-v*)', hint: 'opn CLI & Gateway', cmd: 'node scripts/releases.mjs --next core' },
+    { value: 'all', label: 'all (core-v* + console-v*)', hint: 'Both release streams', cmd: 'node scripts/releases.mjs --next all' },
   ]);
 
   const bump = await promptSelect('Select version bump:', [
-    { value: 'patch', label: 'patch (x.y.Z+1)', hint: 'Default' },
-    { value: 'minor', label: 'minor (x.Y+1.0)' },
-    { value: 'major', label: 'major (X+1.0.0)' },
+    { value: 'patch', label: 'patch (x.y.Z+1)', hint: 'Default', cmd: `pnpm release -- --next ${target}` },
+    { value: 'minor', label: 'minor (x.Y+1.0)', hint: 'Minor feature bump', cmd: `pnpm release -- --next ${target} --minor` },
+    { value: 'major', label: 'major (X+1.0.0)', hint: 'Breaking bump', cmd: `pnpm release -- --next ${target} --major` },
   ]);
 
   const previewCode = runNodeScript(resolveWizardCommand('release-next', { target, bump, push: false }));
@@ -46,25 +66,26 @@ async function runReleaseNextFlow() {
     return 0;
   }
 
-  const pushCode = runNodeScript(resolveWizardCommand('release-next', { target, bump, push: true }));
-  outro(pushCode === 0 ? 'Release tag(s) pushed.' : 'Release push failed.');
-  return pushCode;
+  return runNodeScript(resolveWizardCommand('release-next', { target, bump, push: true }));
 }
 
 const WIZARD_TASKS = {
   doctor: {
     label: 'Doctor',
     hint: 'Parallel check: submodules, Rust, pnpm, Docker',
+    cmd: 'pnpm check:env   (node scripts/doctor.mjs)',
     buildArgs: () => ['scripts/doctor.mjs'],
   },
   ci: {
     label: 'Local CI',
     hint: 'Run suites or view CI run logs',
+    cmd: 'pnpm local-ci  (node scripts/local-ci.mjs)',
     buildArgs: (opts = {}) => (opts.suite ? ['scripts/local-ci.mjs', opts.suite] : ['scripts/local-ci.mjs']),
   },
   switch: {
     label: 'Switch opn binary',
     hint: 'status, dev (--build), or release',
+    cmd: 'pnpm switch    (node scripts/switch.mjs)',
     buildArgs: (opts = {}) => {
       if (!opts.mode) return ['scripts/switch.mjs'];
       return opts.build && opts.mode === 'dev'
@@ -75,6 +96,7 @@ const WIZARD_TASKS = {
   'release-next': {
     label: 'Release tag ++',
     hint: 'Preview & push core-v* / console-v*',
+    cmd: 'pnpm release -- --next <core|console|all>',
     buildArgs: (opts = {}) => {
       const args = ['scripts/releases.mjs', '--next', opts.target || 'console'];
       if (opts.bump === 'minor') args.push('--minor');
@@ -87,21 +109,25 @@ const WIZARD_TASKS = {
   'release-status': {
     label: 'Release status',
     hint: 'Latest tags & install commands',
+    cmd: 'pnpm release -- --commands',
     buildArgs: () => ['scripts/releases.mjs', '--commands'],
   },
   glossary: {
     label: 'Check glossary',
     hint: 'Simple English & GLOSSARY.json check',
+    cmd: 'pnpm glossary  (node scripts/check-glossary.mjs)',
     buildArgs: () => ['scripts/check-glossary.mjs'],
   },
   secrets: {
     label: 'Check secrets',
     hint: 'Scan repo & dirty files with gitleaks',
+    cmd: 'pnpm secrets   (node scripts/check-secrets.mjs)',
     buildArgs: () => ['scripts/check-secrets.mjs'],
   },
   'sync-manifest': {
     label: 'Sync browser manifest',
     hint: 'Fetch fingerprint-chromium releases',
+    cmd: 'pnpm sync:browser -- --dry-run',
     buildArgs: (opts = {}) =>
       opts.dryRun
         ? ['crates/browser/scripts/sync-manifest.mjs', '--dry-run']
@@ -113,6 +139,7 @@ const WIZARD_TASKS = {
   'db-reset': {
     label: 'Reset local DB',
     hint: 'Reset & seed local SQLite fixtures',
+    cmd: 'pnpm db:reset  (node scripts/db-reset.mjs)',
     buildArgs: (opts = {}) => (opts.all ? ['scripts/db-reset.mjs', '--all', '--yes'] : ['scripts/db-reset.mjs']),
   },
 };
@@ -138,24 +165,31 @@ async function main() {
     return 1;
   }
 
-  badgeHeader('OPS WIZARD', 'Daily Development & Release Tools');
+  const meta = readWorkspaceMeta();
+  const menuOptions = Object.entries(WIZARD_TASKS).map(([value, task]) => ({
+    value,
+    label: task.label,
+    hint: task.hint,
+    cmd: task.cmd,
+  }));
 
-  const action = await promptSelect(
-    'Choose a task:',
-    Object.entries(WIZARD_TASKS).map(([value, task]) => ({
-      value,
-      label: task.label,
-      hint: task.hint,
-    })),
-  );
+  let lastCode = 0;
+  while (true) {
+    await animateBanner('OPS WIZARD', meta);
+    const action = await promptSelect('Choose a task:', menuOptions);
+    const task = WIZARD_TASKS[action];
+    if (task.runCustom) {
+      lastCode = await task.runCustom();
+    } else {
+      const opts = task.promptArgs ? await task.promptArgs() : {};
+      lastCode = runNodeScript(task.buildArgs(opts));
+    }
+    const again = await promptConfirm('Run another ops task?', true);
+    if (!again) break;
+  }
 
-  const task = WIZARD_TASKS[action];
-  if (task.runCustom) return await task.runCustom();
-
-  const opts = task.promptArgs ? await task.promptArgs() : {};
-  const code = runNodeScript(task.buildArgs(opts));
-  outro(code === 0 ? 'Done.' : `Exited with code ${code}.`);
-  return code;
+  outro('Ops wizard closed.');
+  return lastCode;
 }
 
 if (isMain(import.meta.url)) {

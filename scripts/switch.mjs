@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { note } from '@clack/prompts';
 import {
+  animateBanner,
   badgeHeader,
   isInteractiveTTY,
   isMain,
@@ -212,7 +213,7 @@ async function main() {
   const paths = resolveSwitchPaths();
 
   if (!cmd && !shouldBuild && isInteractiveTTY() && process.stdin.isTTY) {
-    badgeHeader('SWITCH', paths.binDir);
+    await animateBanner('SWITCH', paths.binDir);
     const choice = await promptSelect('Switch opn binary mode:', [
       { value: 'status', label: 'status', hint: 'Show active ~/.operon/bin/opn mode' },
       { value: 'dev-build', label: 'dev --build', hint: 'Build debug CLI and switch' },

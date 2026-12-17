@@ -11,6 +11,7 @@ import {
 } from './check-glossary.mjs';
 import { createCiStore, readFailureTail, summarizeRunLogMetrics } from './lib/ci-store.mjs';
 import {
+  animateBanner,
   badgeHeader,
   formatDuration,
   isInteractiveTTY,
@@ -347,7 +348,7 @@ async function main() {
   const store = createCiStore();
 
   if (!target && !workflowFlag && isInteractiveTTY() && process.stdin.isTTY) {
-    badgeHeader('LOCAL CI', 'Interactive Suite Selector');
+    await animateBanner('LOCAL CI', 'Interactive Suite Selector');
     headerShown = true;
     target = await promptSelect('Select CI suite:', [
       { value: 'all', label: 'all', hint: 'secrets + glossary + core + console + vscode + docker' },

@@ -1,6 +1,15 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { formatDuration, parseCliArgs, renderTable, stripAnsi, truncateText } from '../lib/cli-ui.mjs';
+import {
+  formatDuration,
+  interpolateRgb,
+  parseCliArgs,
+  renderSelectFrame,
+  renderShimmerText,
+  renderTable,
+  stripAnsi,
+  truncateText,
+} from '../lib/cli-ui.mjs';
 
 test('stripAnsi removes ANSI color sequences', () => {
   assert.equal(stripAnsi('\x1b[38;2;56;189;248mhello\x1b[0m'), 'hello');
@@ -50,4 +59,33 @@ test('parseCliArgs parses valid flags and throws on unknown flags or missing val
     () => parseCliArgs(['--next'], { valueFlags: ['--next'] }),
     /Missing value for option '--next'/,
   );
+});
+
+test('interpolateRgb and renderSelectFrame build bounded animated selector frames', () => {
+  assert.deepEqual(
+    interpolateRgb(
+      [
+        [0, 100, 200],
+        [100, 200, 100],
+      ],
+      0.5,
+    ),
+    [50, 150, 150],
+  );
+  assert.equal(stripAnsi(renderShimmerText('OPERON', 1.2)), 'OPERON');
+
+  const lines = renderSelectFrame({
+    message: 'Choose a task:',
+    options: [
+      { value: 'doctor', label: 'Doctor', hint: 'Check environment', cmd: 'pnpm check:env' },
+      { value: 'ci', label: 'Local CI', hint: 'Run suites', cmd: 'pnpm local-ci' },
+    ],
+    cursor: 0,
+    frameIdx: 2,
+    maxCols: 90,
+  });
+  const plain = lines.map((l) => stripAnsi(l));
+  assert.ok(plain.some((l) => l.includes('Doctor') && l.includes('1')));
+  assert.ok(plain.some((l) => l.includes('pnpm check:env')));
+  assert.ok(plain.at(-1).includes('Enter run'));
 });
