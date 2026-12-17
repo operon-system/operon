@@ -95,9 +95,21 @@ jobs:
           cache-workspace-crates: true
           key: ${{ matrix.target }}
 
-      - name: Build operon binary
+      - name: Sync version from tag & build operon binary
         shell: bash
         run: |
+          if [[ "${GITHUB_REF}" == refs/tags/core-v* ]]; then
+            TAG_VER="${GITHUB_REF#refs/tags/core-v}"
+            python -c '
+          import pathlib, re, sys
+          ver = sys.argv[1]
+          cargo = pathlib.Path("crates/cli/Cargo.toml")
+          cargo.write_text(re.sub(r"^(version\s*=\s*\")[^\"]+(\")", rf"\g<1>{ver}\g<2>", cargo.read_text(), count=1, flags=re.M))
+          lock = pathlib.Path("Cargo.lock")
+          if lock.exists():
+              lock.write_text(re.sub(r"(name = \"operon\"\r?\nversion = \")[^\"]+(\")", rf"\g<1>{ver}\g<2>", lock.read_text(), count=1, flags=re.M))
+          ' "$TAG_VER"
+          fi
           cargo build --release --bin operon --target ${{ matrix.target }}
           mkdir -p dist
           cp "target/${{ matrix.target }}/release/${{ matrix.bin }}" "dist/${{ matrix.asset }}"

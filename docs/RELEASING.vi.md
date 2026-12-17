@@ -27,27 +27,24 @@ git spush origin main
 
 ---
 
-## Bước 2: Tăng version & gắn tag phát hành
+## Bước 2: Đánh tag phát hành (CI tự gắn version theo tag)
+
+Không cần sửa file version bằng tay trước khi release — GitHub Actions tự lấy số version từ tên tag để build và đóng gói:
 
 ### A. Phát hành CLI (`core-vX.Y.Z`)
-1. Tăng `version` trong [`crates/cli/Cargo.toml`](../crates/cli/Cargo.toml) *(nếu đổi API Gateway nhớ chạy `OPERON_UPDATE_OPENAPI=1 cargo test -p operon --lib test_openapi_spec_generation`)* rồi commit + `git spush origin main`.
-2. Gắn tag:
-   ```bash
-   git tag core-vX.Y.Z origin/main
-   git spush origin core-vX.Y.Z
-   ```
+```bash
+git fetch origin main
+git tag core-vX.Y.Z origin/main
+git spush origin core-vX.Y.Z
+```
+*(Lưu ý: Nếu có sửa API Gateway, nhớ sync `crates/cli/openapi.json` trước ở Bước 1.)*
 
 ### B. Phát hành Web & Desktop (`console-vX.Y.Z`)
-1. Tăng version trong `console/`, chạy `pnpm --dir console release:check`, rồi commit + `git spush` cả `console/` và `operon/` lên `main`:
-   ```bash
-   pnpm --dir console release:version X.Y.Z
-   ```
-2. Gắn tag trên repo gốc `operon/` để GitHub Actions tự build, ký và publish hoàn toàn tự động:
-   ```bash
-   git fetch origin main
-   git tag console-vX.Y.Z origin/main
-   git spush origin console-vX.Y.Z
-   ```
+```bash
+git fetch origin main
+git tag console-vX.Y.Z origin/main
+git spush origin console-vX.Y.Z
+```
 
 ---
 
