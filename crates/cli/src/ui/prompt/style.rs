@@ -22,6 +22,117 @@ pub const S_CHECK_ACTIVE: &str = "◼";
 pub const S_CHECK_INACTIVE: &str = "◻";
 pub const S_PASSWORD_MASK: char = '▪';
 
+#[derive(Debug, Clone, Copy)]
+pub struct PromptSymbols {
+    pub bar_start: &'static str,
+    pub bar: &'static str,
+    pub bar_end: &'static str,
+    pub tee_left: &'static str,
+    pub corner_tr: &'static str,
+    pub corner_br: &'static str,
+    pub horiz: &'static str,
+    pub step_active: &'static str,
+    pub step_submit: &'static str,
+    pub step_warn: &'static str,
+    pub step_cancel: &'static str,
+    pub step_skip: &'static str,
+    pub radio_active: &'static str,
+    pub radio_inactive: &'static str,
+    pub check_active: &'static str,
+    pub check_inactive: &'static str,
+    pub password_mask: char,
+    pub cursor: &'static str,
+    pub bar_filled: &'static str,
+    pub bar_empty: &'static str,
+    pub bullet: &'static str,
+    pub arrows: &'static str,
+    pub spinner_frames: &'static [&'static str],
+}
+
+pub const UNICODE_SYMBOLS: PromptSymbols = PromptSymbols {
+    bar_start: S_BAR_START,
+    bar: S_BAR,
+    bar_end: S_BAR_END,
+    tee_left: "├",
+    corner_tr: "╮",
+    corner_br: "╯",
+    horiz: "─",
+    step_active: S_STEP_ACTIVE,
+    step_submit: S_STEP_SUBMIT,
+    step_warn: S_STEP_WARN,
+    step_cancel: S_STEP_CANCEL,
+    step_skip: S_STEP_SKIP,
+    radio_active: S_RADIO_ACTIVE,
+    radio_inactive: S_RADIO_INACTIVE,
+    check_active: S_CHECK_ACTIVE,
+    check_inactive: S_CHECK_INACTIVE,
+    password_mask: S_PASSWORD_MASK,
+    cursor: "▏",
+    bar_filled: "█",
+    bar_empty: "░",
+    bullet: "•",
+    arrows: "↑/↓",
+    spinner_frames: &["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"],
+};
+
+pub const ASCII_SYMBOLS: PromptSymbols = PromptSymbols {
+    bar_start: "+",
+    bar: "|",
+    bar_end: "+",
+    tee_left: "+",
+    corner_tr: "+",
+    corner_br: "+",
+    horiz: "-",
+    step_active: "*",
+    step_submit: "o",
+    step_warn: "!",
+    step_cancel: "x",
+    step_skip: "-",
+    radio_active: ">",
+    radio_inactive: " ",
+    check_active: "[x]",
+    check_inactive: "[ ]",
+    password_mask: '*',
+    cursor: "_",
+    bar_filled: "#",
+    bar_empty: "-",
+    bullet: "|",
+    arrows: "Up/Down",
+    spinner_frames: &["-", "\\", "|", "/"],
+};
+
+/// Returns false on legacy Windows `conhost.exe` (PowerShell 5.1 / cmd without Windows Terminal),
+/// whose default fonts (`Consolas` / `Lucida Console`) lack Braille and geometric Unicode glyphs.
+pub fn supports_unicode_symbols() -> bool {
+    if let Ok(flag) = std::env::var("OPERON_CLI_ASCII") {
+        let f = flag.trim();
+        if f == "1" || f.eq_ignore_ascii_case("true") {
+            return false;
+        }
+        if f == "0" || f.eq_ignore_ascii_case("false") {
+            return true;
+        }
+    }
+    #[cfg(windows)]
+    {
+        std::env::var_os("WT_SESSION").is_some()
+            || std::env::var_os("ConEmuPID").is_some()
+            || std::env::var_os("TERM_PROGRAM").is_some()
+    }
+    #[cfg(not(windows))]
+    {
+        true
+    }
+}
+
+pub fn prompt_symbols() -> &'static PromptSymbols {
+    if supports_unicode_symbols() {
+        &UNICODE_SYMBOLS
+    } else {
+        &ASCII_SYMBOLS
+    }
+}
+
 /// Check if interactive TTY mode is active for human user
 #[inline]
 pub fn is_interactive_tty() -> bool {
@@ -91,11 +202,13 @@ impl ClackOption {
 /// In Non-TTY (Agent mode), prints a single token-compact line without box clutter.
 pub fn clack_intro(badge: &str, subtitle: &str) {
     if io::stdout().is_terminal() {
+        let sym = prompt_symbols();
         println!();
         println!(
-            "  \x1b[90m{S_BAR_START}\x1b[0m  \x1b[46;30;1m {badge} \x1b[0m \x1b[90m{subtitle}\x1b[0m"
+            "  \x1b[90m{}\x1b[0m  \x1b[46;30;1m {badge} \x1b[0m \x1b[90m{subtitle}\x1b[0m",
+            sym.bar_start
         );
-        println!("  \x1b[90m{S_BAR}\x1b[0m");
+        println!("  \x1b[90m{}\x1b[0m", sym.bar);
     } else {
         println!(
             "[{}] {}",
@@ -108,7 +221,8 @@ pub fn clack_intro(badge: &str, subtitle: &str) {
 /// Render `@clack/prompts` outro footer (`└  message`)
 pub fn clack_outro(message: &str) {
     if io::stdout().is_terminal() {
-        println!("  \x1b[90m{S_BAR_END}\x1b[0m  {message}");
+        let sym = prompt_symbols();
+        println!("  \x1b[90m{}\x1b[0m  {message}", sym.bar_end);
         println!();
     } else {
         println!("[DONE] {}", strip_ansi_codes(message));
@@ -118,7 +232,8 @@ pub fn clack_outro(message: &str) {
 /// Render `@clack/prompts` cancel footer (`└  message`)
 pub fn clack_cancel(message: &str) {
     if io::stdout().is_terminal() {
-        println!("  \x1b[90m{S_BAR_END}\x1b[0m  \x1b[31m{message}\x1b[0m");
+        let sym = prompt_symbols();
+        println!("  \x1b[90m{}\x1b[0m  \x1b[31m{message}\x1b[0m", sym.bar_end);
         println!();
     } else {
         eprintln!("[CANCELLED] {}", strip_ansi_codes(message));
@@ -129,8 +244,9 @@ pub fn clack_cancel(message: &str) {
 pub fn clack_step_ok(message: impl std::fmt::Display) {
     let msg = message.to_string();
     if io::stdout().is_terminal() {
-        println!("  \x1b[32m{S_STEP_SUBMIT}\x1b[0m  {msg}");
-        println!("  \x1b[90m{S_BAR}\x1b[0m");
+        let sym = prompt_symbols();
+        println!("  \x1b[32m{}\x1b[0m  {msg}", sym.step_submit);
+        println!("  \x1b[90m{}\x1b[0m", sym.bar);
     } else {
         println!("[OK] {}", strip_ansi_codes(&msg));
     }
@@ -140,8 +256,9 @@ pub fn clack_step_ok(message: impl std::fmt::Display) {
 pub fn clack_step_info(message: impl std::fmt::Display) {
     let msg = message.to_string();
     if io::stdout().is_terminal() {
-        println!("  \x1b[36m{S_STEP_ACTIVE}\x1b[0m  {msg}");
-        println!("  \x1b[90m{S_BAR}\x1b[0m");
+        let sym = prompt_symbols();
+        println!("  \x1b[36m{}\x1b[0m  {msg}", sym.step_active);
+        println!("  \x1b[90m{}\x1b[0m", sym.bar);
     } else {
         println!("[INFO] {}", strip_ansi_codes(&msg));
     }
@@ -151,8 +268,9 @@ pub fn clack_step_info(message: impl std::fmt::Display) {
 pub fn clack_step_warn(message: impl std::fmt::Display) {
     let msg = message.to_string();
     if io::stderr().is_terminal() {
-        eprintln!("  \x1b[33m{S_STEP_WARN}\x1b[0m  \x1b[33m{msg}\x1b[0m");
-        eprintln!("  \x1b[90m{S_BAR}\x1b[0m");
+        let sym = prompt_symbols();
+        eprintln!("  \x1b[33m{}\x1b[0m  \x1b[33m{msg}\x1b[0m", sym.step_warn);
+        eprintln!("  \x1b[90m{}\x1b[0m", sym.bar);
     } else {
         eprintln!("[WARN] {}", strip_ansi_codes(&msg));
     }
@@ -162,8 +280,9 @@ pub fn clack_step_warn(message: impl std::fmt::Display) {
 pub fn clack_step_err(message: impl std::fmt::Display) {
     let msg = message.to_string();
     if io::stderr().is_terminal() {
-        eprintln!("  \x1b[31m{S_STEP_CANCEL}\x1b[0m  \x1b[31m{msg}\x1b[0m");
-        eprintln!("  \x1b[90m{S_BAR}\x1b[0m");
+        let sym = prompt_symbols();
+        eprintln!("  \x1b[31m{}\x1b[0m  \x1b[31m{msg}\x1b[0m", sym.step_cancel);
+        eprintln!("  \x1b[90m{}\x1b[0m", sym.bar);
     } else {
         eprintln!("[ERROR] {}", strip_ansi_codes(&msg));
     }
@@ -173,8 +292,9 @@ pub fn clack_step_err(message: impl std::fmt::Display) {
 pub fn clack_step_skip(message: impl std::fmt::Display) {
     let msg = message.to_string();
     if io::stdout().is_terminal() {
-        println!("  \x1b[90m{S_STEP_SKIP}  {msg}\x1b[0m");
-        println!("  \x1b[90m{S_BAR}\x1b[0m");
+        let sym = prompt_symbols();
+        println!("  \x1b[90m{}  {msg}\x1b[0m", sym.step_skip);
+        println!("  \x1b[90m{}\x1b[0m", sym.bar);
     } else {
         println!("[SKIP] {}", strip_ansi_codes(&msg));
     }
@@ -200,19 +320,30 @@ pub fn clack_note(title: &str, lines: &[impl AsRef<str>]) {
         .unwrap_or(0);
     let inner_w = title_w.max(max_line_w).max(28) + 4;
 
+    let sym = prompt_symbols();
     let top_dashes = inner_w.saturating_sub(title_w + 3);
     println!(
-        "  \x1b[36m{S_STEP_SUBMIT}\x1b[0m  \x1b[1;97m{title}\x1b[0m \x1b[90m{}╮\x1b[0m",
-        "─".repeat(top_dashes)
+        "  \x1b[36m{}\x1b[0m  \x1b[1;97m{title}\x1b[0m \x1b[90m{}{}\x1b[0m",
+        sym.step_submit,
+        sym.horiz.repeat(top_dashes),
+        sym.corner_tr
     );
     for line in lines {
         let s = line.as_ref();
         let lw = visible_width(s);
         let pad = " ".repeat(inner_w.saturating_sub(lw + 2));
-        println!("  \x1b[90m{S_BAR}\x1b[0m  {s}{pad}\x1b[90m│\x1b[0m");
+        println!(
+            "  \x1b[90m{}\x1b[0m  {s}{pad}\x1b[90m{}\x1b[0m",
+            sym.bar, sym.bar
+        );
     }
-    println!("  \x1b[90m├{}╯\x1b[0m", "─".repeat(inner_w + 1));
-    println!("  \x1b[90m{S_BAR}\x1b[0m");
+    println!(
+        "  \x1b[90m{}{}{}\x1b[0m",
+        sym.tee_left,
+        sym.horiz.repeat(inner_w + 1),
+        sym.corner_br
+    );
+    println!("  \x1b[90m{}\x1b[0m", sym.bar);
 }
 
 /// Render a multi-line block (such as a Table or Card) indented along the Clack rail (`│`)
@@ -232,10 +363,11 @@ pub fn clack_block(rendered: &str) {
         return;
     }
 
+    let sym = prompt_symbols();
     for line in rendered.lines() {
-        println!("  \x1b[90m{S_BAR}\x1b[0m  {}", line.trim_start());
+        println!("  \x1b[90m{}\x1b[0m  {}", sym.bar, line.trim_start());
     }
-    println!("  \x1b[90m{S_BAR}\x1b[0m");
+    println!("  \x1b[90m{}\x1b[0m", sym.bar);
 }
 
 /// RAII `@clack/prompts` animated spinner (`⠋ ⠙ ⠹ ⠸ ⠼ ⠴ ⠦ ⠧ ⠇ ⠏`)
@@ -260,7 +392,7 @@ impl ClackSpinner {
             let active_clone = Arc::clone(&active);
             let msg_clone = Arc::clone(&msg);
             Some(std::thread::spawn(move || {
-                let frames = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
+                let frames = prompt_symbols().spinner_frames;
                 let mut idx = 0usize;
                 let _ = execute!(io::stderr(), cursor::Hide);
                 while active_clone.load(Ordering::Relaxed) {
@@ -350,13 +482,39 @@ pub fn format_download_bar(label: &str, downloaded: u64, total: Option<u64>) -> 
         let pct = ratio * 100.0;
         let width = 18usize;
         let filled = (ratio * width as f64).round() as usize;
-        let bar_filled = "█".repeat(filled.min(width));
-        let bar_empty = "░".repeat(width.saturating_sub(filled));
+        let sym = prompt_symbols();
+        let bar_filled = sym.bar_filled.repeat(filled.min(width));
+        let bar_empty = sym.bar_empty.repeat(width.saturating_sub(filled));
         let tot_mb = tot as f64 / 1_048_576.0;
         format!(
             "{label}  \x1b[36m{bar_filled}\x1b[90m{bar_empty}\x1b[0m  \x1b[1m{pct:5.1}%\x1b[0m \x1b[90m({dl_mb:.1}/{tot_mb:.1} MB)\x1b[0m"
         )
     } else {
         format!("{label}  \x1b[90m({dl_mb:.1} MB)\x1b[0m")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ascii_symbols_contain_only_ascii() {
+        for s in [
+            ASCII_SYMBOLS.bar_start,
+            ASCII_SYMBOLS.bar,
+            ASCII_SYMBOLS.bar_end,
+            ASCII_SYMBOLS.step_active,
+            ASCII_SYMBOLS.step_submit,
+            ASCII_SYMBOLS.step_warn,
+            ASCII_SYMBOLS.step_cancel,
+            ASCII_SYMBOLS.radio_active,
+            ASCII_SYMBOLS.check_active,
+            ASCII_SYMBOLS.bar_filled,
+            ASCII_SYMBOLS.bar_empty,
+        ] {
+            assert!(s.is_ascii(), "expected ASCII symbol, got {s}");
+        }
+        assert!(ASCII_SYMBOLS.spinner_frames.iter().all(|f| f.is_ascii()));
     }
 }

@@ -1546,6 +1546,40 @@
         }
       }
     },
+    "/api/v1/browsers/batch/live-check": {
+      "post": {
+        "tags": [
+          "Browsers"
+        ],
+        "summary": "Run bounded-concurrency multi-domain live session checks across multiple profiles",
+        "operationId": "batch_live_check_browsers",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BatchLiveCheckRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Batch live check results",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ProfileLiveCheckResult"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/browsers/batch/navigate": {
       "post": {
         "tags": [
@@ -1957,6 +1991,30 @@
         }
       }
     },
+    "/api/v1/browsers/live-check/presets": {
+      "get": {
+        "tags": [
+          "Browsers"
+        ],
+        "summary": "List built-in multi-domain live check presets",
+        "operationId": "list_live_check_presets",
+        "responses": {
+          "200": {
+            "description": "Built-in live check presets",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/LiveCheckPreset"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/browsers/presets": {
       "get": {
         "tags": [
@@ -2024,6 +2082,87 @@
       }
     },
     "/api/v1/browsers/sessions": {
+      "get": {
+        "tags": [
+          "Browsers"
+        ],
+        "summary": "List persisted multi-domain session check rows across profiles",
+        "operationId": "list_browser_sessions",
+        "parameters": [
+          {
+            "name": "workspaceId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "domain",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "statusCode",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "platformCode",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "search",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Flattened browser x domain session rows",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/BrowserSessionRow"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
       "delete": {
         "tags": [
           "Browsers"
@@ -3190,6 +3329,48 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/StealthAuditResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/browsers/{id}/live-check": {
+      "post": {
+        "tags": [
+          "Browsers"
+        ],
+        "summary": "Run two-tier multi-domain live session check for a single profile",
+        "operationId": "live_check_browser",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Browser profile ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LiveCheckRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Profile session check results",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProfileLiveCheckResult"
                 }
               }
             }
@@ -7201,6 +7382,45 @@
           }
         }
       },
+      "BatchLiveCheckRequest": {
+        "type": "object",
+        "required": [
+          "ids"
+        ],
+        "properties": {
+          "concurrency": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0
+          },
+          "domains": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "mode": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "offlineOnly": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          }
+        }
+      },
       "BatchNavigateBrowsersRequest": {
         "type": "object",
         "required": [
@@ -7641,6 +7861,13 @@
             ],
             "description": "Optional per-profile Chromium driver version override (defaults to active driver)"
           },
+          "sessionChecks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BrowserSessionCheckRecord"
+            },
+            "description": "Persisted multi-domain live session check results keyed by domain"
+          },
           "startupFlags": {
             "type": "array",
             "items": {
@@ -7774,6 +8001,124 @@
             ],
             "format": "int32",
             "minimum": 0
+          }
+        }
+      },
+      "BrowserSessionCheckRecord": {
+        "type": "object",
+        "description": "Normalized session check state persisted per `(browser_id, domain)`.",
+        "required": [
+          "browserId",
+          "domain",
+          "statusCode",
+          "status",
+          "platformCode",
+          "checkedAt"
+        ],
+        "properties": {
+          "accountHint": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "browserId": {
+            "type": "string"
+          },
+          "checkedAt": {
+            "type": "string"
+          },
+          "checkpointId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "detail": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "domain": {
+            "type": "string"
+          },
+          "platformCode": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "statusCode": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          }
+        }
+      },
+      "BrowserSessionRow": {
+        "type": "object",
+        "description": "Flattened `(browser x domain)` row for the Sessions table view.",
+        "required": [
+          "browserId",
+          "browserName",
+          "workspaceId",
+          "domain",
+          "statusCode",
+          "status",
+          "platformCode",
+          "checkedAt"
+        ],
+        "properties": {
+          "accountHint": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "browserId": {
+            "type": "string"
+          },
+          "browserName": {
+            "type": "string"
+          },
+          "checkedAt": {
+            "type": "string"
+          },
+          "checkpointId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "detail": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "domain": {
+            "type": "string"
+          },
+          "platformCode": {
+            "type": "string"
+          },
+          "proxy": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status": {
+            "type": "string"
+          },
+          "statusCode": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "workspaceId": {
+            "type": "string"
           }
         }
       },
@@ -10138,6 +10483,66 @@
           }
         }
       },
+      "LiveCheckPreset": {
+        "type": "object",
+        "required": [
+          "id",
+          "domain",
+          "label",
+          "shortLabel",
+          "checkUrl",
+          "requiredCookies"
+        ],
+        "properties": {
+          "checkUrl": {
+            "type": "string"
+          },
+          "domain": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "requiredCookies": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "shortLabel": {
+            "type": "string"
+          }
+        }
+      },
+      "LiveCheckRequest": {
+        "type": "object",
+        "properties": {
+          "domains": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Domains or preset IDs or URLs to verify (e.g. [\"facebook.com\", \"tiktok\"])."
+          },
+          "mode": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "\"auto\" inspects domains with existing cookies; \"selected\" checks requested domains (defaults to facebook.com if empty)."
+          },
+          "offlineOnly": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "If true, only inspects local cookie DB without launching a headless session (returns 100 unverified or 404 no_session)."
+          }
+        }
+      },
       "MachineInfo": {
         "type": "object",
         "description": "Machine hardware and operating system identity",
@@ -10800,6 +11205,28 @@
           },
           "status": {
             "$ref": "#/components/schemas/ProcessStatus"
+          }
+        }
+      },
+      "ProfileLiveCheckResult": {
+        "type": "object",
+        "required": [
+          "browserId",
+          "browserName",
+          "checks"
+        ],
+        "properties": {
+          "browserId": {
+            "type": "string"
+          },
+          "browserName": {
+            "type": "string"
+          },
+          "checks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BrowserSessionCheckRecord"
+            }
           }
         }
       },

@@ -4,8 +4,8 @@
 
 use crate::ui::colors;
 use crate::ui::prompt::{
-    S_BAR, clack_cancel, clack_intro, clack_outro, clack_step_err, clack_step_info, clack_step_ok,
-    clack_step_warn, strip_ansi_codes,
+    clack_cancel, clack_intro, clack_outro, clack_step_err, clack_step_info, clack_step_ok,
+    clack_step_warn, prompt_symbols, strip_ansi_codes,
 };
 use std::io::{self, IsTerminal};
 
@@ -76,7 +76,7 @@ impl Notify {
     /// Clack vertical rail connector / divider
     pub fn divider() {
         if io::stdout().is_terminal() {
-            println!("  \x1b[90m{S_BAR}\x1b[0m");
+            println!("  \x1b[90m{}\x1b[0m", prompt_symbols().bar);
         }
     }
 
@@ -86,7 +86,8 @@ impl Notify {
         let v = val.to_string();
         if io::stdout().is_terminal() {
             println!(
-                "  \x1b[90m{S_BAR}\x1b[0m  {MUTED}{:<15}{RESET} {BOLD_WHITE}{v}{RESET}",
+                "  \x1b[90m{}\x1b[0m  {MUTED}{:<15}{RESET} {BOLD_WHITE}{v}{RESET}",
+                prompt_symbols().bar,
                 format!("{k}:"),
                 MUTED = colors::MUTED,
                 BOLD_WHITE = colors::BOLD_WHITE,

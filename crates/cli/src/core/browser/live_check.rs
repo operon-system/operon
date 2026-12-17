@@ -1,8 +1,8 @@
 use crate::AppState;
-use crate::api::handlers::browsers::emit_browser_event;
 use crate::api::handlers::browser_ops::cdp_ephemeral::{
     prepare_cookie_profile_archive, resolve_profile_storage_async, with_cdp_cookie_ws,
 };
+use crate::api::handlers::browsers::emit_browser_event;
 use crate::core::browser::archive::zip_browser_folder;
 use crate::core::browser::launch::{
     LaunchSessionParams, find_live_session, launch_browser_session,
@@ -96,7 +96,11 @@ pub fn list_presets() -> Vec<LiveCheckPreset> {
             label: r.label.to_string(),
             short_label: r.short_label.to_string(),
             check_url: r.check_url.to_string(),
-            required_cookies: r.required_cookies.iter().map(|s| (*s).to_string()).collect(),
+            required_cookies: r
+                .required_cookies
+                .iter()
+                .map(|s| (*s).to_string())
+                .collect(),
         })
         .collect()
 }
@@ -177,7 +181,9 @@ pub struct ClassifiedSession {
 
 fn find_rule(input: &str) -> Option<&'static DomainRule> {
     let norm = input.trim().to_ascii_lowercase();
-    BUILTIN_RULES.iter().find(|r| r.id == norm || r.domain == norm)
+    BUILTIN_RULES
+        .iter()
+        .find(|r| r.id == norm || r.domain == norm)
 }
 
 fn normalize_target(raw: &str) -> Option<ResolvedTarget> {
@@ -189,8 +195,16 @@ fn normalize_target(raw: &str) -> Option<ResolvedTarget> {
         return Some(ResolvedTarget {
             domain: rule.domain.to_string(),
             check_url: rule.check_url.to_string(),
-            required_cookies: rule.required_cookies.iter().map(|s| (*s).to_string()).collect(),
-            cookie_domains: rule.cookie_domains.iter().map(|s| (*s).to_string()).collect(),
+            required_cookies: rule
+                .required_cookies
+                .iter()
+                .map(|s| (*s).to_string())
+                .collect(),
+            cookie_domains: rule
+                .cookie_domains
+                .iter()
+                .map(|s| (*s).to_string())
+                .collect(),
         });
     }
 
@@ -232,8 +246,16 @@ fn normalize_target(raw: &str) -> Option<ResolvedTarget> {
             } else {
                 rule.check_url.to_string()
             },
-            required_cookies: rule.required_cookies.iter().map(|s| (*s).to_string()).collect(),
-            cookie_domains: rule.cookie_domains.iter().map(|s| (*s).to_string()).collect(),
+            required_cookies: rule
+                .required_cookies
+                .iter()
+                .map(|s| (*s).to_string())
+                .collect(),
+            cookie_domains: rule
+                .cookie_domains
+                .iter()
+                .map(|s| (*s).to_string())
+                .collect(),
         });
     }
 
@@ -246,7 +268,10 @@ fn normalize_target(raw: &str) -> Option<ResolvedTarget> {
 }
 
 fn cookie_matches_domain(cookie_domain: &str, target_domains: &[String]) -> bool {
-    let cd = cookie_domain.trim().trim_start_matches('.').to_ascii_lowercase();
+    let cd = cookie_domain
+        .trim()
+        .trim_start_matches('.')
+        .to_ascii_lowercase();
     target_domains.iter().any(|td| {
         let t = td.trim().trim_start_matches('.').to_ascii_lowercase();
         cd == t || cd.ends_with(&format!(".{t}"))
@@ -287,7 +312,10 @@ pub fn evaluate_offline_cookies(
 
     if !missing.is_empty() {
         return OfflineCookieState::MissingOrExpired {
-            detail: format!("Missing or expired required cookies: {}", missing.join(", ")),
+            detail: format!(
+                "Missing or expired required cookies: {}",
+                missing.join(", ")
+            ),
         };
     }
 
@@ -384,10 +412,7 @@ pub fn classify_dom_snapshot(
                     "FB_CP_282".to_string(),
                     format!("Checkpoint 282 (Suspended / Appeal · {id})"),
                 ),
-                Some(id) => (
-                    "FB_CP_OTHER".to_string(),
-                    format!("Checkpoint ({id})"),
-                ),
+                Some(id) => ("FB_CP_OTHER".to_string(), format!("Checkpoint ({id})")),
                 None => (
                     "FB_CP_OTHER".to_string(),
                     "Checkpoint verification required".to_string(),
@@ -517,7 +542,10 @@ async fn inspect_url_via_cdp(
             if let Ok(val) = ready {
                 let state = val.get("ready").and_then(|v| v.as_str()).unwrap_or("");
                 let href = val.get("href").and_then(|v| v.as_str()).unwrap_or("");
-                if (state == "interactive" || state == "complete") && !href.is_empty() && href != "about:blank" {
+                if (state == "interactive" || state == "complete")
+                    && !href.is_empty()
+                    && href != "about:blank"
+                {
                     break;
                 }
             }
@@ -526,12 +554,8 @@ async fn inspect_url_via_cdp(
         // Small settle window for JS redirects (e.g., checkpoint/login).
         tokio::time::sleep(std::time::Duration::from_millis(900)).await;
 
-        let raw = CdpConnection::evaluate_page_isolated(
-            &page_ws_url,
-            DOM_INSPECT_SCRIPT,
-            6_000,
-        )
-        .await?;
+        let raw =
+            CdpConnection::evaluate_page_isolated(&page_ws_url, DOM_INSPECT_SCRIPT, 6_000).await?;
         serde_json::from_value::<DomCheckSnapshot>(raw)
             .map_err(|e| format!("Failed to parse DOM inspection payload: {e}"))
     }
@@ -545,7 +569,11 @@ fn detect_auto_targets(cookies: &[browser::PortableCookie], now_epoch: f64) -> V
     let mut targets = Vec::new();
     for rule in BUILTIN_RULES {
         let has_any = cookies.iter().any(|c| {
-            let domains: Vec<String> = rule.cookie_domains.iter().map(|s| (*s).to_string()).collect();
+            let domains: Vec<String> = rule
+                .cookie_domains
+                .iter()
+                .map(|s| (*s).to_string())
+                .collect();
             cookie_matches_domain(&c.domain, &domains)
                 && !c.value.trim().is_empty()
                 && is_cookie_unexpired(c.expires, now_epoch)
@@ -965,7 +993,8 @@ mod tests {
         let logged_out = classify_dom_snapshot(
             "facebook.com",
             &DomCheckSnapshot {
-                url: "https://www.facebook.com/login/?next=https%3A%2F%2Fwww.facebook.com%2Fme".into(),
+                url: "https://www.facebook.com/login/?next=https%3A%2F%2Fwww.facebook.com%2Fme"
+                    .into(),
                 has_login_form: true,
                 ..Default::default()
             },
@@ -1033,6 +1062,9 @@ mod tests {
             &cookies[..1],
             1_700_000_000.0,
         );
-        assert!(matches!(missing, OfflineCookieState::MissingOrExpired { .. }));
+        assert!(matches!(
+            missing,
+            OfflineCookieState::MissingOrExpired { .. }
+        ));
     }
 }

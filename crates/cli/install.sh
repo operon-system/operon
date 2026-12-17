@@ -155,7 +155,7 @@ EOF
     else
         "${TARGET_EXE}" gateway start -H 127.0.0.1 -p 8765 -d
     fi
-    echo "[operon] Gateway started at http://127.0.0.1:8765"
+    echo "[operon] Local API Gateway started (127.0.0.1:8765)"
 fi
 
-echo "[operon] Ready: $("${TARGET_EXE}" --version 2>/dev/null || echo operon) (run 'opn desk' to open host shell)"
+echo "[operon] Ready: $("${TARGET_EXE}" --version 2>/dev/null || echo operon) - Run 'opn web' (Browser UI) or 'opn desk' (Desktop App)"

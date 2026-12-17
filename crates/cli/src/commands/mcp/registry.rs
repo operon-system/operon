@@ -566,7 +566,7 @@ mod tests {
             .and_then(|r| r.get("tools"))
             .and_then(|v| v.as_array())
             .expect("tools array");
-        assert_eq!(list.len(), 35);
+        assert_eq!(list.len(), 36);
         let mut names = HashSet::new();
         for tool in list {
             let name = tool.get("name").and_then(|v| v.as_str()).unwrap();

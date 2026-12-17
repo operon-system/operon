@@ -85,6 +85,34 @@ pub fn validate_release_channel(channel: &str) -> Result<(), Box<dyn std::error:
     Ok(())
 }
 
+#[derive(Debug, Deserialize)]
+struct GitHubReleaseSummary {
+    tag_name: String,
+    #[serde(default)]
+    draft: bool,
+    #[serde(default)]
+    prerelease: bool,
+}
+
+pub fn parse_console_version_from_releases(bytes: &[u8], channel: &str) -> Result<String, String> {
+    let releases: Vec<GitHubReleaseSummary> = serde_json::from_slice(bytes)
+        .map_err(|e| format!("Invalid GitHub releases payload: {e}"))?;
+    let matched = releases
+        .into_iter()
+        .find(|r| {
+            !r.draft
+                && r.tag_name.starts_with("console-v")
+                && (channel != "stable" || !r.prerelease)
+        })
+        .ok_or_else(|| format!("No console release found for channel '{channel}'"))?;
+
+    let ver = matched.tag_name.trim_start_matches("console-v").trim();
+    if ver.is_empty() {
+        return Err("Empty console release tag version".to_string());
+    }
+    Ok(ver.to_string())
+}
+
 pub async fn fetch_console_manifest(
     channel: &str,
     installed_version: Option<&str>,
@@ -93,8 +121,23 @@ pub async fn fetch_console_manifest(
     validate_release_channel(channel)?;
 
     let feed_url = format!("{CONSOLE_LATEST_BASE}/{channel}/latest.json");
-    let latest_bytes = fetch_bytes_with_fallback(&feed_url, 30).await?;
-    let latest_version = parse_latest_version(&latest_bytes)?;
+    let latest_version = match fetch_bytes_with_fallback(&feed_url, 15).await {
+        Ok(latest_bytes) => parse_latest_version(&latest_bytes)?,
+        Err(raw_err) => {
+            // Fallback to GitHub Releases API when raw.githubusercontent.com is blocked by ISP or firewall.
+            let releases_url =
+                format!("https://api.github.com/repos/{GITHUB_REPO}/releases?per_page=15");
+            let releases_bytes =
+                fetch_bytes_with_fallback(&releases_url, 20)
+                    .await
+                    .map_err(|api_err| {
+                        format!(
+                            "{raw_err}\nFallback via GitHub Releases API also failed: {api_err}"
+                        )
+                    })?;
+            parse_console_version_from_releases(&releases_bytes, channel)?
+        }
+    };
 
     if let Some(cur) = installed_version
         && target_ready
@@ -127,4 +170,26 @@ pub async fn download_verified_artifact(
         .into());
     }
     Ok(bytes)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_console_release_fallback_by_channel() {
+        let payload = br#"[
+            {"tag_name":"core-v1.2.6","draft":false,"prerelease":false},
+            {"tag_name":"console-v5.9.0-beta.1","draft":false,"prerelease":true},
+            {"tag_name":"console-v5.8.1","draft":false,"prerelease":false}
+        ]"#;
+        assert_eq!(
+            parse_console_version_from_releases(payload, "stable").unwrap(),
+            "5.8.1"
+        );
+        assert_eq!(
+            parse_console_version_from_releases(payload, "beta").unwrap(),
+            "5.9.0-beta.1"
+        );
+    }
 }

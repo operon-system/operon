@@ -1,8 +1,5 @@
 use super::super::colors::visible_width;
-use super::style::{
-    ClackOption, S_BAR, S_BAR_END, S_CHECK_ACTIVE, S_CHECK_INACTIVE, S_PASSWORD_MASK,
-    S_RADIO_ACTIVE, S_RADIO_INACTIVE, S_STEP_ACTIVE,
-};
+use super::style::{ClackOption, prompt_symbols};
 use crossterm::{
     cursor, execute,
     terminal::{self, Clear, ClearType},
@@ -24,26 +21,28 @@ pub(super) fn render_clack_text_frame(
     placeholder: &str,
     is_password: bool,
 ) -> io::Result<usize> {
+    let sym = prompt_symbols();
     let mut lines: Vec<String> = Vec::with_capacity(4);
     lines.push(format!(
-        "  \x1b[36m{S_STEP_ACTIVE}\x1b[0m  \x1b[1;97m{message}\x1b[0m"
+        "  \x1b[36m{}\x1b[0m  \x1b[1;97m{message}\x1b[0m",
+        sym.step_active
     ));
 
     let input_display = if value.is_empty() {
         if placeholder.is_empty() {
-            "\x1b[36m▏\x1b[0m".to_string()
+            format!("\x1b[36m{}\x1b[0m", sym.cursor)
         } else {
-            format!("\x1b[36m▏\x1b[90m{placeholder}\x1b[0m")
+            format!("\x1b[36m{}\x1b[90m{placeholder}\x1b[0m", sym.cursor)
         }
     } else if is_password {
-        let masked = S_PASSWORD_MASK.to_string().repeat(value.chars().count());
-        format!("\x1b[1;97m{masked}\x1b[36m▏\x1b[0m")
+        let masked = sym.password_mask.to_string().repeat(value.chars().count());
+        format!("\x1b[1;97m{masked}\x1b[36m{}\x1b[0m", sym.cursor)
     } else {
-        format!("\x1b[1;97m{value}\x1b[36m▏\x1b[0m")
+        format!("\x1b[1;97m{value}\x1b[36m{}\x1b[0m", sym.cursor)
     };
 
-    lines.push(format!("  \x1b[36m{S_BAR}\x1b[0m  {input_display}"));
-    lines.push(format!("  \x1b[36m{S_BAR_END}\x1b[0m"));
+    lines.push(format!("  \x1b[36m{}\x1b[0m  {input_display}", sym.bar));
+    lines.push(format!("  \x1b[36m{}\x1b[0m", sym.bar_end));
     flush_frame_lines(stdout, &lines)
 }
 
@@ -52,23 +51,27 @@ pub(super) fn render_clack_confirm_frame(
     message: &str,
     active_yes: bool,
 ) -> io::Result<usize> {
+    let sym = prompt_symbols();
     let mut lines: Vec<String> = Vec::with_capacity(4);
     lines.push(format!(
-        "  \x1b[36m{S_STEP_ACTIVE}\x1b[0m  \x1b[1;97m{message}\x1b[0m"
+        "  \x1b[36m{}\x1b[0m  \x1b[1;97m{message}\x1b[0m",
+        sym.step_active
     ));
 
     let toggle = if active_yes {
         format!(
-            "\x1b[32m{S_RADIO_ACTIVE}\x1b[0m \x1b[1;97mYes\x1b[0m   \x1b[90m/   {S_RADIO_INACTIVE} No\x1b[0m"
+            "\x1b[32m{}\x1b[0m \x1b[1;97mYes\x1b[0m   \x1b[90m/   {} No\x1b[0m",
+            sym.radio_active, sym.radio_inactive
         )
     } else {
         format!(
-            "\x1b[90m{S_RADIO_INACTIVE} Yes   /\x1b[0m   \x1b[32m{S_RADIO_ACTIVE}\x1b[0m \x1b[1;97mNo\x1b[0m"
+            "\x1b[90m{} Yes   /\x1b[0m   \x1b[32m{}\x1b[0m \x1b[1;97mNo\x1b[0m",
+            sym.radio_inactive, sym.radio_active
         )
     };
 
-    lines.push(format!("  \x1b[36m{S_BAR}\x1b[0m  {toggle}"));
-    lines.push(format!("  \x1b[36m{S_BAR_END}\x1b[0m"));
+    lines.push(format!("  \x1b[36m{}\x1b[0m  {toggle}", sym.bar));
+    lines.push(format!("  \x1b[36m{}\x1b[0m", sym.bar_end));
     flush_frame_lines(stdout, &lines)
 }
 
@@ -165,19 +168,24 @@ pub(super) fn render_clack_select_frame(
     let count = filtered.len();
     clamp_cursor_and_scroll(count, max_rows, cursor_pos, scroll_offset);
 
+    let sym = prompt_symbols();
     let mut lines: Vec<String> = Vec::new();
     lines.push(format!(
-        "  \x1b[36m{S_STEP_ACTIVE}\x1b[0m  \x1b[1;97m{message}\x1b[0m"
+        "  \x1b[36m{}\x1b[0m  \x1b[1;97m{message}\x1b[0m",
+        sym.step_active
     ));
 
     if !filter.is_empty() {
         lines.push(format!(
-            "  \x1b[36m{S_BAR}\x1b[0m  \x1b[36mFilter:\x1b[0m \x1b[1;97m{filter}\x1b[36m▏\x1b[0m \x1b[90m({count}/{} matched)\x1b[0m",
+            "  \x1b[36m{}\x1b[0m  \x1b[36mFilter:\x1b[0m \x1b[1;97m{filter}\x1b[36m{}\x1b[0m \x1b[90m({count}/{} matched)\x1b[0m",
+            sym.bar,
+            sym.cursor,
             options.len()
         ));
     } else if options.len() > max_rows {
         lines.push(format!(
-            "  \x1b[36m{S_BAR}\x1b[0m  \x1b[90mType to search/filter... ({}/{})\x1b[0m",
+            "  \x1b[36m{}\x1b[0m  \x1b[90mType to search/filter... ({}/{})\x1b[0m",
+            sym.bar,
             if count > 0 { *cursor_pos + 1 } else { 0 },
             count
         ));
@@ -185,7 +193,8 @@ pub(super) fn render_clack_select_frame(
 
     if count == 0 {
         lines.push(format!(
-            "  \x1b[36m{S_BAR}\x1b[0m  \x1b[33mNo matches for '{filter}' (press Backspace)\x1b[0m"
+            "  \x1b[36m{}\x1b[0m  \x1b[33mNo matches for '{filter}' (press Backspace)\x1b[0m",
+            sym.bar
         ));
     } else {
         let end = (*scroll_offset + max_rows).min(count);
@@ -201,27 +210,28 @@ pub(super) fn render_clack_select_frame(
 
             if is_active {
                 lines.push(format!(
-                    "  \x1b[36m{S_BAR}\x1b[0m  \x1b[32m{S_RADIO_ACTIVE}\x1b[0m \x1b[1;97m{}\x1b[0m{hint_part}",
-                    opt.label
+                    "  \x1b[36m{}\x1b[0m  \x1b[32m{}\x1b[0m \x1b[1;97m{}\x1b[0m{hint_part}",
+                    sym.bar, sym.radio_active, opt.label
                 ));
             } else {
                 lines.push(format!(
-                    "  \x1b[36m{S_BAR}\x1b[0m  \x1b[90m{S_RADIO_INACTIVE} {}\x1b[0m{hint_part}",
-                    opt.label
+                    "  \x1b[36m{}\x1b[0m  \x1b[90m{} {}\x1b[0m{hint_part}",
+                    sym.bar, sym.radio_inactive, opt.label
                 ));
             }
         }
     }
 
     let scroll_badge = if count > max_rows {
-        format!(" • {}/{}", *cursor_pos + 1, count)
+        format!(" {} {}/{}", sym.bullet, *cursor_pos + 1, count)
     } else {
         String::new()
     };
     lines.push(format!(
-        "  \x1b[36m{S_BAR}\x1b[0m  \x1b[90m↑/↓ move • type to filter • Enter select • Esc cancel{scroll_badge}\x1b[0m"
+        "  \x1b[36m{}\x1b[0m  \x1b[90m{} move {} type to filter {} Enter select {} Esc cancel{scroll_badge}\x1b[0m",
+        sym.bar, sym.arrows, sym.bullet, sym.bullet, sym.bullet
     ));
-    lines.push(format!("  \x1b[36m{S_BAR_END}\x1b[0m"));
+    lines.push(format!("  \x1b[36m{}\x1b[0m", sym.bar_end));
     flush_frame_lines(stdout, &lines)
 }
 
@@ -244,21 +254,26 @@ pub(super) fn render_clack_multiselect_frame(
     let total_checked = checked.iter().filter(|&&c| c).count();
     clamp_cursor_and_scroll(count, max_rows, cursor_pos, scroll_offset);
 
+    let sym = prompt_symbols();
     let mut lines: Vec<String> = Vec::new();
     lines.push(format!(
-        "  \x1b[36m{S_STEP_ACTIVE}\x1b[0m  \x1b[1;97m{message}\x1b[0m \x1b[90m({total_checked} checked)\x1b[0m"
+        "  \x1b[36m{}\x1b[0m  \x1b[1;97m{message}\x1b[0m \x1b[90m({total_checked} checked)\x1b[0m",
+        sym.step_active
     ));
 
     if !filter.is_empty() {
         lines.push(format!(
-            "  \x1b[36m{S_BAR}\x1b[0m  \x1b[36mFilter:\x1b[0m \x1b[1;97m{filter}\x1b[36m▏\x1b[0m \x1b[90m({count}/{} matched)\x1b[0m",
+            "  \x1b[36m{}\x1b[0m  \x1b[36mFilter:\x1b[0m \x1b[1;97m{filter}\x1b[36m{}\x1b[0m \x1b[90m({count}/{} matched)\x1b[0m",
+            sym.bar,
+            sym.cursor,
             options.len()
         ));
     }
 
     if count == 0 {
         lines.push(format!(
-            "  \x1b[36m{S_BAR}\x1b[0m  \x1b[33mNo matches for '{filter}' (press Backspace)\x1b[0m"
+            "  \x1b[36m{}\x1b[0m  \x1b[33mNo matches for '{filter}' (press Backspace)\x1b[0m",
+            sym.bar
         ));
     } else {
         let end = (*scroll_offset + max_rows).min(count);
@@ -274,32 +289,33 @@ pub(super) fn render_clack_multiselect_frame(
             let hint_part = format_option_hint_part(opt, lw, label_pad, max_line_width, is_active);
 
             let box_icon = if is_checked {
-                format!("\x1b[32m{S_CHECK_ACTIVE}\x1b[0m")
+                format!("\x1b[32m{}\x1b[0m", sym.check_active)
             } else if is_active {
-                format!("\x1b[36m{S_CHECK_INACTIVE}\x1b[0m")
+                format!("\x1b[36m{}\x1b[0m", sym.check_inactive)
             } else {
-                format!("\x1b[90m{S_CHECK_INACTIVE}\x1b[0m")
+                format!("\x1b[90m{}\x1b[0m", sym.check_inactive)
             };
 
             if is_active {
                 lines.push(format!(
-                    "  \x1b[36m{S_BAR}\x1b[0m  {box_icon} \x1b[1;97m{}\x1b[0m{hint_part}",
-                    opt.label
+                    "  \x1b[36m{}\x1b[0m  {box_icon} \x1b[1;97m{}\x1b[0m{hint_part}",
+                    sym.bar, opt.label
                 ));
             } else {
                 let label_style = if is_checked { "\x1b[97m" } else { "\x1b[90m" };
                 lines.push(format!(
-                    "  \x1b[36m{S_BAR}\x1b[0m  {box_icon} {label_style}{}\x1b[0m{hint_part}",
-                    opt.label
+                    "  \x1b[36m{}\x1b[0m  {box_icon} {label_style}{}\x1b[0m{hint_part}",
+                    sym.bar, opt.label
                 ));
             }
         }
     }
 
     lines.push(format!(
-        "  \x1b[36m{S_BAR}\x1b[0m  \x1b[90m↑/↓ move • Space toggle • Ctrl+A all • Enter confirm • Esc cancel\x1b[0m"
+        "  \x1b[36m{}\x1b[0m  \x1b[90m{} move {} Space toggle {} Ctrl+A all {} Enter confirm {} Esc cancel\x1b[0m",
+        sym.bar, sym.arrows, sym.bullet, sym.bullet, sym.bullet, sym.bullet
     ));
-    lines.push(format!("  \x1b[36m{S_BAR_END}\x1b[0m"));
+    lines.push(format!("  \x1b[36m{}\x1b[0m", sym.bar_end));
     flush_frame_lines(stdout, &lines)
 }
 

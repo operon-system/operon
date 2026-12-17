@@ -23,9 +23,23 @@ fn restore_terminal(stdout: &mut io::Stdout, rendered_lines: usize) -> io::Resul
 }
 
 fn print_step_cancelled(message: &str) {
-    println!("  \x1b[31m{S_STEP_CANCEL}\x1b[0m  \x1b[1m{message}\x1b[0m");
-    println!("  \x1b[90m{S_BAR}\x1b[0m  \x1b[90;3mCancelled\x1b[0m");
-    println!("  \x1b[90m{S_BAR}\x1b[0m");
+    let sym = prompt_symbols();
+    println!(
+        "  \x1b[31m{}\x1b[0m  \x1b[1m{message}\x1b[0m",
+        sym.step_cancel
+    );
+    println!("  \x1b[90m{}\x1b[0m  \x1b[90;3mCancelled\x1b[0m", sym.bar);
+    println!("  \x1b[90m{}\x1b[0m", sym.bar);
+}
+
+fn print_step_submitted(message: &str, value_line: &str) {
+    let sym = prompt_symbols();
+    println!(
+        "  \x1b[32m{}\x1b[0m  \x1b[1m{message}\x1b[0m",
+        sym.step_submit
+    );
+    println!("  \x1b[90m{}\x1b[0m  {value_line}", sym.bar);
+    println!("  \x1b[90m{}\x1b[0m", sym.bar);
 }
 
 /// Interactive `@clack/prompts` single-select with live type-to-filter, viewport scrolling, and step collapse.
@@ -167,12 +181,7 @@ pub fn clack_select(
     match result {
         Ok(Some(idx)) => {
             let chosen = &options[idx];
-            println!("  \x1b[32m{S_STEP_SUBMIT}\x1b[0m  \x1b[1m{message}\x1b[0m");
-            println!(
-                "  \x1b[90m{S_BAR}\x1b[0m  \x1b[36m{}\x1b[0m",
-                chosen.summary
-            );
-            println!("  \x1b[90m{S_BAR}\x1b[0m");
+            print_step_submitted(message, &format!("\x1b[36m{}\x1b[0m", chosen.summary));
             Ok(Some(idx))
         }
         Ok(None) => {
@@ -345,13 +354,14 @@ pub fn clack_multiselect(
                 .iter()
                 .map(|&i| options[i].summary.as_str())
                 .collect();
-            println!("  \x1b[32m{S_STEP_SUBMIT}\x1b[0m  \x1b[1m{message}\x1b[0m");
-            println!(
-                "  \x1b[90m{S_BAR}\x1b[0m  \x1b[36m{}\x1b[0m \x1b[90m({} selected)\x1b[0m",
-                summaries.join(", "),
-                indices.len()
+            print_step_submitted(
+                message,
+                &format!(
+                    "\x1b[36m{}\x1b[0m \x1b[90m({} selected)\x1b[0m",
+                    summaries.join(", "),
+                    indices.len()
+                ),
             );
-            println!("  \x1b[90m{S_BAR}\x1b[0m");
             Ok(Some(indices))
         }
         Ok(None) => {
@@ -454,9 +464,7 @@ pub fn clack_text(
             } else {
                 val.as_str()
             };
-            println!("  \x1b[32m{S_STEP_SUBMIT}\x1b[0m  \x1b[1m{message}\x1b[0m");
-            println!("  \x1b[90m{S_BAR}\x1b[0m  \x1b[36m{display_val}\x1b[0m");
-            println!("  \x1b[90m{S_BAR}\x1b[0m");
+            print_step_submitted(message, &format!("\x1b[36m{display_val}\x1b[0m"));
             Ok(Some(val))
         }
         Ok(None) => {
@@ -481,12 +489,11 @@ pub fn clack_password(message: &str) -> io::Result<Option<String>> {
 
     match run_raw_line_input(message, "", None, true) {
         Ok(Some(val)) => {
-            let masked = S_PASSWORD_MASK
+            let masked = prompt_symbols()
+                .password_mask
                 .to_string()
                 .repeat(val.chars().count().clamp(6, 12));
-            println!("  \x1b[32m{S_STEP_SUBMIT}\x1b[0m  \x1b[1m{message}\x1b[0m");
-            println!("  \x1b[90m{S_BAR}\x1b[0m  \x1b[90m{masked}\x1b[0m");
-            println!("  \x1b[90m{S_BAR}\x1b[0m");
+            print_step_submitted(message, &format!("\x1b[90m{masked}\x1b[0m"));
             Ok(Some(val))
         }
         Ok(None) => {
@@ -550,9 +557,7 @@ pub fn clack_confirm(message: &str, default_yes: bool) -> io::Result<Option<bool
     match result {
         Ok(Some(yes)) => {
             let label = if yes { "Yes" } else { "No" };
-            println!("  \x1b[32m{S_STEP_SUBMIT}\x1b[0m  \x1b[1m{message}\x1b[0m");
-            println!("  \x1b[90m{S_BAR}\x1b[0m  \x1b[36m{label}\x1b[0m");
-            println!("  \x1b[90m{S_BAR}\x1b[0m");
+            print_step_submitted(message, &format!("\x1b[36m{label}\x1b[0m"));
             Ok(Some(yes))
         }
         Ok(None) => {

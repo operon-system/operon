@@ -17,8 +17,10 @@ pub fn create_http_client(timeout_secs: u64) -> Result<reqwest::Client, reqwest:
     // 1. Honor standard environment proxy variables
     if let Ok(proxy_url) = std::env::var("ALL_PROXY")
         .or_else(|_| std::env::var("HTTPS_PROXY"))
+        .or_else(|_| std::env::var("HTTP_PROXY"))
         .or_else(|_| std::env::var("all_proxy"))
         .or_else(|_| std::env::var("https_proxy"))
+        .or_else(|_| std::env::var("http_proxy"))
     {
         if let Ok(p) = reqwest::Proxy::all(&proxy_url) {
             builder = builder.proxy(p);
@@ -51,30 +53,35 @@ where
 {
     use futures::StreamExt;
 
-    if let Ok(client) = create_http_client(timeout_secs)
-        && let Ok(resp) = client.get(url).send().await
-        && resp.status().is_success()
-    {
-        let total = resp.content_length();
-        let mut buf = Vec::with_capacity(total.unwrap_or(0) as usize);
-        let mut stream = resp.bytes_stream();
-        let mut ok = true;
-        while let Some(chunk_res) = stream.next().await {
-            match chunk_res {
-                Ok(chunk) => {
-                    buf.extend_from_slice(&chunk);
-                    on_progress(buf.len() as u64, total);
+    let reqwest_err: Option<String> = match create_http_client(timeout_secs) {
+        Ok(client) => match client.get(url).send().await {
+            Ok(resp) if resp.status().is_success() => {
+                let total = resp.content_length();
+                let mut buf = Vec::with_capacity(total.unwrap_or(0) as usize);
+                let mut stream = resp.bytes_stream();
+                let mut stream_err: Option<String> = None;
+                while let Some(chunk_res) = stream.next().await {
+                    match chunk_res {
+                        Ok(chunk) => {
+                            buf.extend_from_slice(&chunk);
+                            on_progress(buf.len() as u64, total);
+                        }
+                        Err(e) => {
+                            stream_err = Some(e.to_string());
+                            break;
+                        }
+                    }
                 }
-                Err(_) => {
-                    ok = false;
-                    break;
+                if stream_err.is_none() {
+                    return Ok(buf);
                 }
+                stream_err
             }
-        }
-        if ok {
-            return Ok(buf);
-        }
-    }
+            Ok(resp) => Some(format!("HTTP {}", resp.status())),
+            Err(e) => Some(e.to_string()),
+        },
+        Err(e) => Some(e.to_string()),
+    };
 
     // Fallback to OS-native curl (uses Windows Schannel / macOS SecureTransport / system CA store)
     let curl_bin = if cfg!(windows) { "curl.exe" } else { "curl" };
@@ -85,15 +92,28 @@ where
         std::env::consts::ARCH
     );
     let max_time = timeout_secs.to_string();
+    let mut args = vec!["-fsSL", "--max-time", &max_time, "-H", &ua];
+    if cfg!(windows) {
+        args.push("--ssl-no-revoke");
+    }
+    args.push(url);
     let output = tokio::process::Command::new(curl_bin)
-        .args(["-fsSL", "--max-time", &max_time, "-H", &ua, url])
+        .args(&args)
         .output()
         .await
         .map_err(|e| format!("Failed to spawn {}: {}", curl_bin, e))?;
 
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr);
-        return Err(format!("Failed to fetch {}: {}", url, stderr.trim()));
+        let req_note = reqwest_err
+            .map(|e| format!(" (reqwest: {e})"))
+            .unwrap_or_default();
+        return Err(format!(
+            "Failed to fetch {}: {}{}",
+            url,
+            stderr.trim(),
+            req_note
+        ));
     }
 
     on_progress(output.stdout.len() as u64, Some(output.stdout.len() as u64));

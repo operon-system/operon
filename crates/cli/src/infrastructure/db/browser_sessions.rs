@@ -141,7 +141,10 @@ impl<'a> SqliteBrowserSessionRepository<'a> {
         Ok(map)
     }
 
-    pub fn query_session_rows(&self, query: &SessionCheckQuery<'_>) -> Result<Vec<BrowserSessionRow>> {
+    pub fn query_session_rows(
+        &self,
+        query: &SessionCheckQuery<'_>,
+    ) -> Result<Vec<BrowserSessionRow>> {
         let mut sql = String::from(
             "SELECT c.browser_id, b.name, b.workspace_id, b.proxy,
                     c.domain, c.status_code, c.status, c.platform_code,

@@ -66,11 +66,16 @@ pub fn resolve_gateway_port() -> u16 {
         .unwrap_or(crate::constants::DEFAULT_GATEWAY_PORT)
 }
 
-pub async fn is_gateway_healthy(port: u16) -> bool {
-    let Ok(client) = reqwest::Client::builder()
-        .timeout(std::time::Duration::from_millis(1200))
+fn local_probe_client(timeout_ms: u64) -> Option<reqwest::Client> {
+    reqwest::Client::builder()
+        .no_proxy()
+        .timeout(std::time::Duration::from_millis(timeout_ms))
         .build()
-    else {
+        .ok()
+}
+
+pub async fn is_gateway_healthy(port: u16) -> bool {
+    let Some(client) = local_probe_client(1200) else {
         return false;
     };
     let url = format!("http://127.0.0.1:{port}/api/v1/health");
@@ -272,37 +277,36 @@ async fn resolve_web_url(explicit_port: Option<u16>, route: &str) -> Option<Stri
         return Some(format!("http://localhost:{port}{route}"));
     }
 
-    if let Ok(client) = reqwest::Client::builder()
-        .timeout(std::time::Duration::from_millis(400))
-        .build()
-    {
+    if let Some(client) = local_probe_client(400) {
         for port in [5320u16, 5666u16, 5173u16] {
-            let probe_url = format!("http://127.0.0.1:{port}");
-            if client.get(&probe_url).send().await.is_ok() {
+            if is_web_port_ready(port).await {
                 return Some(format!("http://localhost:{port}{route}"));
             }
         }
+        let _ = client;
     }
 
     None
 }
 
-async fn is_web_port_ready(port: u16) -> bool {
-    let Ok(client) = reqwest::Client::builder()
-        .timeout(std::time::Duration::from_millis(400))
-        .build()
-    else {
+pub async fn is_web_port_ready(port: u16) -> bool {
+    let Some(client) = local_probe_client(500) else {
         return false;
     };
-    client
-        .get(format!("http://127.0.0.1:{port}/"))
-        .send()
-        .await
-        .map(|r| r.status().is_success())
-        .unwrap_or(false)
+    let Ok(resp) = client.get(format!("http://127.0.0.1:{port}/")).send().await else {
+        return false;
+    };
+    if !resp.status().is_success() {
+        return false;
+    }
+    let body = resp.text().await.unwrap_or_default();
+    body.contains("_OPERON_ADMIN_PRO_APP_CONF_")
+        || body.contains("Tuquet Console")
+        || body.contains("Operon")
+        || body.contains("/@vite/client")
 }
 
-fn spawn_detached_web_server(port: u16) -> Result<(), Box<dyn std::error::Error>> {
+pub fn spawn_detached_web_server(port: u16) -> Result<(), Box<dyn std::error::Error>> {
     let current_exe = std::env::current_exe()?;
     let mut cmd = std::process::Command::new(current_exe);
     cmd.args(["web", "--serve", "--port", &port.to_string()]);
@@ -442,6 +446,12 @@ async fn launch_web_shell(
     open_in_system_browser(&launch_url)?;
     clack_outro("Local Web Console opened.");
     Ok(())
+}
+
+pub fn build_web_console_launch_url(port: u16, route: &str) -> String {
+    let base = format!("http://localhost:{port}{route}");
+    let token = crate::core::gateway_auth::read_local_gateway_token();
+    attach_gateway_token_fragment(&base, token.as_deref())
 }
 
 fn open_in_system_browser(url: &str) -> Result<(), Box<dyn std::error::Error>> {

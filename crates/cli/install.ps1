@@ -10,6 +10,7 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 
 $Repo = if ($env:OPERON_REPO) { $env:OPERON_REPO } else { "operon-system/operon" }
 $AssetName = "operon-windows-x64.exe"
@@ -116,7 +117,7 @@ if (-not $NoGateway) {
     }
 
     if ($Healthy) {
-        Write-Host "[operon] Gateway reachable at http://127.0.0.1:8765" -ForegroundColor Green
+        Write-Host "[operon] Local API Gateway ready (127.0.0.1:8765)" -ForegroundColor Green
     } else {
         Write-Host "[operon] Warning: binary installed, but gateway health check on 127.0.0.1:8765 did not respond yet. Run 'opn gateway status' to inspect." -ForegroundColor Yellow
     }
@@ -124,5 +125,5 @@ if (-not $NoGateway) {
 
 $InstalledVer = (& $TargetExe --version) 2>$null
 if ($InstalledVer) {
-    Write-Host "[operon] Ready: $InstalledVer (run 'opn desk' to open Operon Desktop)" -ForegroundColor Cyan
+    Write-Host "[operon] Ready: $InstalledVer - Run 'opn web' (Browser UI) or 'opn desk' (Desktop App)" -ForegroundColor Cyan
 }
