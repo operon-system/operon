@@ -1,6 +1,7 @@
 import path from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { fileURLToPath } from 'node:url';
+import { parseArgs } from 'node:util';
 import { S_BAR, S_BAR_START, isCI, note, outro, spinner, unicodeOr } from '@clack/prompts';
 
 const ANSI_REGEX = /\x1b\[[0-9;]*m/g;
@@ -275,44 +276,50 @@ export function outroSummary({ ok = 0, warn = 0, fail = 0, totalMs, noteLines = 
 }
 
 /**
- * Strict CLI flag parser that rejects unknown flags or missing option values instead of ignoring them.
+ * Parse CLI flags strictly via Node's built-in `util.parseArgs`.
  */
 export function parseCliArgs(argv, { booleanFlags = [], valueFlags = [], allowPositionals = true } = {}) {
-  const boolSet = new Set(['-h', '--help', ...booleanFlags]);
-  const valSet = new Set(valueFlags);
-  const flags = new Set();
-  const values = {};
-  const positionals = [];
-
-  for (let i = 0; i < argv.length; i += 1) {
-    const arg = argv[i];
-    if (arg.startsWith('-') && arg !== '-') {
-      const eqIdx = arg.indexOf('=');
-      const name = eqIdx > 0 ? arg.slice(0, eqIdx) : arg;
-      if (boolSet.has(name) && eqIdx < 0) {
-        flags.add(name);
-      } else if (valSet.has(name)) {
-        const val = eqIdx > 0 ? arg.slice(eqIdx + 1) : argv[i + 1];
-        if (!val || (eqIdx < 0 && val.startsWith('-'))) {
-          throw new Error(`Missing value for option '${name}'`);
-        }
-        values[name] = val;
-        if (eqIdx < 0) i += 1;
-      } else {
-        throw new Error(`Unknown option '${name}'`);
-      }
-    } else {
-      if (!allowPositionals) {
-        throw new Error(`Unexpected argument '${arg}'`);
-      }
-      positionals.push(arg);
+  const shortSet = new Set([...booleanFlags, ...valueFlags].filter((f) => /^-[^-]$/.test(f)).map((f) => f.slice(1)));
+  const options = { help: { short: 'h', type: 'boolean' } };
+  const register = (list, type) => {
+    for (const raw of list) {
+      if (!raw.startsWith('--')) continue;
+      const key = raw.slice(2);
+      const short = shortSet.has(key[0]) ? key[0] : undefined;
+      options[key] = short ? { short, type } : { type };
     }
+  };
+  register(booleanFlags, 'boolean');
+  register(valueFlags, 'string');
+
+  let res;
+  try {
+    res = parseArgs({ allowPositionals, args: argv, options, strict: true });
+  } catch (err) {
+    if (err?.code === 'ERR_PARSE_ARGS_INVALID_OPTION_VALUE') {
+      const optName = err.message.match(/Option '(--[^\s<']+)/)?.[1] ?? '';
+      throw new Error(`Missing value for option '${optName}'`, { cause: err });
+    }
+    throw err;
   }
 
+  const flags = new Set();
+  const values = {};
+  for (const [key, val] of Object.entries(res.values)) {
+    const flag = `--${key}`;
+    if (typeof val === 'boolean' && val) flags.add(flag);
+    if (typeof val === 'string') {
+      if (!val || val.startsWith('-')) throw new Error(`Missing value for option '${flag}'`);
+      values[flag] = val;
+    }
+  }
+  if (flags.has('--yes')) flags.add('-y');
+  if (values['--workspace']) values['-w'] = values['--workspace'];
+
   return {
-    help: flags.has('-h') || flags.has('--help'),
+    help: Boolean(res.values.help),
     flags,
     values,
-    positionals,
+    positionals: res.positionals,
   };
 }
