@@ -4,128 +4,73 @@
  * Browser - Upstream Release Watcher & Manifest Sync
  *
  * Polls https://github.com/adryfish/fingerprint-chromium/releases
- * and synchronizes release metadata into manifest.json.
- *
- * Preserves curated statuses (recommended, buggy, notes) while
- * automatically discovering new upstream releases and asset URLs.
+ * and synchronizes release metadata into manifest.json while preserving
+ * curated statuses (recommended, buggy, notes) and sha256 checksums.
  */
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { execSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import {
+  badgeHeader,
+  isInteractiveTTY,
+  isMain,
+  outroSummary,
+  palette,
+  parseCliArgs,
+  renderTable,
+  stepLine,
+  withSpinner,
+} from '../../../scripts/lib/cli-ui.mjs';
+import { fetchGithubJson } from '../../../scripts/lib/exec.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-const MANIFEST_PATH = path.resolve(__dirname, '..', 'manifest.json');
-
+const MANIFEST_PATH = path.resolve(path.dirname(__filename), '..', 'manifest.json');
 const UPSTREAM_REPO = 'adryfish/fingerprint-chromium';
-const GITHUB_API_URL = `https://api.github.com/repos/${UPSTREAM_REPO}/releases?per_page=15`;
+const HELP = `Usage: node crates/browser/scripts/sync-manifest.mjs [--dry-run] [--json] [-h|--help]`;
 
-async function fetchReleases() {
-  const headers = {
-    'User-Agent': 'Operon-Release-Watcher/1.0',
-    'Accept': 'application/vnd.github.v3+json',
-  };
-
-  if (process.env.GITHUB_TOKEN) {
-    headers['Authorization'] = `token ${process.env.GITHUB_TOKEN}`;
-  }
-
-  try {
-    const res = await fetch(GITHUB_API_URL, { headers });
-    if (res.ok) {
-      return await res.json();
+function extractPlatforms(assets = []) {
+  const platforms = {};
+  for (const asset of assets) {
+    const name = asset.name;
+    if (name.endsWith('_windows_x64.zip') || name.includes('win64') || name.includes('windows_x64.zip')) {
+      platforms.win64 = { asset_name: name, url: asset.browser_download_url, size: asset.size };
+    } else if (name.endsWith('_linux.tar.xz') || name.endsWith('linux_x64.tar.xz')) {
+      platforms.linux64 = { asset_name: name, url: asset.browser_download_url, size: asset.size };
+    } else if (name.endsWith('_macos.dmg') || name.includes('macos')) {
+      platforms['mac-x64'] = { asset_name: name, url: asset.browser_download_url, size: asset.size };
     }
-  } catch (err) {
-    // If native fetch fails due to Windows corporate proxy / self-signed TLS certs, fallback to curl.exe
   }
-
-  // Fallback via curl
-  try {
-    const tokenHeader = process.env.GITHUB_TOKEN ? `-H "Authorization: token ${process.env.GITHUB_TOKEN}"` : '';
-    const cmd = `curl.exe -s -H "User-Agent: Operon-Release-Watcher/1.0" ${tokenHeader} "${GITHUB_API_URL}"`;
-    const output = execSync(cmd, { encoding: 'utf-8', stdio: ['pipe', 'pipe', 'ignore'] });
-    return JSON.parse(output);
-  } catch (err) {
-    throw new Error(`Failed to fetch releases via both fetch and curl: ${err.message}`);
-  }
+  return platforms;
 }
 
-async function main() {
-  const args = process.argv.slice(2);
-  const isDryRun = args.includes('--dry-run');
-
-  if (!fs.existsSync(MANIFEST_PATH)) {
-    console.error(`Error: Manifest not found at ${MANIFEST_PATH}`);
-    process.exit(1);
-  }
-
-  const currentManifest = JSON.parse(fs.readFileSync(MANIFEST_PATH, 'utf-8'));
-  console.log(`Loaded manifest: ${currentManifest.releases.length} existing releases.`);
-
-  console.log(`Fetching upstream releases from ${UPSTREAM_REPO}...`);
-  const upstreamReleases = await fetchReleases();
-  console.log(`Discovered ${upstreamReleases.length} releases upstream.`);
-
-  let changesCount = 0;
-  const existingMap = new Map();
-  for (const rel of currentManifest.releases) {
-    existingMap.set(rel.version, rel);
-  }
-
+export function mergeUpstreamReleases(currentManifest, upstreamReleases) {
+  const existingMap = new Map(currentManifest.releases.map((rel) => [rel.version, rel]));
   const updatedReleases = [];
+  const discovered = [];
 
   for (const up of upstreamReleases) {
     const tag = up.tag_name.replace(/^v/, '');
     const existing = existingMap.get(tag);
-
-    // Extract platform assets
-    const platforms = {};
-    for (const asset of up.assets || []) {
-      const name = asset.name;
-      if (name.endsWith('_windows_x64.zip') || name.includes('win64') || name.includes('windows_x64.zip')) {
-        platforms.win64 = {
-          asset_name: name,
-          url: asset.browser_download_url,
-          size: asset.size,
-        };
-      } else if (name.endsWith('_linux.tar.xz') || name.endsWith('linux_x64.tar.xz')) {
-        platforms.linux64 = {
-          asset_name: name,
-          url: asset.browser_download_url,
-          size: asset.size,
-        };
-      } else if (name.endsWith('_macos.dmg') || name.includes('macos')) {
-        platforms['mac-x64'] = {
-          asset_name: name,
-          url: asset.browser_download_url,
-          size: asset.size,
-        };
-      }
-    }
+    const platforms = extractPlatforms(up.assets);
 
     if (existing) {
-      // Merge assets while strictly preserving curated status & notes
       const mergedPlatforms = { ...existing.platforms, ...platforms };
-      // Preserve existing sha256 checksums if already calculated
       for (const [pk, pv] of Object.entries(existing.platforms || {})) {
         if (pv.sha256 && mergedPlatforms[pk]) {
           mergedPlatforms[pk].sha256 = pv.sha256;
         }
       }
-
       updatedReleases.push({
         ...existing,
         published_at: up.published_at || existing.published_at,
         platforms: mergedPlatforms,
       });
     } else {
-      console.log(`  ★ New release detected upstream: v${tag}`);
-      changesCount++;
+      discovered.push(tag);
       updatedReleases.push({
         version: tag,
-        tag: tag,
+        tag,
         channel: 'latest',
         status: 'unverified',
         notes: `Newly discovered upstream release ${tag}. Under evaluation by team.`,
@@ -135,43 +80,104 @@ async function main() {
     }
   }
 
-  // Preserve any older releases that were in manifest but not in the latest 15 releases
   for (const rel of currentManifest.releases) {
     if (!updatedReleases.some((r) => r.version === rel.version)) {
       updatedReleases.push(rel);
     }
   }
 
-  // Determine latest channel
+  const nextManifest = {
+    ...currentManifest,
+    channels: { ...currentManifest.channels },
+    releases: updatedReleases,
+  };
   const latestRelease = updatedReleases[0];
-  if (latestRelease && latestRelease.version !== currentManifest.channels.latest) {
-    currentManifest.channels.latest = latestRelease.version;
-    changesCount++;
+  let channelChanged = false;
+  if (latestRelease && latestRelease.version !== nextManifest.channels.latest) {
+    nextManifest.channels.latest = latestRelease.version;
+    channelChanged = true;
   }
 
-  currentManifest.updated_at = new Date().toISOString();
-  currentManifest.releases = updatedReleases;
-
-  if (changesCount > 0) {
-    console.log(`Changes detected: ${changesCount} update(s).`);
-    if (!isDryRun) {
-      fs.writeFileSync(MANIFEST_PATH, JSON.stringify(currentManifest, null, 2) + '\n');
-      console.log(`Successfully updated ${MANIFEST_PATH}`);
-      if (process.env.GITHUB_OUTPUT) {
-        fs.appendFileSync(process.env.GITHUB_OUTPUT, `has_changes=true\nnew_version=${latestRelease?.version || ''}\n`);
-      }
-    } else {
-      console.log('[Dry Run] Manifest updated in memory. Skipped file write.');
-    }
-  } else {
-    console.log('No new releases or metadata changes found. Manifest is 100% up to date.');
-    if (process.env.GITHUB_OUTPUT) {
-      fs.appendFileSync(process.env.GITHUB_OUTPUT, `has_changes=false\n`);
-    }
-  }
+  return { nextManifest, discovered, channelChanged };
 }
 
-main().catch((err) => {
-  console.error(err);
-  process.exit(1);
-});
+async function main() {
+  const parsed = parseCliArgs(process.argv.slice(2), {
+    booleanFlags: ['--dry-run', '--json'],
+    allowPositionals: false,
+  });
+  if (parsed.help) {
+    console.log(HELP);
+    return 0;
+  }
+
+  if (!fs.existsSync(MANIFEST_PATH)) {
+    throw new Error(`Manifest not found at ${MANIFEST_PATH}`);
+  }
+
+  const isDryRun = parsed.flags.has('--dry-run');
+  const isJson = parsed.flags.has('--json');
+  const currentManifest = JSON.parse(fs.readFileSync(MANIFEST_PATH, 'utf-8'));
+
+  if (!isJson) {
+    badgeHeader('SYNC MANIFEST', `${UPSTREAM_REPO} · ${currentManifest.releases.length} existing`);
+  }
+
+  const upstreamReleases = await withSpinner(
+    `Fetching releases from ${UPSTREAM_REPO}…`,
+    () => fetchGithubJson(`repos/${UPSTREAM_REPO}/releases?per_page=15`, { userAgent: 'Operon-Release-Watcher/1.0' }),
+    { silent: isJson, successMessage: (list) => `Discovered ${list.length} upstream releases` },
+  );
+
+  const { nextManifest, discovered, channelChanged } = mergeUpstreamReleases(currentManifest, upstreamReleases);
+  const hasChanges = discovered.length > 0 || channelChanged;
+
+  if (!isDryRun) {
+    fs.writeFileSync(MANIFEST_PATH, `${JSON.stringify(nextManifest, null, 2)}\n`, 'utf-8');
+  }
+
+  if (isJson) {
+    console.log(
+      JSON.stringify(
+        {
+          dryRun: isDryRun,
+          existing: currentManifest.releases.length,
+          total: nextManifest.releases.length,
+          latestChannel: nextManifest.channels.latest,
+          discovered,
+          channelChanged,
+        },
+        null,
+        2,
+      ),
+    );
+    return 0;
+  }
+
+  if (discovered.length > 0) {
+    console.log(
+      renderTable(
+        ['New Version', 'Channel', 'Status'],
+        discovered.map((tag) => [palette.cyan(`v${tag}`), 'latest', palette.amber('unverified')]),
+      ),
+    );
+  }
+  stepLine(
+    'OK',
+    isDryRun ? 'dry-run' : 'manifest',
+    `${nextManifest.releases.length} total · latest=${nextManifest.channels.latest}${hasChanges ? ` · +${discovered.length} new` : ' · up to date'}`,
+  );
+  if (isInteractiveTTY()) {
+    outroSummary({ ok: 1 });
+  }
+  return 0;
+}
+
+if (isMain(import.meta.url)) {
+  main()
+    .then((code) => process.exit(code))
+    .catch((err) => {
+      console.error(err.message);
+      process.exit(1);
+    });
+}

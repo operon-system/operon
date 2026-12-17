@@ -1,64 +1,82 @@
 #!/usr/bin/env node
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { cancel, confirm, isCancel } from '@clack/prompts';
+import {
+  badgeHeader,
+  isInteractiveTTY,
+  isMain,
+  outroSummary,
+  parseCliArgs,
+  stepLine,
+} from './lib/cli-ui.mjs';
+import { ROOT, isOperonProcessRunning } from './lib/exec.mjs';
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const args = process.argv.slice(2);
-
-if (args.includes('-h') || args.includes('--help')) {
-  console.log(`Usage: node scripts/db-reset.mjs [options]
+const HELP = `Usage: node scripts/db-reset.mjs [options]
 
 Reset local Operon SQLite tables (browsers, tasks, jobs, logs) and seed deterministic UI acceptance fixtures via the local SQLite seeder.
 
 Options:
   -w, --workspace <id>  Target workspace UUID (defaults to active local workspace)
       --all             Clear all workspaces before seeding target workspace
-  -h, --help            Show help`);
-  process.exit(0);
-}
-
-let workspaceId = '';
-let clearAll = false;
-
-for (let i = 0; i < args.length; i += 1) {
-  const arg = args[i];
-  if ((arg === '--workspace' || arg === '-w') && args[i + 1]) {
-    workspaceId = args[i + 1];
-    i += 1;
-  } else if (arg === '--all') {
-    clearAll = true;
-  }
-}
+  -y, --yes             Skip confirmation prompt on --all
+  -h, --help            Show help`;
 
 async function main() {
-  console.log('[db-reset] Running local SQLite reset and seed via crates/cli...');
-  const cargoArgs = [
-    'run',
-    '--manifest-path',
-    path.join(ROOT, 'Cargo.toml'),
-    '-p',
-    'operon',
-    '--example',
-    'db_reset',
-    '--',
-  ];
-  if (workspaceId) {
-    cargoArgs.push('--workspace', workspaceId);
-  }
-  if (clearAll) {
-    cargoArgs.push('--all');
+  const parsed = parseCliArgs(process.argv.slice(2), {
+    booleanFlags: ['--all', '-y', '--yes'],
+    valueFlags: ['-w', '--workspace'],
+    allowPositionals: false,
+  });
+  if (parsed.help) {
+    console.log(HELP);
+    return 0;
   }
 
+  const workspaceId = parsed.values['--workspace'] ?? parsed.values['-w'] ?? '';
+  const clearAll = parsed.flags.has('--all');
+  const skipPrompt = parsed.flags.has('-y') || parsed.flags.has('--yes');
+
+  badgeHeader('DB RESET', clearAll ? 'All workspaces' : workspaceId || 'Active local workspace');
+
+  if (isOperonProcessRunning()) {
+    stepLine('WARN', 'gateway', 'Running opn process detected; SQLite may report locked if busy.');
+  }
+
+  if (clearAll && !skipPrompt && isInteractiveTTY()) {
+    const ok = await confirm({
+      message: 'Clear ALL local workspaces before seeding fixtures?',
+      initialValue: false,
+    });
+    if (isCancel(ok) || !ok) {
+      cancel('DB reset cancelled.');
+      return 0;
+    }
+  }
+
+  const cargoArgs = ['run', '--manifest-path', path.join(ROOT, 'Cargo.toml'), '-p', 'operon', '--example', 'db_reset', '--'];
+  if (workspaceId) cargoArgs.push('--workspace', workspaceId);
+  if (clearAll) cargoArgs.push('--all');
+
+  stepLine('INFO', 'db_reset', 'Running local SQLite reset and seed via crates/cli…');
   const res = spawnSync('cargo', cargoArgs, {
     cwd: ROOT,
     stdio: 'inherit',
     shell: process.platform === 'win32',
   });
-  process.exit(res.status ?? 1);
+
+  const code = res.status ?? 1;
+  if (code === 0 && isInteractiveTTY()) {
+    outroSummary({ ok: 1 });
+  }
+  return code;
 }
 
-main().catch((err) => {
-  console.error(`[db-reset] Failed: ${err?.message || err}`);
-  process.exit(1);
-});
+if (isMain(import.meta.url)) {
+  main()
+    .then((code) => process.exit(code))
+    .catch((err) => {
+      console.error(`[db-reset] Failed: ${err?.message || err}`);
+      process.exit(1);
+    });
+}

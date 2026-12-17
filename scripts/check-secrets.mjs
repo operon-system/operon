@@ -1,37 +1,30 @@
+#!/usr/bin/env node
 import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
-import net from 'node:net';
-import os from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import {
+  badgeHeader,
+  isInteractiveTTY,
+  isMain,
+  outroSummary,
+  parseCliArgs,
+  stepLine,
+  withSpinner,
+} from './lib/cli-ui.mjs';
+import { ROOT, hasLocalProxy, resolveOperonHome, runCmdSync } from './lib/exec.mjs';
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const SSOT_DIR = process.env.DATA_DIR?.trim() || path.join(os.homedir(), '.operon');
-const TOOLS_DIR = path.join(SSOT_DIR, 'tools', 'gitleaks');
+const TOOLS_DIR = path.join(resolveOperonHome(), 'tools', 'gitleaks');
 const EXE_NAME = process.platform === 'win32' ? 'gitleaks.exe' : 'gitleaks';
-
-function canConnectLocalProxy() {
-  return new Promise((resolve) => {
-    const socket = net.createConnection({ host: '127.0.0.1', port: 8118 });
-    const done = (ok) => {
-      socket.destroy();
-      resolve(ok);
-    };
-    socket.setTimeout(300);
-    socket.on('connect', () => done(true));
-    socket.on('timeout', () => done(false));
-    socket.on('error', () => done(false));
-  });
-}
+const HELP = `Usage: node scripts/check-secrets.mjs [-h|--help]`;
 
 export function findGitleaksBinary() {
   const override = process.env.GITLEAKS_BIN?.trim();
   if (override && fs.existsSync(override)) return override;
 
   const probeCmd = process.platform === 'win32' ? 'where.exe' : 'which';
-  const onPath = spawnSync(probeCmd, ['gitleaks'], { encoding: 'utf8', windowsHide: true });
-  if (onPath.status === 0) {
-    const first = (onPath.stdout ?? '').split(/\r?\n/).find((l) => l.trim());
+  const onPath = runCmdSync(probeCmd, ['gitleaks']);
+  if (onPath.ok) {
+    const first = onPath.stdout.split(/\r?\n/).find((l) => l.trim());
     if (first && fs.existsSync(first.trim())) return first.trim();
   }
 
@@ -53,22 +46,23 @@ async function ensureGitleaksBinary() {
 
   fs.mkdirSync(TOOLS_DIR, { recursive: true });
   const env = { ...process.env };
-  if (!env.HTTP_PROXY && !env.HTTPS_PROXY && (await canConnectLocalProxy())) {
+  if (!env.HTTP_PROXY && !env.HTTPS_PROXY && (await hasLocalProxy())) {
     env.HTTP_PROXY = 'http://127.0.0.1:8118';
     env.HTTPS_PROXY = 'http://127.0.0.1:8118';
   }
 
   const pattern = platformAssetPattern();
-  console.log(`Downloading gitleaks (${pattern}) to ${TOOLS_DIR}...`);
-  const dl = spawnSync(
-    'gh',
-    ['release', 'download', '--repo', 'gitleaks/gitleaks', '--pattern', pattern, '--dir', TOOLS_DIR, '--clobber'],
-    { cwd: ROOT, env, encoding: 'utf8', windowsHide: true },
+  const dl = await withSpinner(`Downloading gitleaks (${pattern}) to ${TOOLS_DIR}…`, () =>
+    runCmdSync(
+      'gh',
+      ['release', 'download', '--repo', 'gitleaks/gitleaks', '--pattern', pattern, '--dir', TOOLS_DIR, '--clobber'],
+      { cwd: ROOT, env },
+    ),
   );
-  if (dl.status !== 0) {
+  if (!dl.ok) {
     throw new Error(
       `gitleaks is not installed and automatic download failed:\n${(dl.stderr || dl.stdout || '').trim()}\n` +
-        'Install gitleaks manually or ensure `gh` auth + network/tunnel are available.',
+        'Install gitleaks manually or ensure `gh` auth + network are available.',
     );
   }
 
@@ -93,7 +87,7 @@ async function ensureGitleaksBinary() {
 }
 
 function listDirtyFiles() {
-  const out = execFileSync('git', ['status', '--porcelain', '-z'], { cwd: ROOT, encoding: 'utf8' });
+  const out = execFileSync('git', ['status', '--porcelain', '-z'], { cwd: ROOT, encoding: 'utf8', windowsHide: true });
   const entries = out.split('\0').filter(Boolean);
   const files = [];
   for (let i = 0; i < entries.length; i += 1) {
@@ -115,10 +109,21 @@ function runGitleaks(bin, args) {
 }
 
 async function main() {
+  const parsed = parseCliArgs(process.argv.slice(2), { allowPositionals: false });
+  if (parsed.help) {
+    console.log(HELP);
+    return 0;
+  }
+
+  if (isInteractiveTTY()) {
+    badgeHeader('SECRETS', 'Git History & Working Tree Scan');
+  }
+
   const bin = await ensureGitleaksBinary();
+  stepLine('INFO', 'gitleaks', bin);
 
   const historyCode = runGitleaks(bin, ['detect', '--no-banner', '--redact']);
-  if (historyCode !== 0) process.exit(historyCode);
+  if (historyCode !== 0) return historyCode;
 
   const dirtyFiles = listDirtyFiles();
   if (dirtyFiles.length > 0) {
@@ -128,15 +133,22 @@ async function main() {
 
     for (const rel of dirtyFiles) {
       const code = runGitleaks(bin, [...baseArgs, rel]);
-      if (code !== 0) process.exit(code);
+      if (code !== 0) return code;
     }
-    console.log(`Scanned ${dirtyFiles.length} dirty working-tree file(s) with gitleaks: clean.`);
+    stepLine('OK', 'dirty-files', `Scanned ${dirtyFiles.length} file(s): clean`);
   }
+
+  if (isInteractiveTTY()) {
+    outroSummary({ ok: 1 + dirtyFiles.length });
+  }
+  return 0;
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  main().catch((err) => {
-    console.error(err.message);
-    process.exit(1);
-  });
+if (isMain(import.meta.url)) {
+  main()
+    .then((code) => process.exit(code))
+    .catch((err) => {
+      console.error(err.message);
+      process.exit(1);
+    });
 }

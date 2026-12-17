@@ -1,11 +1,8 @@
 #!/usr/bin/env node
 import { spawnSync } from 'node:child_process';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { cancel, confirm, intro, isCancel, outro, select } from '@clack/prompts';
-
-const __filename = fileURLToPath(import.meta.url);
-const ROOT = path.resolve(path.dirname(__filename), '..');
+import { cancel, confirm, isCancel, outro, select } from '@clack/prompts';
+import { badgeHeader, isMain, parseCliArgs } from './lib/cli-ui.mjs';
+import { ROOT } from './lib/exec.mjs';
 
 const HELP = `Usage: node scripts/wizard.mjs [-h|--help]
 
@@ -15,6 +12,8 @@ Interactive Clack prompt wizard for daily Operon ops scripts:
   - Local CI            (scripts/local-ci.mjs)
   - Switch opn binary   (scripts/switch.mjs)
   - Environment doctor  (scripts/doctor.mjs)
+  - Glossary & Secrets  (check-glossary.mjs / check-secrets.mjs)
+  - Browser manifest    (crates/browser/scripts/sync-manifest.mjs)
   - Reset local DB      (scripts/db-reset.mjs)`;
 
 /**
@@ -42,8 +41,16 @@ export function resolveWizardCommand(action, options = {}) {
     }
     case 'doctor':
       return ['scripts/doctor.mjs'];
+    case 'glossary':
+      return ['scripts/check-glossary.mjs'];
+    case 'secrets':
+      return ['scripts/check-secrets.mjs'];
+    case 'sync-manifest':
+      return options.dryRun
+        ? ['crates/browser/scripts/sync-manifest.mjs', '--dry-run']
+        : ['crates/browser/scripts/sync-manifest.mjs'];
     case 'db-reset':
-      return options.all ? ['scripts/db-reset.mjs', '--all'] : ['scripts/db-reset.mjs'];
+      return options.all ? ['scripts/db-reset.mjs', '--all', '--yes'] : ['scripts/db-reset.mjs'];
     default:
       throw new Error(`Unknown wizard action: ${action}`);
   }
@@ -108,8 +115,8 @@ async function runReleaseNextFlow() {
 }
 
 async function main() {
-  const args = process.argv.slice(2);
-  if (args.includes('-h') || args.includes('--help')) {
+  const parsed = parseCliArgs(process.argv.slice(2), { allowPositionals: false });
+  if (parsed.help) {
     console.log(HELP);
     return 0;
   }
@@ -119,17 +126,20 @@ async function main() {
     return 1;
   }
 
-  intro('Operon Ops Wizard');
+  badgeHeader('OPS WIZARD', 'Daily Development & Release Tools');
 
   const action = unwrap(
     await select({
       message: 'Choose a task:',
       options: [
+        { value: 'doctor', label: 'Doctor', hint: 'Parallel check: submodules, Rust, pnpm, Docker' },
+        { value: 'ci', label: 'Local CI', hint: 'Run suites or view CI run logs' },
+        { value: 'switch', label: 'Switch opn binary', hint: 'status, dev (--build), or release' },
         { value: 'release-next', label: 'Release tag ++', hint: 'Preview & push core-v* / console-v*' },
         { value: 'release-status', label: 'Release status', hint: 'Latest tags & install commands' },
-        { value: 'ci', label: 'Local CI', hint: 'Run core, console, glossary, secrets, docker' },
-        { value: 'switch', label: 'Switch opn binary', hint: 'status, dev (--build), or release' },
-        { value: 'doctor', label: 'Doctor', hint: 'Check submodules, Rust, pnpm, Docker' },
+        { value: 'glossary', label: 'Check glossary', hint: 'Simple English & GLOSSARY.json check' },
+        { value: 'secrets', label: 'Check secrets', hint: 'Scan repo & dirty files with gitleaks' },
+        { value: 'sync-manifest', label: 'Sync browser manifest', hint: 'Fetch fingerprint-chromium releases' },
         { value: 'db-reset', label: 'Reset local DB', hint: 'Reset & seed local SQLite fixtures' },
       ],
     }),
@@ -145,11 +155,11 @@ async function main() {
       await select({
         message: 'Select CI suite:',
         options: [
-          { value: 'all', label: 'all', hint: 'glossary + core + console + docker' },
+          { value: 'all', label: 'all', hint: 'secrets + glossary + core + console + vscode + docker' },
           { value: 'core', label: 'core', hint: 'cargo fmt, clippy, test' },
           { value: 'console', label: 'console', hint: 'type, lint, unit, build' },
           { value: 'glossary', label: 'glossary', hint: 'GLOSSARY.json check' },
-          { value: 'secrets', label: 'secrets', hint: 'check-secrets' },
+          { value: 'secrets', label: 'secrets', hint: 'gitleaks secret scan' },
           { value: 'docker', label: 'docker', hint: 'docker compose config' },
           { value: 'vscode', label: 'vscode', hint: 'extension typecheck/build/test' },
           { value: 'logs', label: 'logs', hint: 'Summarize ~/.operon/logs/ci' },
@@ -173,6 +183,14 @@ async function main() {
       choice === 'dev-build'
         ? resolveWizardCommand('switch', { mode: 'dev', build: true })
         : resolveWizardCommand('switch', { mode: choice });
+  } else if (action === 'sync-manifest') {
+    const dryRun = unwrap(
+      await confirm({
+        message: 'Preview upstream releases without writing manifest.json (--dry-run)?',
+        initialValue: true,
+      }),
+    );
+    scriptArgs = resolveWizardCommand('sync-manifest', { dryRun });
   } else if (action === 'db-reset') {
     const scope = unwrap(
       await select({
@@ -203,7 +221,11 @@ async function main() {
   return code;
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === __filename) {
-  const code = await main();
-  process.exit(code);
+if (isMain(import.meta.url)) {
+  main()
+    .then((code) => process.exit(code))
+    .catch((err) => {
+      console.error(err.message);
+      process.exit(1);
+    });
 }

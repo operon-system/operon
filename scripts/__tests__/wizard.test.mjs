@@ -21,7 +21,13 @@ test('resolveWizardCommand builds expected arguments for daily ops scripts', () 
   assert.deepEqual(resolveWizardCommand('ci', { suite: 'core' }), ['scripts/local-ci.mjs', 'core']);
   assert.deepEqual(resolveWizardCommand('switch', { mode: 'dev', build: true }), ['scripts/switch.mjs', 'dev', '--build']);
   assert.deepEqual(resolveWizardCommand('doctor'), ['scripts/doctor.mjs']);
-  assert.deepEqual(resolveWizardCommand('db-reset', { all: true }), ['scripts/db-reset.mjs', '--all']);
+  assert.deepEqual(resolveWizardCommand('glossary'), ['scripts/check-glossary.mjs']);
+  assert.deepEqual(resolveWizardCommand('secrets'), ['scripts/check-secrets.mjs']);
+  assert.deepEqual(resolveWizardCommand('sync-manifest', { dryRun: true }), [
+    'crates/browser/scripts/sync-manifest.mjs',
+    '--dry-run',
+  ]);
+  assert.deepEqual(resolveWizardCommand('db-reset', { all: true }), ['scripts/db-reset.mjs', '--all', '--yes']);
   assert.throws(() => resolveWizardCommand('unknown'), /Unknown wizard action/);
 });
 

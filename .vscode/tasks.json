@@ -145,12 +145,24 @@
     {
       "label": "ci: secret",
       "type": "shell",
-      "command": "gitleaks detect --no-banner --redact",
+      "command": "node scripts/check-secrets.mjs",
+      "problemMatcher": []
+    },
+    {
+      "label": "ci: logs",
+      "type": "shell",
+      "command": "node scripts/local-ci.mjs logs",
       "problemMatcher": []
     },
     {
       "label": "dev: stack",
       "dependsOn": ["dev: cli gateway", "dev: workbench"],
+      "problemMatcher": []
+    },
+    {
+      "label": "ops: wizard",
+      "type": "shell",
+      "command": "node scripts/wizard.mjs",
       "problemMatcher": []
     },
     {

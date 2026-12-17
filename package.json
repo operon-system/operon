@@ -6,9 +6,12 @@
     "ci": "node scripts/local-ci.mjs",
     "db:reset": "node scripts/db-reset.mjs",
     "doctor": "node scripts/doctor.mjs",
+    "glossary": "node scripts/check-glossary.mjs",
     "ops": "node scripts/wizard.mjs",
     "release": "node scripts/releases.mjs",
+    "secrets": "node scripts/check-secrets.mjs",
     "switch": "node scripts/switch.mjs",
+    "sync:browser": "node crates/browser/scripts/sync-manifest.mjs",
     "wizard": "node scripts/wizard.mjs"
   },
   "dependencies": {
