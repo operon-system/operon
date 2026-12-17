@@ -186,6 +186,151 @@
           "sha256": "56c1a5deb37d845593fff31ae8b072f22fcf0ecb9f76f8a48a8a8de295d30834"
         }
       }
+    },
+    {
+      "version": "135.0.7049.95",
+      "tag": "135.0.7049.95",
+      "channel": "latest",
+      "status": "unverified",
+      "notes": "Newly discovered upstream release 135.0.7049.95. Under evaluation by team.",
+      "published_at": "2025-05-11T07:36:14Z",
+      "platforms": {
+        "mac-x64": {
+          "asset_name": "ungoogled-chromium_135.0.7049.95-1.1_macos.dmg",
+          "url": "https://github.com/adryfish/fingerprint-chromium/releases/download/135.0.7049.95/ungoogled-chromium_135.0.7049.95-1.1_macos.dmg",
+          "size": 125111910
+        },
+        "win64": {
+          "asset_name": "ungoogled-chromium_135.0.7049.95-1.1_windows_x64.zip",
+          "url": "https://github.com/adryfish/fingerprint-chromium/releases/download/135.0.7049.95/ungoogled-chromium_135.0.7049.95-1.1_windows_x64.zip",
+          "size": 391511588
+        },
+        "linux64": {
+          "asset_name": "ungoogled-chromium_135.0.7049.95-1_linux.tar.xz",
+          "url": "https://github.com/adryfish/fingerprint-chromium/releases/download/135.0.7049.95/ungoogled-chromium_135.0.7049.95-1_linux.tar.xz",
+          "size": 130230216
+        }
+      }
+    },
+    {
+      "version": "134.0.6998.165",
+      "tag": "134.0.6998.165",
+      "channel": "latest",
+      "status": "unverified",
+      "notes": "Newly discovered upstream release 134.0.6998.165. Under evaluation by team.",
+      "published_at": "2025-04-29T09:56:13Z",
+      "platforms": {
+        "win64": {
+          "asset_name": "ungoogled-chromium_134.0.6998.165-1.1_windows_x64.zip",
+          "url": "https://github.com/adryfish/fingerprint-chromium/releases/download/134.0.6998.165/ungoogled-chromium_134.0.6998.165-1.1_windows_x64.zip",
+          "size": 388984370
+        },
+        "linux64": {
+          "asset_name": "ungoogled-chromium_134.0.6998.165-1_linux.tar.xz",
+          "url": "https://github.com/adryfish/fingerprint-chromium/releases/download/134.0.6998.165/ungoogled-chromium_134.0.6998.165-1_linux.tar.xz",
+          "size": 129858564
+        }
+      }
+    },
+    {
+      "version": "133.0.6943.126",
+      "tag": "133.0.6943.126",
+      "channel": "latest",
+      "status": "unverified",
+      "notes": "Newly discovered upstream release 133.0.6943.126. Under evaluation by team.",
+      "published_at": "2025-04-18T09:04:33Z",
+      "platforms": {
+        "win64": {
+          "asset_name": "ungoogled-chromium_133.0.6943.126-1.1_windows_x64.zip",
+          "url": "https://github.com/adryfish/fingerprint-chromium/releases/download/133.0.6943.126/ungoogled-chromium_133.0.6943.126-1.1_windows_x64.zip",
+          "size": 388934271
+        },
+        "linux64": {
+          "asset_name": "ungoogled-chromium_133.0.6943.126-1_linux.tar.xz",
+          "url": "https://github.com/adryfish/fingerprint-chromium/releases/download/133.0.6943.126/ungoogled-chromium_133.0.6943.126-1_linux.tar.xz",
+          "size": 130276784
+        }
+      }
+    },
+    {
+      "version": "132.0.6834.159",
+      "tag": "132.0.6834.159",
+      "channel": "latest",
+      "status": "unverified",
+      "notes": "Newly discovered upstream release 132.0.6834.159. Under evaluation by team.",
+      "published_at": "2025-02-20T06:42:42Z",
+      "platforms": {
+        "mac-x64": {
+          "asset_name": "ungoogled-chromium_132.0.6834.110-1.1_macos.dmg",
+          "url": "https://github.com/adryfish/fingerprint-chromium/releases/download/132.0.6834.159/ungoogled-chromium_132.0.6834.110-1.1_macos.dmg",
+          "size": 123261209
+        },
+        "win64": {
+          "asset_name": "ungoogled-chromium_132.0.6834.159-1.1_windows_x64.zip",
+          "url": "https://github.com/adryfish/fingerprint-chromium/releases/download/132.0.6834.159/ungoogled-chromium_132.0.6834.159-1.1_windows_x64.zip",
+          "size": 384277805
+        },
+        "linux64": {
+          "asset_name": "ungoogled-chromium_132.0.6834.159-1_linux.tar.xz",
+          "url": "https://github.com/adryfish/fingerprint-chromium/releases/download/132.0.6834.159/ungoogled-chromium_132.0.6834.159-1_linux.tar.xz",
+          "size": 128724600
+        }
+      }
+    },
+    {
+      "version": "131.0.6778.264",
+      "tag": "131.0.6778.264",
+      "channel": "latest",
+      "status": "unverified",
+      "notes": "Newly discovered upstream release 131.0.6778.264. Under evaluation by team.",
+      "published_at": "2025-01-17T04:12:20Z",
+      "platforms": {
+        "linux64": {
+          "asset_name": "ungoogled-chromium_131.0.6778.264-1_linux.tar.xz",
+          "url": "https://github.com/adryfish/fingerprint-chromium/releases/download/131.0.6778.264/ungoogled-chromium_131.0.6778.264-1_linux.tar.xz",
+          "size": 129011216
+        }
+      }
+    },
+    {
+      "version": "130.0.6723.116",
+      "tag": "130.0.6723.116",
+      "channel": "latest",
+      "status": "unverified",
+      "notes": "Newly discovered upstream release 130.0.6723.116. Under evaluation by team.",
+      "published_at": "2024-12-14T14:05:48Z",
+      "platforms": {
+        "win64": {
+          "asset_name": "ungoogled-chromium_130.0.6723.116-1.1_windows_x64.zip",
+          "url": "https://github.com/adryfish/fingerprint-chromium/releases/download/130.0.6723.116/ungoogled-chromium_130.0.6723.116-1.1_windows_x64.zip",
+          "size": 381254088
+        },
+        "linux64": {
+          "asset_name": "ungoogled-chromium_130.0.6723.116-1_linux.tar.xz",
+          "url": "https://github.com/adryfish/fingerprint-chromium/releases/download/130.0.6723.116/ungoogled-chromium_130.0.6723.116-1_linux.tar.xz",
+          "size": 133066404
+        }
+      }
+    },
+    {
+      "version": "129.0.6668.100",
+      "tag": "129.0.6668.100",
+      "channel": "latest",
+      "status": "unverified",
+      "notes": "Newly discovered upstream release 129.0.6668.100. Under evaluation by team.",
+      "published_at": "2024-12-09T12:13:12Z",
+      "platforms": {
+        "win64": {
+          "asset_name": "ungoogled-chromium_129.0.6668.100-1.1_windows_x64.zip",
+          "url": "https://github.com/adryfish/fingerprint-chromium/releases/download/129.0.6668.100/ungoogled-chromium_129.0.6668.100-1.1_windows_x64.zip",
+          "size": 373557422
+        },
+        "linux64": {
+          "asset_name": "ungoogled-chromium_129.0.6668.100-1_linux.tar.xz",
+          "url": "https://github.com/adryfish/fingerprint-chromium/releases/download/129.0.6668.100/ungoogled-chromium_129.0.6668.100-1_linux.tar.xz",
+          "size": 129051104
+        }
+      }
     }
   ]
 }
