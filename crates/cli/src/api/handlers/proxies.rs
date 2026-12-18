@@ -382,6 +382,23 @@ pub async fn delete_proxy(
                 .get_proxy(&id_clone)
                 .map_err(|e| ApiError::DatabaseError(e.to_string()))?
                 .ok_or_else(|| ApiError::NotFound(format!("Proxy '{}' not found", id_clone)))?;
+            let fail_closed = db
+                .settings()
+                .get_settings()
+                .map(|s| s.network.proxy_fail_closed)
+                .unwrap_or(true);
+            if fail_closed {
+                let attached = db
+                    .proxies()
+                    .count_attached_browsers(&id_clone)
+                    .map_err(|e| ApiError::DatabaseError(e.to_string()))?;
+                if attached > 0 {
+                    return Err(ApiError::Conflict(format!(
+                        "PROXY_IN_USE: Proxy '{}' is attached to {} active profile(s). Unbind or reassign them before deleting while proxyFailClosed is enabled.",
+                        id_clone, attached
+                    )));
+                }
+            }
             db.proxies()
                 .delete_proxy(&id_clone)
                 .map_err(|e| ApiError::DatabaseError(e.to_string()))?;

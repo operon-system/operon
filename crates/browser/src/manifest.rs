@@ -6,6 +6,9 @@ use std::time::Duration;
 pub const RAW_MANIFEST_URL: &str =
     "https://raw.githubusercontent.com/operon-system/operon/main/crates/browser/manifest.json";
 
+/// Declarative driver capability definitions for fingerprint schemas across Chromium major families.
+pub const DRIVER_CAPABILITIES_JSON: &str = include_str!("../driver_capabilities.json");
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct BrowserManifest {
     pub schema_version: String,

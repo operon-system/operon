@@ -437,6 +437,57 @@ pub async fn start_workflow_runs(
     })
 }
 
+const LOG_BATCH_FLUSH_SIZE: usize = 10;
+
+/// Buffers step logs in memory and writes them in SQLite transactions while keeping SSE telemetry immediate.
+struct RunLogBuffer {
+    entries: Vec<(String, String)>,
+}
+
+impl RunLogBuffer {
+    fn new() -> Self {
+        Self {
+            entries: Vec::with_capacity(LOG_BATCH_FLUSH_SIZE),
+        }
+    }
+
+    async fn push(
+        &mut self,
+        state: &AppState,
+        run_id: &str,
+        log_type: &str,
+        message: &str,
+        masker: &RunSecretMasker,
+    ) {
+        let safe_msg = masker.mask(message);
+        emit_automation_event(
+            state,
+            "automation_run_log",
+            json!({
+                "runId": run_id,
+                "logType": log_type,
+                "message": safe_msg,
+            }),
+        );
+        self.entries.push((log_type.to_string(), safe_msg));
+        if self.entries.len() >= LOG_BATCH_FLUSH_SIZE {
+            self.flush(state, run_id).await;
+        }
+    }
+
+    async fn flush(&mut self, state: &AppState, run_id: &str) {
+        if self.entries.is_empty() {
+            return;
+        }
+        let batch = std::mem::take(&mut self.entries);
+        let r_id = run_id.to_string();
+        let _ = state
+            .db
+            .write(move |db| Ok(db.jobs().insert_logs_batch(&r_id, &batch)?))
+            .await;
+    }
+}
+
 async fn append_masked_log(
     state: &AppState,
     run_id: &str,
@@ -444,23 +495,9 @@ async fn append_masked_log(
     message: &str,
     masker: &RunSecretMasker,
 ) {
-    let safe_msg = masker.mask(message);
-    let r_id = run_id.to_string();
-    let l_type = log_type.to_string();
-    let msg_for_db = safe_msg.clone();
-    let _ = state
-        .db
-        .write(move |db| Ok(db.jobs().insert_log(&r_id, &l_type, &msg_for_db)?))
-        .await;
-    emit_automation_event(
-        state,
-        "automation_run_log",
-        json!({
-            "runId": run_id,
-            "logType": log_type,
-            "message": safe_msg,
-        }),
-    );
+    let mut buf = RunLogBuffer::new();
+    buf.push(state, run_id, log_type, message, masker).await;
+    buf.flush(state, run_id).await;
 }
 
 async fn update_run_status(state: &AppState, run_id: &str, status: &str) {
@@ -480,6 +517,20 @@ async fn update_run_status(state: &AppState, run_id: &str, status: &str) {
     );
 }
 
+async fn record_block_score(state: &AppState, workspace_id: &str, block_id: &str, passed: bool) {
+    let ws = workspace_id.to_string();
+    let bid = block_id.to_string();
+    let now = chrono::Utc::now().to_rfc3339();
+    let _ = state
+        .db
+        .write(move |db| {
+            Ok(db
+                .automation()
+                .record_action_block_outcome(&ws, &bid, passed, &now)?)
+        })
+        .await;
+}
+
 async fn run_single_profile_workflow(
     state: &AppState,
     run_id: &str,
@@ -490,20 +541,22 @@ async fn run_single_profile_workflow(
 ) {
     let started = std::time::Instant::now();
     let mut masker = RunSecretMasker::default();
+    let mut log_buf = RunLogBuffer::new();
     let secret_store = SecretStore::for_data_dir(&state.config.data_dir);
 
     update_run_status(state, run_id, "running").await;
-    append_masked_log(
-        state,
-        run_id,
-        "info",
-        &format!(
-            "Starting workflow '{}' on profile '{}'",
-            workflow.name, browser_id
-        ),
-        &masker,
-    )
-    .await;
+    log_buf
+        .push(
+            state,
+            run_id,
+            "info",
+            &format!(
+                "Starting workflow '{}' on profile '{}'",
+                workflow.name, browser_id
+            ),
+            &masker,
+        )
+        .await;
 
     let (cdp, _, _) = match connect_profile_cdp(
         state,
@@ -517,7 +570,10 @@ async fn run_single_profile_workflow(
     {
         Ok(ok) => ok,
         Err(err) => {
-            append_masked_log(state, run_id, "error", &err.to_string(), &masker).await;
+            log_buf
+                .push(state, run_id, "error", &err.to_string(), &masker)
+                .await;
+            log_buf.flush(state, run_id).await;
             finish_automation_run(
                 state,
                 run_id,
@@ -540,14 +596,16 @@ async fn run_single_profile_workflow(
             .await;
 
         let Ok(Some(block_rec)) = blk_res else {
-            append_masked_log(
-                state,
-                run_id,
-                "error",
-                &format!("Action block '{}' not found", stage.block_id),
-                &masker,
-            )
-            .await;
+            log_buf
+                .push(
+                    state,
+                    run_id,
+                    "error",
+                    &format!("Action block '{}' not found", stage.block_id),
+                    &masker,
+                )
+                .await;
+            log_buf.flush(state, run_id).await;
             finish_automation_run(
                 state,
                 run_id,
@@ -563,9 +621,19 @@ async fn run_single_profile_workflow(
         for (k, v) in runtime_params {
             merged_params.insert(k.clone(), v.clone());
         }
+        if let Some(obj) = extracted.as_object() {
+            for (ek, ev) in obj {
+                let val_str = ev
+                    .as_str()
+                    .map(ToOwned::to_owned)
+                    .unwrap_or_else(|| ev.to_string());
+                merged_params.insert(format!("prev.{ek}"), val_str);
+            }
+        }
 
-        if stage.require_approval
-            && !wait_for_approval_gate(
+        if stage.require_approval {
+            log_buf.flush(state, run_id).await;
+            if !wait_for_approval_gate(
                 state,
                 run_id,
                 &stage.id,
@@ -575,19 +643,21 @@ async fn run_single_profile_workflow(
                 &masker,
             )
             .await
-        {
-            finish_automation_run(
-                state,
-                run_id,
-                "cancelled",
-                started.elapsed().as_millis() as i64,
-            )
-            .await;
-            return;
+            {
+                finish_automation_run(
+                    state,
+                    run_id,
+                    "cancelled",
+                    started.elapsed().as_millis() as i64,
+                )
+                .await;
+                return;
+            }
         }
 
         for step in &block.steps {
             if step.kind == ActionStepKind::ApprovalGate {
+                log_buf.flush(state, run_id).await;
                 let target_preview = masker.mask(step.selector.as_deref().unwrap_or(&step.label));
                 let allowed = wait_for_approval_gate(
                     state,
@@ -612,20 +682,50 @@ async fn run_single_profile_workflow(
                 continue;
             }
 
-            if let Err(err_msg) = run_single_step(
-                state,
-                run_id,
-                &cdp,
-                &block,
-                step,
-                &merged_params,
-                &secret_store,
-                &mut masker,
-                &mut extracted,
-            )
-            .await
-            {
-                append_masked_log(state, run_id, "error", &err_msg, &masker).await;
+            let mut step_result = Ok(());
+            let max_step_retries = step.max_retries.unwrap_or(stage.max_retries).min(3);
+            for attempt in 0..=max_step_retries {
+                if attempt > 0 {
+                    log_buf
+                        .push(
+                            state,
+                            run_id,
+                            "warning",
+                            &format!(
+                                "Retrying step '{}' (attempt {}/{})",
+                                step.label,
+                                attempt + 1,
+                                max_step_retries + 1
+                            ),
+                            &masker,
+                        )
+                        .await;
+                    tokio::time::sleep(Duration::from_millis(350)).await;
+                }
+                step_result = run_single_step(
+                    state,
+                    run_id,
+                    &cdp,
+                    &block,
+                    step,
+                    &merged_params,
+                    &secret_store,
+                    &mut masker,
+                    &mut log_buf,
+                    &mut extracted,
+                )
+                .await;
+                if step_result.is_ok() {
+                    break;
+                }
+            }
+
+            if let Err(err_msg) = step_result {
+                log_buf
+                    .push(state, run_id, "error", &err_msg, &masker)
+                    .await;
+                log_buf.flush(state, run_id).await;
+                record_block_score(state, &workflow.workspace_id, &block.id, false).await;
                 finish_automation_run(
                     state,
                     run_id,
@@ -636,7 +736,12 @@ async fn run_single_profile_workflow(
                 return;
             }
         }
+
+        record_block_score(state, &workflow.workspace_id, &block.id, true).await;
+        log_buf.flush(state, run_id).await;
     }
+
+    log_buf.flush(state, run_id).await;
 
     let r_id = run_id.to_string();
     let duration = started.elapsed().as_millis() as i64;
@@ -766,6 +871,7 @@ async fn run_single_step(
     params: &BTreeMap<String, String>,
     secret_store: &SecretStore,
     masker: &mut RunSecretMasker,
+    log_buf: &mut RunLogBuffer,
     extracted: &mut serde_json::Value,
 ) -> Result<(), String> {
     let timeout = Duration::from_millis(step.timeout_ms.unwrap_or(8_000).clamp(500, 60_000));
@@ -776,19 +882,41 @@ async fn run_single_step(
             if target.trim().is_empty() {
                 return Err(format!("Navigate step '{}' has empty URL", step.label));
             }
-            append_masked_log(
-                state,
-                run_id,
-                "info",
-                &format!("Navigating to {target}"),
-                masker,
-            )
-            .await;
+            log_buf
+                .push(
+                    state,
+                    run_id,
+                    "info",
+                    &format!("Navigating to {target}"),
+                    masker,
+                )
+                .await;
             cdp.navigate(&target).await?;
         }
         ActionStepKind::Wait => {
             let ms = step.timeout_ms.unwrap_or(1_000).clamp(100, 30_000);
             tokio::time::sleep(Duration::from_millis(ms)).await;
+        }
+        ActionStepKind::VisionClick => {
+            let (Some(x), Some(y)) = (
+                step.x.filter(|v| v.is_finite() && *v >= 0.0),
+                step.y.filter(|v| v.is_finite() && *v >= 0.0),
+            ) else {
+                return Err(format!(
+                    "VisionClick step '{}' requires non-negative viewport coordinates (x, y)",
+                    step.label
+                ));
+            };
+            log_buf
+                .push(
+                    state,
+                    run_id,
+                    "info",
+                    &format!("Vision clicking '{}' at ({x:.0}, {y:.0})", step.label),
+                    masker,
+                )
+                .await;
+            cdp.interaction_engine().click_at(x, y).await?;
         }
         ActionStepKind::Click | ActionStepKind::Type | ActionStepKind::Extract => {
             let mut candidates = Vec::new();
@@ -808,14 +936,18 @@ async fn run_single_step(
             let (matched_sel, bbox) = match resolved {
                 Ok(hit) => {
                     if ordered.first().map(String::as_str) != Some(hit.0.as_str()) {
-                        append_masked_log(
-                            state,
-                            run_id,
-                            "info",
-                            &format!("Fallback selector matched for '{}': {}", step.label, hit.0),
-                            masker,
-                        )
-                        .await;
+                        log_buf
+                            .push(
+                                state,
+                                run_id,
+                                "info",
+                                &format!(
+                                    "Fallback selector matched for '{}': {}",
+                                    step.label, hit.0
+                                ),
+                                masker,
+                            )
+                            .await;
                     }
                     hit
                 }
@@ -846,14 +978,15 @@ async fn run_single_step(
                                     .stage_self_heal_candidate(&ws, &bid, &cand_json, &now)?)
                             })
                             .await;
-                        append_masked_log(
-                            state,
-                            run_id,
-                            "warning",
-                            &format!("Staged self-heal v2 for '{}': {rationale}", step.label),
-                            masker,
-                        )
-                        .await;
+                        log_buf
+                            .push(
+                                state,
+                                run_id,
+                                "warning",
+                                &format!("Staged self-heal v2 for '{}': {rationale}", step.label),
+                                masker,
+                            )
+                            .await;
                         if !step.is_sensitive {
                             cdp.element_engine()
                                 .resolve_with_fallbacks(&[healed_sel], timeout)
@@ -874,32 +1007,34 @@ async fn run_single_step(
             let cy = bbox.y + bbox.height / 2.0;
             match step.kind {
                 ActionStepKind::Click => {
-                    append_masked_log(
-                        state,
-                        run_id,
-                        "info",
-                        &format!("Clicking '{}' ({matched_sel})", step.label),
-                        masker,
-                    )
-                    .await;
+                    log_buf
+                        .push(
+                            state,
+                            run_id,
+                            "info",
+                            &format!("Clicking '{}' ({matched_sel})", step.label),
+                            masker,
+                        )
+                        .await;
                     cdp.interaction_engine().click_at(cx, cy).await?;
                 }
                 ActionStepKind::Type => {
                     let template = step.value.as_deref().unwrap_or("");
                     let (plaintext, is_secret) =
                         resolve_step_input_value(template, params, secret_store, masker)?;
-                    append_masked_log(
-                        state,
-                        run_id,
-                        "info",
-                        &format!(
-                            "Typing into '{}' ({})",
-                            step.label,
-                            if is_secret { "vault://***" } else { template }
-                        ),
-                        masker,
-                    )
-                    .await;
+                    log_buf
+                        .push(
+                            state,
+                            run_id,
+                            "info",
+                            &format!(
+                                "Typing into '{}' ({})",
+                                step.label,
+                                if is_secret { "vault://***" } else { template }
+                            ),
+                            masker,
+                        )
+                        .await;
                     cdp.interaction_engine().click_at(cx, cy).await?;
                     let _ = cdp
                         .element_engine()
@@ -917,14 +1052,15 @@ async fn run_single_step(
                     {
                         obj.insert(key.to_string(), val);
                     }
-                    append_masked_log(
-                        state,
-                        run_id,
-                        "success",
-                        &format!("Extracted '{}' from {}", step.label, matched_sel),
-                        masker,
-                    )
-                    .await;
+                    log_buf
+                        .push(
+                            state,
+                            run_id,
+                            "success",
+                            &format!("Extracted '{}' from {}", step.label, matched_sel),
+                            masker,
+                        )
+                        .await;
                 }
                 _ => {}
             }

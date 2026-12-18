@@ -112,6 +112,46 @@ fn validate_fail_closed_proxy(
     Ok(())
 }
 
+async fn verify_fail_closed_proxy_reachable(
+    fail_closed: bool,
+    effective_proxy: Option<&str>,
+    timeout_secs: u32,
+) -> Result<(), ApiError> {
+    if !fail_closed {
+        return Ok(());
+    }
+    let Some(raw_proxy) = effective_proxy.map(str::trim).filter(|s| !s.is_empty()) else {
+        return Ok(());
+    };
+    let ep = browser::ProxyEndpoint::parse(raw_proxy).map_err(|err| {
+        ApiError::Conflict(format!(
+            "PROXY_FAIL_CLOSED: Invalid proxy URI ({err}) while network.proxyFailClosed is enabled."
+        ))
+    })?;
+    let timeout = std::time::Duration::from_secs(u64::from(timeout_secs.clamp(1, 5)));
+    match tokio::time::timeout(
+        timeout,
+        tokio::net::TcpStream::connect((ep.host.as_str(), ep.port)),
+    )
+    .await
+    {
+        Ok(Ok(stream)) => {
+            drop(stream);
+            Ok(())
+        }
+        Ok(Err(err)) => Err(ApiError::Conflict(format!(
+            "PROXY_FAIL_CLOSED: Upstream proxy {}:{} is unreachable ({err}). Launch aborted to prevent IP leak.",
+            ep.host, ep.port
+        ))),
+        Err(_) => Err(ApiError::Conflict(format!(
+            "PROXY_FAIL_CLOSED: Timed out probing upstream proxy {}:{} after {}s. Launch aborted to prevent IP leak.",
+            ep.host,
+            ep.port,
+            timeout.as_secs()
+        ))),
+    }
+}
+
 async fn ensure_runtime_available(effective_runtime_version: Option<&str>) -> Result<(), ApiError> {
     if browser::resolve_installed_runtime_executable_path(effective_runtime_version).is_none() {
         browser::resolve_runtime_executable_path(effective_runtime_version)
@@ -244,6 +284,12 @@ pub async fn launch_browser_session(
         effective_proxy.as_deref(),
         has_proxy,
     )?;
+    verify_fail_closed_proxy_reachable(
+        app_settings.network.proxy_fail_closed,
+        effective_proxy.as_deref(),
+        app_settings.network.proxy_probe_timeout_secs,
+    )
+    .await?;
 
     let browsers_base_path = get_browsers_base_path(&state.config.data_dir).await;
     let target_dir = std::path::Path::new(&state.config.data_dir)

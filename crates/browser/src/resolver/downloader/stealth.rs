@@ -19,6 +19,7 @@ use crate::resolver::paths::{get_platform_exe_rel_path, get_platform_key, get_ru
 struct ActiveDriverDownload {
     cancel: Arc<AtomicBool>,
     aliases: Vec<String>,
+    progress: std::sync::Mutex<DownloadProgressEvent>,
     result_tx: broadcast::Sender<std::result::Result<String, String>>,
 }
 
@@ -27,6 +28,15 @@ static IN_FLIGHT_DOWNLOADS: OnceLock<Mutex<HashMap<String, Arc<ActiveDriverDownl
 
 fn in_flight_downloads() -> &'static Mutex<HashMap<String, Arc<ActiveDriverDownload>>> {
     IN_FLIGHT_DOWNLOADS.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+/// Lists snapshots of all driver downloads currently in flight inside this process.
+pub async fn list_active_driver_downloads() -> Vec<DownloadProgressEvent> {
+    let guard = in_flight_downloads().lock().await;
+    guard
+        .values()
+        .filter_map(|entry| entry.progress.lock().ok().map(|p| p.clone()))
+        .collect()
 }
 
 /// Requests cancellation of any active single-flight driver download matching `version_or_query`.
@@ -93,6 +103,15 @@ pub async fn ensure_stealth_runtime_single_flight(
             let created = Arc::new(ActiveDriverDownload {
                 cancel: Arc::new(AtomicBool::new(false)),
                 aliases,
+                progress: std::sync::Mutex::new(DownloadProgressEvent {
+                    version: canonical_key.clone(),
+                    stage: "downloading",
+                    percent: 5,
+                    downloaded_bytes: 0,
+                    total_bytes: 0,
+                    error_code: None,
+                    error: None,
+                }),
                 result_tx: tx,
             });
             guard.insert(canonical_key.clone(), Arc::clone(&created));
@@ -111,12 +130,17 @@ pub async fn ensure_stealth_runtime_single_flight(
     }
 
     let cancel_flag = Arc::clone(&entry_arc.cancel);
+    let progress_ref = Arc::clone(&entry_arc);
     let outcome = download_stealth_runtime_internal(
         force,
         Some(&target_query),
         update_active,
         cancel_flag,
-        |_| {},
+        move |ev| {
+            if let Ok(mut snap) = progress_ref.progress.lock() {
+                *snap = ev;
+            }
+        },
     )
     .await;
 

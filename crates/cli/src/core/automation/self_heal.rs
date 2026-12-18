@@ -56,6 +56,7 @@ pub fn draft_block_from_prompt(req: &PromptDraftRequest) -> PromptDraftResponse 
         timeout_ms: Some(15_000),
         extract_key: None,
         is_sensitive: false,
+        ..Default::default()
     });
 
     if lower.contains("comment") || lower.contains("reply") || lower.contains("binh luan") {
@@ -80,6 +81,7 @@ pub fn draft_block_from_prompt(req: &PromptDraftRequest) -> PromptDraftResponse 
             timeout_ms: Some(8_000),
             extract_key: None,
             is_sensitive: false,
+            ..Default::default()
         });
         steps.push(ActionStep {
             id: "step_type_comment".to_string(),
@@ -92,6 +94,7 @@ pub fn draft_block_from_prompt(req: &PromptDraftRequest) -> PromptDraftResponse 
             timeout_ms: Some(8_000),
             extract_key: None,
             is_sensitive: false,
+            ..Default::default()
         });
         steps.push(ActionStep {
             id: "step_submit_gate".to_string(),
@@ -104,6 +107,7 @@ pub fn draft_block_from_prompt(req: &PromptDraftRequest) -> PromptDraftResponse 
             timeout_ms: None,
             extract_key: None,
             is_sensitive: true,
+            ..Default::default()
         });
         steps.push(ActionStep {
             id: "step_submit".to_string(),
@@ -116,6 +120,7 @@ pub fn draft_block_from_prompt(req: &PromptDraftRequest) -> PromptDraftResponse 
             timeout_ms: Some(8_000),
             extract_key: None,
             is_sensitive: true,
+            ..Default::default()
         });
     } else if lower.contains("export") || lower.contains("download") || lower.contains("extract") {
         steps.push(ActionStep {
@@ -129,6 +134,7 @@ pub fn draft_block_from_prompt(req: &PromptDraftRequest) -> PromptDraftResponse 
             timeout_ms: Some(10_000),
             extract_key: None,
             is_sensitive: false,
+            ..Default::default()
         });
         steps.push(ActionStep {
             id: "step_extract_status".to_string(),
@@ -141,6 +147,7 @@ pub fn draft_block_from_prompt(req: &PromptDraftRequest) -> PromptDraftResponse 
             timeout_ms: Some(8_000),
             extract_key: Some("export_summary".to_string()),
             is_sensitive: false,
+            ..Default::default()
         });
     } else {
         params_schema.push(ActionParamField {
@@ -169,6 +176,7 @@ pub fn draft_block_from_prompt(req: &PromptDraftRequest) -> PromptDraftResponse 
             timeout_ms: Some(8_000),
             extract_key: None,
             is_sensitive,
+            ..Default::default()
         });
     }
 
@@ -217,6 +225,7 @@ pub fn convert_recorded_events_to_block(
                 timeout_ms: Some(15_000),
                 extract_key: None,
                 is_sensitive: false,
+                ..Default::default()
             });
         }
 
@@ -263,6 +272,7 @@ pub fn convert_recorded_events_to_block(
                     timeout_ms: Some(8_000),
                     extract_key: None,
                     is_sensitive: ev.is_sensitive,
+                    ..Default::default()
                 });
             }
             "submit" => {
@@ -278,6 +288,7 @@ pub fn convert_recorded_events_to_block(
                     timeout_ms: None,
                     extract_key: None,
                     is_sensitive: true,
+                    ..Default::default()
                 });
             }
             _ => {
@@ -296,6 +307,7 @@ pub fn convert_recorded_events_to_block(
                     timeout_ms: Some(8_000),
                     extract_key: None,
                     is_sensitive: ev.is_sensitive,
+                    ..Default::default()
                 });
             }
         }
@@ -521,6 +533,7 @@ mod tests {
             timeout_ms: Some(5000),
             extract_key: None,
             is_sensitive: false,
+            ..Default::default()
         };
         let snapshot = DomSnapshot {
             url: "https://portal.example/orders".to_string(),

@@ -23,6 +23,16 @@ pub struct DriverReleaseItem {
     pub size_mb: Option<f64>,
 }
 
+#[derive(Debug, Serialize, Deserialize, ToSchema, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct ActiveDriverDownloadItem {
+    pub version: String,
+    pub stage: String,
+    pub percent: u8,
+    pub downloaded_bytes: u64,
+    pub total_bytes: u64,
+}
+
 #[derive(Debug, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct ListDriversResponse {
@@ -30,6 +40,8 @@ pub struct ListDriversResponse {
     pub releases: Vec<DriverReleaseItem>,
     #[serde(default)]
     pub schemas: BTreeMap<String, DriverCapabilitySchema>,
+    #[serde(default)]
+    pub active_downloads: Vec<ActiveDriverDownloadItem>,
 }
 
 #[derive(Debug, Deserialize, IntoParams, Default)]
@@ -119,10 +131,23 @@ pub async fn list_drivers() -> Json<ListDriversResponse> {
         );
     }
 
+    let active_downloads = browser::list_active_driver_downloads()
+        .await
+        .into_iter()
+        .map(|ev| ActiveDriverDownloadItem {
+            version: ev.version,
+            stage: ev.stage.to_string(),
+            percent: ev.percent,
+            downloaded_bytes: ev.downloaded_bytes,
+            total_bytes: ev.total_bytes,
+        })
+        .collect();
+
     Json(ListDriversResponse {
         active_version,
         releases,
         schemas,
+        active_downloads,
     })
 }
 

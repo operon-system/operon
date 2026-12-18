@@ -1,7 +1,8 @@
 use crate::core::error::ApiError;
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
+use serde_json::Value;
 use std::collections::BTreeMap;
+use std::sync::OnceLock;
 use utoipa::ToSchema;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
@@ -73,374 +74,107 @@ pub struct DriverSchemaRegistryResponse {
     pub schemas: BTreeMap<String, DriverCapabilitySchema>,
 }
 
-fn locale_options() -> Vec<DriverFieldOption> {
-    vec![
-        opt("English (US) · en-US", "en-US"),
-        opt("English (UK) · en-GB", "en-GB"),
-        opt("Tiếng Việt · vi-VN", "vi-VN"),
-        opt("日本語 · ja-JP", "ja-JP"),
-        opt("한국어 · ko-KR", "ko-KR"),
-        opt("Deutsch · de-DE", "de-DE"),
-        opt("Français · fr-FR", "fr-FR"),
-        opt("Español · es-ES", "es-ES"),
-        opt("简体中文 · zh-CN", "zh-CN"),
-        opt("Português (BR) · pt-BR", "pt-BR"),
-    ]
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RawCapabilityManifest {
+    engine: String,
+    #[serde(default)]
+    option_presets: BTreeMap<String, Vec<DriverFieldOption>>,
+    #[serde(default)]
+    common_fields: Vec<RawCapabilityField>,
+    #[serde(default)]
+    field_groups: BTreeMap<String, Vec<RawCapabilityField>>,
+    #[serde(default)]
+    families: Vec<RawCapabilityFamily>,
 }
 
-fn accept_lang_options() -> Vec<DriverFieldOption> {
-    vec![
-        opt("en-US,en;q=0.9", "en-US,en;q=0.9"),
-        opt("en-GB,en-US;q=0.9,en;q=0.8", "en-GB,en-US;q=0.9,en;q=0.8"),
-        opt(
-            "vi-VN,vi;q=0.9,en-US;q=0.8,en;q=0.7",
-            "vi-VN,vi;q=0.9,en-US;q=0.8,en;q=0.7",
-        ),
-        opt(
-            "ja-JP,ja;q=0.9,en-US;q=0.8,en;q=0.7",
-            "ja-JP,ja;q=0.9,en-US;q=0.8,en;q=0.7",
-        ),
-        opt(
-            "ko-KR,ko;q=0.9,en-US;q=0.8,en;q=0.7",
-            "ko-KR,ko;q=0.9,en-US;q=0.8,en;q=0.7",
-        ),
-        opt(
-            "de-DE,de;q=0.9,en-US;q=0.8,en;q=0.7",
-            "de-DE,de;q=0.9,en-US;q=0.8,en;q=0.7",
-        ),
-        opt(
-            "fr-FR,fr;q=0.9,en-US;q=0.8,en;q=0.7",
-            "fr-FR,fr;q=0.9,en-US;q=0.8,en;q=0.7",
-        ),
-        opt(
-            "zh-CN,zh;q=0.9,en-US;q=0.8,en;q=0.7",
-            "zh-CN,zh;q=0.9,en-US;q=0.8,en;q=0.7",
-        ),
-    ]
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RawCapabilityField {
+    key: String,
+    label: String,
+    #[serde(default)]
+    description: Option<String>,
+    #[serde(default)]
+    legacy_description: Option<String>,
+    #[serde(default)]
+    cli_flag: Option<String>,
+    storage: DriverFieldStorage,
+    widget: DriverSchemaWidget,
+    group: String,
+    #[serde(default)]
+    options: Option<Vec<DriverFieldOption>>,
+    #[serde(default)]
+    options_preset: Option<String>,
+    #[serde(default)]
+    default_value: Option<Value>,
+    #[serde(default)]
+    min: Option<f64>,
+    #[serde(default)]
+    max: Option<f64>,
+    #[serde(default)]
+    read_only: bool,
+    #[serde(default)]
+    deprecated: Option<String>,
 }
 
-fn os_version_options() -> Vec<DriverFieldOption> {
-    vec![
-        opt("15.0.0 (Windows 11 24H2)", "15.0.0"),
-        opt("14.0.0 (Windows 11 23H2)", "14.0.0"),
-        opt("10.0.0 (Windows 10)", "10.0.0"),
-        opt("15.3.0 (macOS Sequoia)", "15.3.0"),
-        opt("15.2.0 (macOS Sequoia)", "15.2.0"),
-        opt("14.7.0 (macOS Sonoma)", "14.7.0"),
-        opt("6.8.0 (Linux Ubuntu LTS)", "6.8.0"),
-        opt("6.11.0 (Linux Kernel)", "6.11.0"),
-        opt("6.6.0 (Linux LTS)", "6.6.0"),
-    ]
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RawCapabilityFamily {
+    version_family: String,
+    #[serde(default)]
+    min_major: Option<u32>,
+    #[serde(default)]
+    max_major: Option<u32>,
+    #[serde(default)]
+    notes: Option<String>,
+    #[serde(default)]
+    field_group: Option<String>,
+    #[serde(default)]
+    extra_fields: Vec<RawCapabilityField>,
 }
 
-fn opt(label: &str, value: &str) -> DriverFieldOption {
-    DriverFieldOption {
-        label: label.to_string(),
-        value: value.to_string(),
+fn capability_manifest() -> &'static RawCapabilityManifest {
+    static MANIFEST: OnceLock<RawCapabilityManifest> = OnceLock::new();
+    MANIFEST.get_or_init(|| {
+        serde_json::from_str(browser::DRIVER_CAPABILITIES_JSON)
+            .expect("Embedded driver_capabilities.json must be valid JSON")
+    })
+}
+
+fn materialize_field(
+    raw: &RawCapabilityField,
+    major: u32,
+    presets: &BTreeMap<String, Vec<DriverFieldOption>>,
+) -> DriverSchemaField {
+    let options = raw.options.clone().or_else(|| {
+        raw.options_preset
+            .as_deref()
+            .and_then(|preset| presets.get(preset).cloned())
+    });
+    let description = if major <= 143 {
+        raw.legacy_description
+            .clone()
+            .or_else(|| raw.description.clone())
+    } else {
+        raw.description.clone()
+    };
+
+    DriverSchemaField {
+        key: raw.key.clone(),
+        label: raw.label.clone(),
+        description,
+        cli_flag: raw.cli_flag.clone(),
+        storage: raw.storage,
+        widget: raw.widget,
+        group: raw.group.clone(),
+        options,
+        default_value: raw.default_value.clone(),
+        min: raw.min,
+        max: raw.max,
+        read_only: raw.read_only,
+        deprecated: raw.deprecated.clone(),
     }
-}
-
-fn common_base_fields(major: u32) -> Vec<DriverSchemaField> {
-    let cores_options = vec![
-        opt("4", "4"),
-        opt("6", "6"),
-        opt("8", "8"),
-        opt("10", "10"),
-        opt("12", "12"),
-        opt("16", "16"),
-    ];
-    let webrtc_options = vec![
-        opt("Proxy Shielded", "proxy_shielded"),
-        opt("Disabled", "disabled"),
-        opt("Default", "default"),
-    ];
-    let os_options = vec![
-        opt("Windows", "windows"),
-        opt("macOS", "macos"),
-        opt("Linux", "linux"),
-    ];
-
-    let mut fields = vec![
-        DriverSchemaField {
-            key: "osPlatform".to_string(),
-            label: "OS platform".to_string(),
-            description: None,
-            cli_flag: Some("--fingerprint-platform".to_string()),
-            storage: DriverFieldStorage::Typed,
-            widget: DriverSchemaWidget::Select,
-            group: "core".to_string(),
-            options: Some(os_options),
-            default_value: Some(json!("windows")),
-            min: None,
-            max: None,
-            read_only: false,
-            deprecated: None,
-        },
-        DriverSchemaField {
-            key: "webrtcMode".to_string(),
-            label: "WebRTC mode".to_string(),
-            description: None,
-            cli_flag: None,
-            storage: DriverFieldStorage::Typed,
-            widget: DriverSchemaWidget::Select,
-            group: "core".to_string(),
-            options: Some(webrtc_options),
-            default_value: Some(json!("proxy_shielded")),
-            min: None,
-            max: None,
-            read_only: false,
-            deprecated: None,
-        },
-        DriverSchemaField {
-            key: "hardwareConcurrency".to_string(),
-            label: "CPU cores".to_string(),
-            description: None,
-            cli_flag: Some("--fingerprint-hardware-concurrency".to_string()),
-            storage: DriverFieldStorage::Typed,
-            widget: DriverSchemaWidget::Select,
-            group: "core".to_string(),
-            options: Some(cores_options),
-            default_value: Some(json!("8")),
-            min: Some(1.0),
-            max: Some(64.0),
-            read_only: false,
-            deprecated: None,
-        },
-        DriverSchemaField {
-            key: "screenWidth".to_string(),
-            label: "Screen width".to_string(),
-            description: None,
-            cli_flag: Some("--window-size".to_string()),
-            storage: DriverFieldStorage::Typed,
-            widget: DriverSchemaWidget::Number,
-            group: "core".to_string(),
-            options: None,
-            default_value: None,
-            min: Some(320.0),
-            max: Some(7680.0),
-            read_only: false,
-            deprecated: None,
-        },
-        DriverSchemaField {
-            key: "screenHeight".to_string(),
-            label: "Screen height".to_string(),
-            description: None,
-            cli_flag: Some("--window-size".to_string()),
-            storage: DriverFieldStorage::Typed,
-            widget: DriverSchemaWidget::Number,
-            group: "core".to_string(),
-            options: None,
-            default_value: None,
-            min: Some(320.0),
-            max: Some(4320.0),
-            read_only: false,
-            deprecated: None,
-        },
-        DriverSchemaField {
-            key: "lang".to_string(),
-            label: "Language".to_string(),
-            description: None,
-            cli_flag: Some("--lang".to_string()),
-            storage: DriverFieldStorage::Typed,
-            widget: DriverSchemaWidget::Select,
-            group: "locale".to_string(),
-            options: Some(locale_options()),
-            default_value: None,
-            min: None,
-            max: None,
-            read_only: false,
-            deprecated: None,
-        },
-        DriverSchemaField {
-            key: "seed".to_string(),
-            label: "PRNG seed".to_string(),
-            description: None,
-            cli_flag: Some("--fingerprint".to_string()),
-            storage: DriverFieldStorage::Typed,
-            widget: DriverSchemaWidget::Number,
-            group: "advanced".to_string(),
-            options: None,
-            default_value: None,
-            min: Some(1.0),
-            max: None,
-            read_only: false,
-            deprecated: None,
-        },
-        DriverSchemaField {
-            key: "deviceMemoryGb".to_string(),
-            label: "Memory (GB)".to_string(),
-            description: Some(if major >= 144 {
-                "Auto-derived (8/16/32 GB) from seed".to_string()
-            } else {
-                "Derived by runtime seed".to_string()
-            }),
-            cli_flag: None,
-            storage: DriverFieldStorage::Typed,
-            widget: DriverSchemaWidget::Readonly,
-            group: "advanced".to_string(),
-            options: None,
-            default_value: None,
-            min: None,
-            max: None,
-            read_only: true,
-            deprecated: None,
-        },
-    ];
-
-    if major <= 143 {
-        fields.push(DriverSchemaField {
-            key: "gpuVendor".to_string(),
-            label: "GPU vendor (v142)".to_string(),
-            description: Some("Legacy override supported on Chromium <=142.".to_string()),
-            cli_flag: Some("--fingerprint-gpu-vendor".to_string()),
-            storage: DriverFieldStorage::CustomParam,
-            widget: DriverSchemaWidget::Select,
-            group: "advanced".to_string(),
-            options: Some(vec![
-                opt("Google Inc. (NVIDIA)", "Google Inc. (NVIDIA)"),
-                opt("Google Inc. (Intel)", "Google Inc. (Intel)"),
-                opt("Google Inc. (AMD)", "Google Inc. (AMD)"),
-                opt("Google Inc. (Apple)", "Google Inc. (Apple)"),
-            ]),
-            default_value: None,
-            min: None,
-            max: None,
-            read_only: false,
-            deprecated: Some(
-                "Deprecated in Chromium 144+; WebGL is derived from seed.".to_string(),
-            ),
-        });
-        fields.push(DriverSchemaField {
-            key: "gpuRenderer".to_string(),
-            label: "GPU renderer (v142)".to_string(),
-            description: Some("Legacy override supported on Chromium <=142.".to_string()),
-            cli_flag: Some("--fingerprint-gpu-renderer".to_string()),
-            storage: DriverFieldStorage::CustomParam,
-            widget: DriverSchemaWidget::Select,
-            group: "advanced".to_string(),
-            options: Some(vec![
-                opt(
-                    "NVIDIA GeForce RTX 4060 (D3D11)",
-                    "ANGLE (NVIDIA, NVIDIA GeForce RTX 4060 Direct3D11 vs_5_0 ps_5_0, D3D11)",
-                ),
-                opt(
-                    "NVIDIA GeForce RTX 3060 (D3D11)",
-                    "ANGLE (NVIDIA, NVIDIA GeForce RTX 3060 Direct3D11 vs_5_0 ps_5_0, D3D11)",
-                ),
-                opt(
-                    "Intel UHD Graphics 630 (D3D11)",
-                    "ANGLE (Intel, Intel(R) UHD Graphics 630 Direct3D11 vs_5_0 ps_5_0, D3D11)",
-                ),
-                opt(
-                    "AMD Radeon RX 6700 XT (D3D11)",
-                    "ANGLE (AMD, AMD Radeon RX 6700 XT Direct3D11 vs_5_0 ps_5_0, D3D11)",
-                ),
-                opt(
-                    "Apple M2 Pro (OpenGL)",
-                    "ANGLE (Apple, Apple M2 Pro, OpenGL 4.1)",
-                ),
-            ]),
-            default_value: None,
-            min: None,
-            max: None,
-            read_only: false,
-            deprecated: Some("Deprecated in Chromium 144+.".to_string()),
-        });
-        return fields;
-    }
-
-    fields.push(DriverSchemaField {
-        key: "brand".to_string(),
-        label: "Browser brand".to_string(),
-        description: None,
-        cli_flag: Some("--fingerprint-brand".to_string()),
-        storage: DriverFieldStorage::Typed,
-        widget: DriverSchemaWidget::Select,
-        group: "core".to_string(),
-        options: Some(vec![
-            opt("Chrome", "Chrome"),
-            opt("Edge", "Edge"),
-            opt("Opera", "Opera"),
-            opt("Vivaldi", "Vivaldi"),
-        ]),
-        default_value: Some(json!("Chrome")),
-        min: None,
-        max: None,
-        read_only: false,
-        deprecated: None,
-    });
-    fields.push(DriverSchemaField {
-        key: "osVersion".to_string(),
-        label: "OS version".to_string(),
-        description: None,
-        cli_flag: Some("--fingerprint-platform-version".to_string()),
-        storage: DriverFieldStorage::Typed,
-        widget: DriverSchemaWidget::Select,
-        group: "advanced".to_string(),
-        options: Some(os_version_options()),
-        default_value: None,
-        min: None,
-        max: None,
-        read_only: false,
-        deprecated: None,
-    });
-    fields.push(DriverSchemaField {
-        key: "devicePixelRatio".to_string(),
-        label: "Display scale (DPR)".to_string(),
-        description: None,
-        cli_flag: Some("--force-device-scale-factor".to_string()),
-        storage: DriverFieldStorage::Typed,
-        widget: DriverSchemaWidget::Select,
-        group: "advanced".to_string(),
-        options: Some(vec![
-            opt("1x", "1"),
-            opt("1.25x", "1.25"),
-            opt("1.5x", "1.5"),
-            opt("2x (Retina)", "2"),
-        ]),
-        default_value: Some(json!("1")),
-        min: None,
-        max: None,
-        read_only: false,
-        deprecated: None,
-    });
-    fields.push(DriverSchemaField {
-        key: "acceptLang".to_string(),
-        label: "Accept-Language".to_string(),
-        description: None,
-        cli_flag: Some("--accept-lang".to_string()),
-        storage: DriverFieldStorage::Typed,
-        widget: DriverSchemaWidget::Select,
-        group: "locale".to_string(),
-        options: Some(accept_lang_options()),
-        default_value: None,
-        min: None,
-        max: None,
-        read_only: false,
-        deprecated: None,
-    });
-    fields.push(DriverSchemaField {
-        key: "disableSpoofing".to_string(),
-        label: "Disable spoofing targets".to_string(),
-        description: None,
-        cli_flag: Some("--disable-spoofing".to_string()),
-        storage: DriverFieldStorage::Typed,
-        widget: DriverSchemaWidget::MultiToggle,
-        group: "spoofing".to_string(),
-        options: Some(vec![
-            opt("Font", "font"),
-            opt("Audio", "audio"),
-            opt("Canvas", "canvas"),
-            opt("ClientRects", "clientrects"),
-            opt("GPU", "gpu"),
-        ]),
-        default_value: Some(json!([])),
-        min: None,
-        max: None,
-        read_only: false,
-        deprecated: None,
-    });
-    fields
 }
 
 pub fn parse_driver_major(version: Option<&str>) -> u32 {
@@ -459,25 +193,41 @@ pub fn parse_driver_major(version: Option<&str>) -> u32 {
 
 pub fn resolve_driver_schema(version: Option<&str>) -> DriverCapabilitySchema {
     let major = parse_driver_major(version);
-    let (version_family, notes) = if major <= 143 {
-        (
-            "legacy-142".to_string(),
-            Some("Legacy Chromium 142 family: supports --fingerprint-gpu-vendor / renderer; lacks brand and OS version spoofing.".to_string()),
-        )
-    } else if major >= 150 {
-        (
-            "latest-150".to_string(),
-            Some("Chromium 150+ upstream note: disable canvas spoofing if WebGL readPixels triggers instability.".to_string()),
-        )
-    } else {
-        ("lts-144-148".to_string(), None)
-    };
+    let manifest = capability_manifest();
+    let matched_family = manifest.families.iter().find(|fam| {
+        fam.min_major.is_none_or(|min| major >= min) && fam.max_major.is_none_or(|max| major <= max)
+    });
+
+    let mut fields: Vec<DriverSchemaField> = manifest
+        .common_fields
+        .iter()
+        .map(|f| materialize_field(f, major, &manifest.option_presets))
+        .collect();
+
+    if let Some(fam) = matched_family {
+        if let Some(group_key) = fam.field_group.as_deref()
+            && let Some(group_fields) = manifest.field_groups.get(group_key)
+        {
+            fields.extend(
+                group_fields
+                    .iter()
+                    .map(|f| materialize_field(f, major, &manifest.option_presets)),
+            );
+        }
+        fields.extend(
+            fam.extra_fields
+                .iter()
+                .map(|f| materialize_field(f, major, &manifest.option_presets)),
+        );
+    }
 
     DriverCapabilitySchema {
-        version_family,
-        engine: "chromium".to_string(),
-        notes,
-        fields: common_base_fields(major),
+        version_family: matched_family
+            .map(|f| f.version_family.clone())
+            .unwrap_or_else(|| "lts-144-148".to_string()),
+        engine: manifest.engine.clone(),
+        notes: matched_family.and_then(|f| f.notes.clone()),
+        fields,
     }
 }
 
@@ -599,6 +349,7 @@ pub fn push_schema_custom_param_args(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
 
     #[test]
     fn resolve_driver_schema_separates_legacy_142_from_148_and_150() {

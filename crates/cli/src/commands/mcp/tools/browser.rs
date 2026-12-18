@@ -437,6 +437,26 @@ async fn yield_sync_if_involved(profile_id: &str) {
     }
 }
 
+fn parse_click_coordinates(args: &Value) -> Result<Option<(f64, f64)>, String> {
+    let raw_x = args.get("x").filter(|v| !v.is_null());
+    let raw_y = args.get("y").filter(|v| !v.is_null());
+    match (raw_x, raw_y) {
+        (None, None) => Ok(None),
+        (Some(vx), Some(vy)) => {
+            let x = vx
+                .as_f64()
+                .filter(|n| n.is_finite() && *n >= 0.0)
+                .ok_or_else(|| "Coordinate 'x' must be a non-negative finite number".to_string())?;
+            let y = vy
+                .as_f64()
+                .filter(|n| n.is_finite() && *n >= 0.0)
+                .ok_or_else(|| "Coordinate 'y' must be a non-negative finite number".to_string())?;
+            Ok(Some((x, y)))
+        }
+        _ => Err("Both 'x' and 'y' are required when clicking by viewport coordinates".to_string()),
+    }
+}
+
 async fn run_interact_cdp_action(
     conn: &Arc<browser::CdpConnection>,
     action: &str,
@@ -448,15 +468,20 @@ async fn run_interact_cdp_action(
 
     match action {
         "click" => {
-            let selector = require_str(args, "selector")?;
-            let index = args.get("index").and_then(|v| v.as_u64()).unwrap_or(0) as usize;
-            let bbox = element
-                .wait_for_selector_at(selector, index, Duration::from_secs(10))
-                .await?;
-            interaction.click_at(bbox.x, bbox.y).await?;
-            Ok(
-                json!({ "status": "success", "action": "click", "selector": selector, "index": index }),
-            )
+            if let Some((tx, ty)) = parse_click_coordinates(args)? {
+                interaction.click_at(tx, ty).await?;
+                Ok(json!({ "status": "success", "action": "click", "x": tx, "y": ty }))
+            } else {
+                let selector = require_str(args, "selector")?;
+                let index = args.get("index").and_then(|v| v.as_u64()).unwrap_or(0) as usize;
+                let bbox = element
+                    .wait_for_selector_at(selector, index, Duration::from_secs(10))
+                    .await?;
+                interaction.click_at(bbox.x, bbox.y).await?;
+                Ok(
+                    json!({ "status": "success", "action": "click", "selector": selector, "index": index, "x": bbox.x, "y": bbox.y }),
+                )
+            }
         }
         "type" => {
             let selector = require_str(args, "selector")?;
@@ -595,5 +620,13 @@ mod tests {
             .await
             .unwrap_err();
         assert!(slash_err.contains("Invalid browser profile ID"));
+
+        assert_eq!(parse_click_coordinates(&json!({})).unwrap(), None);
+        assert_eq!(
+            parse_click_coordinates(&json!({ "x": 120.5, "y": 240 })).unwrap(),
+            Some((120.5, 240.0))
+        );
+        assert!(parse_click_coordinates(&json!({ "x": 120 })).is_err());
+        assert!(parse_click_coordinates(&json!({ "x": -1, "y": 10 })).is_err());
     }
 }

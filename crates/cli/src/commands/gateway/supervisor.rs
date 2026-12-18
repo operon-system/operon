@@ -536,20 +536,31 @@ pub async fn run_server(
     let browsers_rel =
         crate::core::browser::archive::get_browsers_base_path(&config.data_dir).await;
     let data_dir_clone = config.data_dir.clone();
-    let recovered = db
+    let (recovered, cancelled_runs) = db
         .write(move |conn| {
-            Ok(crate::infrastructure::db::reconcile_orphan_browser_dirs(
+            let rec = crate::infrastructure::db::reconcile_orphan_browser_dirs(
                 conn,
                 &data_dir_clone,
                 &browsers_rel,
-            ))
+            );
+            let cancelled = conn
+                .jobs()
+                .cancel_orphaned_automation_runs("Gateway restarted (fail-closed)")
+                .unwrap_or(0);
+            Ok((rec, cancelled))
         })
         .await
-        .unwrap_or(0);
+        .unwrap_or((0, 0));
     if recovered > 0 {
         info!(
             "Recovered {} orphaned browser profile(s) from disk",
             recovered
+        );
+    }
+    if cancelled_runs > 0 {
+        info!(
+            "Cancelled {} orphaned automation run(s) from previous gateway session",
+            cancelled_runs
         );
     }
 

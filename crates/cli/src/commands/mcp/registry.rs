@@ -359,7 +359,7 @@ pub fn handle_tools_list(id: Option<Value>) -> JsonRpcResponse {
         },
         {
             "name": "browser_interact",
-            "description": "Click a selector, type text, scroll, or press a key inside a running browser tab over humanized CDP.",
+            "description": "Click a selector or viewport (x, y) coordinates (for <canvas>/vision targets), type text, scroll, or press a key inside a running browser tab over humanized CDP.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -367,6 +367,8 @@ pub fn handle_tools_list(id: Option<Value>) -> JsonRpcResponse {
                     "action": { "type": "string", "enum": ["click", "type", "scroll", "press_key"] },
                     "selector": { "type": "string" },
                     "index": { "type": "integer" },
+                    "x": { "type": "number", "description": "Viewport X coordinate (CSS px) for vision/canvas click when selector is omitted" },
+                    "y": { "type": "number", "description": "Viewport Y coordinate (CSS px) for vision/canvas click when selector is omitted" },
                     "text": { "type": "string" },
                     "clear": { "type": "boolean" },
                     "key": { "type": "string" },

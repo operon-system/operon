@@ -607,13 +607,8 @@ mod tests {
                             id: "s1".to_string(),
                             kind: ActionStepKind::Wait,
                             label: "Wait".to_string(),
-                            url: None,
-                            selector: None,
-                            fallbacks: vec![],
-                            value: None,
                             timeout_ms: Some(100),
-                            extract_key: None,
-                            is_sensitive: false,
+                            ..Default::default()
                         }])
                         .unwrap(),
                         is_sensitive: false,
@@ -632,8 +627,7 @@ mod tests {
                             id: "st_1".to_string(),
                             block_id: "demo.click.v1".to_string(),
                             label: "Stage 1".to_string(),
-                            params: Default::default(),
-                            require_approval: false,
+                            ..Default::default()
                         }])
                         .unwrap(),
                         max_concurrency: 1,

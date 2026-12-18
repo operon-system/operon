@@ -477,6 +477,57 @@ impl<'a> SqliteJobRepository<'a> {
         Ok(logs)
     }
 
+    pub fn insert_logs_batch(&self, job_id: &str, entries: &[(String, String)]) -> Result<()> {
+        if entries.is_empty() {
+            return Ok(());
+        }
+        let tx = self.conn.unchecked_transaction()?;
+        {
+            let mut stmt =
+                tx.prepare("INSERT INTO logs (job_id, type, message) VALUES (?1, ?2, ?3)")?;
+            for (log_type, message) in entries {
+                stmt.execute(params![job_id, log_type, message])?;
+            }
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    pub fn cancel_orphaned_automation_runs(&self, reason: &str) -> Result<usize> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id FROM jobs
+             WHERE workflow_id IS NOT NULL
+               AND status IN ('running', 'queued', 'pending', 'awaiting_approval')",
+        )?;
+        let ids: Vec<String> = stmt
+            .query_map([], |row| row.get::<_, String>(0))?
+            .filter_map(Result::ok)
+            .collect();
+        drop(stmt);
+
+        if ids.is_empty() {
+            return Ok(0);
+        }
+
+        let tx = self.conn.unchecked_transaction()?;
+        for id in &ids {
+            tx.execute(
+                "UPDATE jobs
+                 SET status = 'cancelled',
+                     pending_gate_json = NULL,
+                     updated_at = CURRENT_TIMESTAMP
+                 WHERE id = ?1",
+                params![id],
+            )?;
+            tx.execute(
+                "INSERT INTO logs (job_id, type, message) VALUES (?1, 'warning', ?2)",
+                params![id, reason],
+            )?;
+        }
+        tx.commit()?;
+        Ok(ids.len())
+    }
+
     pub fn get_parsed_job_logs(&self, job_id: &str) -> Result<Vec<Value>> {
         let mut logs = Vec::new();
         let mut stmt = self.conn.prepare(
@@ -564,5 +615,40 @@ mod tests {
         assert!(repo.clear_all_jobs());
         let history_after = repo.get_history(Some(10), None, None, None).unwrap();
         assert!(history_after.is_empty());
+
+        // 6. Batch log insert & orphaned awaiting_approval cleanup on restart
+        repo.create_automation_run(
+            "run_orphan_1",
+            "ws_default",
+            "wf_1",
+            None,
+            None,
+            "Orphan Run",
+            &json!({}),
+            &json!({}),
+            "awaiting_approval",
+        )
+        .unwrap();
+        repo.insert_logs_batch(
+            "run_orphan_1",
+            &[
+                ("info".to_string(), "Step 1".to_string()),
+                ("warning".to_string(), "Waiting gate".to_string()),
+            ],
+        )
+        .unwrap();
+        assert_eq!(repo.get_job_logs("run_orphan_1").unwrap().len(), 2);
+
+        let cleaned = repo
+            .cancel_orphaned_automation_runs("Gateway restarted (fail-closed)")
+            .unwrap();
+        assert_eq!(cleaned, 1);
+        let run = repo
+            .get_automation_run("ws_default", "run_orphan_1")
+            .unwrap()
+            .unwrap();
+        assert_eq!(run.status, "cancelled");
+        assert!(run.pending_gate.is_none());
+        assert_eq!(repo.get_job_logs("run_orphan_1").unwrap().len(), 3);
     }
 }

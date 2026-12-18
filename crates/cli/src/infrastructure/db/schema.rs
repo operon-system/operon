@@ -260,6 +260,9 @@ pub fn init_db(conn: &Connection) -> Result<()> {
             is_sensitive INTEGER NOT NULL DEFAULT 0,
             candidate_steps_json TEXT,
             candidate_version INTEGER,
+            run_count INTEGER NOT NULL DEFAULT 0,
+            pass_count INTEGER NOT NULL DEFAULT 0,
+            last_run_at TEXT,
             created_at TEXT NOT NULL,
             updated_at TEXT NOT NULL,
             UNIQUE(workspace_id, unique_id)
@@ -312,6 +315,32 @@ pub fn init_db(conn: &Connection) -> Result<()> {
         ),
     ] {
         if !job_cols.iter().any(|c| c == col_name) {
+            conn.execute(alter_sql, [])?;
+        }
+    }
+
+    let mut blk_stmt = conn.prepare("PRAGMA table_info(action_blocks)")?;
+    let blk_cols = blk_stmt
+        .query_map([], |row| row.get::<_, String>(1))?
+        .filter_map(Result::ok)
+        .collect::<Vec<String>>();
+    drop(blk_stmt);
+
+    for (col_name, alter_sql) in [
+        (
+            "run_count",
+            "ALTER TABLE action_blocks ADD COLUMN run_count INTEGER NOT NULL DEFAULT 0",
+        ),
+        (
+            "pass_count",
+            "ALTER TABLE action_blocks ADD COLUMN pass_count INTEGER NOT NULL DEFAULT 0",
+        ),
+        (
+            "last_run_at",
+            "ALTER TABLE action_blocks ADD COLUMN last_run_at TEXT DEFAULT NULL",
+        ),
+    ] {
+        if !blk_cols.iter().any(|c| c == col_name) {
             conn.execute(alter_sql, [])?;
         }
     }

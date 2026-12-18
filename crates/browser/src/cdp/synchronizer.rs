@@ -1,9 +1,12 @@
 use crate::cdp::connection::CdpConnection;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use std::collections::HashMap;
 use std::sync::{Arc, OnceLock};
 use tokio::sync::{RwLock, broadcast};
 use tracing::{debug, warn};
+
+const DEFAULT_SYNC_GROUP_ID: &str = "default";
 
 const ISOLATED_WORLD_NAME: &str = "operon_sync_isolated";
 const SYNC_BINDING_NAME: &str = "__operonSyncEmit";
@@ -170,7 +173,7 @@ struct ActiveSyncSession {
 }
 
 pub struct InputSyncManager {
-    state: Arc<RwLock<Option<ActiveSyncSession>>>,
+    state: Arc<RwLock<HashMap<String, ActiveSyncSession>>>,
     lifecycle_lock: tokio::sync::Mutex<()>,
 }
 
@@ -199,7 +202,7 @@ impl InputSyncManager {
         static INSTANCE: OnceLock<Arc<InputSyncManager>> = OnceLock::new();
         INSTANCE.get_or_init(|| {
             Arc::new(InputSyncManager {
-                state: Arc::new(RwLock::new(None)),
+                state: Arc::new(RwLock::new(HashMap::new())),
                 lifecycle_lock: tokio::sync::Mutex::new(()),
             })
         })
@@ -207,24 +210,56 @@ impl InputSyncManager {
 
     pub async fn status(&self) -> InputSyncStateSnapshot {
         let guard = self.state.read().await;
-        match guard.as_ref() {
-            Some(active) => active.snapshot.clone(),
-            None => InputSyncStateSnapshot::default(),
+        if let Some(active) = guard.get(DEFAULT_SYNC_GROUP_ID) {
+            return active.snapshot.clone();
+        }
+        guard
+            .values()
+            .next()
+            .map(|s| s.snapshot.clone())
+            .unwrap_or_default()
+    }
+
+    pub async fn status_for_group(&self, group_id: &str) -> InputSyncStateSnapshot {
+        let guard = self.state.read().await;
+        guard
+            .get(group_id)
+            .map(|s| s.snapshot.clone())
+            .unwrap_or_default()
+    }
+
+    pub async fn list_groups(&self) -> Vec<InputSyncStateSnapshot> {
+        let guard = self.state.read().await;
+        guard.values().map(|s| s.snapshot.clone()).collect()
+    }
+
+    async fn shutdown_session(sess: ActiveSyncSession) {
+        sess.worker_abort.abort();
+        cleanup_leader_hooks(&sess.leader_conn, sess.new_doc_script_id.as_deref()).await;
+        sess.leader_conn.close();
+        for f in sess.followers {
+            f.conn.close();
         }
     }
 
-    async fn stop_unlocked(&self) -> InputSyncStateSnapshot {
+    async fn stop_group_unlocked(&self, group_id: &str) -> InputSyncStateSnapshot {
         let previous = {
             let mut guard = self.state.write().await;
-            guard.take()
+            guard.remove(group_id)
         };
         if let Some(sess) = previous {
-            sess.worker_abort.abort();
-            cleanup_leader_hooks(&sess.leader_conn, sess.new_doc_script_id.as_deref()).await;
-            sess.leader_conn.close();
-            for f in sess.followers {
-                f.conn.close();
-            }
+            Self::shutdown_session(sess).await;
+        }
+        InputSyncStateSnapshot::default()
+    }
+
+    async fn stop_unlocked(&self) -> InputSyncStateSnapshot {
+        let sessions = {
+            let mut guard = self.state.write().await;
+            guard.drain().map(|(_, v)| v).collect::<Vec<_>>()
+        };
+        for sess in sessions {
+            Self::shutdown_session(sess).await;
         }
         InputSyncStateSnapshot::default()
     }
@@ -234,29 +269,48 @@ impl InputSyncManager {
         self.stop_unlocked().await
     }
 
-    /// Yields (turns OFF) active mirror sync when a higher-priority operation targets any synced session.
+    pub async fn stop_group(&self, group_id: &str) -> InputSyncStateSnapshot {
+        let _lifecycle = self.lifecycle_lock.lock().await;
+        self.stop_group_unlocked(group_id).await
+    }
+
+    async fn stop_matching_groups_unlocked(
+        &self,
+        browser_ids: &[String],
+    ) -> Vec<InputSyncStateSnapshot> {
+        let matching_groups: Vec<String> = {
+            let guard = self.state.read().await;
+            guard
+                .iter()
+                .filter_map(|(gid, active)| {
+                    let matches_leader = active
+                        .snapshot
+                        .master_id
+                        .as_ref()
+                        .is_some_and(|mid| browser_ids.iter().any(|id| id == mid));
+                    let matches_follower = active
+                        .snapshot
+                        .slave_ids
+                        .iter()
+                        .any(|sid| browser_ids.iter().any(|id| id == sid));
+                    (matches_leader || matches_follower).then(|| gid.clone())
+                })
+                .collect()
+        };
+        let mut stopped = Vec::with_capacity(matching_groups.len());
+        for gid in matching_groups {
+            stopped.push(self.stop_group_unlocked(&gid).await);
+        }
+        stopped
+    }
+
+    /// Yields (turns OFF) only sync groups involving any target session when a higher-priority operation runs.
     pub async fn stop_if_involves(&self, browser_ids: &[String]) -> Option<InputSyncStateSnapshot> {
         let _lifecycle = self.lifecycle_lock.lock().await;
-        let should_stop = {
-            let guard = self.state.read().await;
-            let active = guard.as_ref()?;
-            let matches_leader = active
-                .snapshot
-                .master_id
-                .as_ref()
-                .is_some_and(|mid| browser_ids.iter().any(|id| id == mid));
-            let matches_follower = active
-                .snapshot
-                .slave_ids
-                .iter()
-                .any(|sid| browser_ids.iter().any(|id| id == sid));
-            matches_leader || matches_follower
-        };
-        if should_stop {
-            Some(self.stop_unlocked().await)
-        } else {
-            None
-        }
+        self.stop_matching_groups_unlocked(browser_ids)
+            .await
+            .into_iter()
+            .next()
     }
 
     pub async fn start(
@@ -267,8 +321,36 @@ impl InputSyncManager {
         started_at: String,
         on_unexpected_stop: Option<SyncStopCallback>,
     ) -> Result<InputSyncStateSnapshot, String> {
+        self.start_group(
+            DEFAULT_SYNC_GROUP_ID,
+            leader,
+            followers_spec,
+            options,
+            started_at,
+            on_unexpected_stop,
+        )
+        .await
+    }
+
+    pub async fn start_group(
+        &self,
+        group_id: &str,
+        leader: InputSyncTarget,
+        followers_spec: Vec<InputSyncTarget>,
+        options: InputSyncOptions,
+        started_at: String,
+        on_unexpected_stop: Option<SyncStopCallback>,
+    ) -> Result<InputSyncStateSnapshot, String> {
         let _lifecycle = self.lifecycle_lock.lock().await;
-        let _ = self.stop_unlocked().await;
+        let clean_group = if group_id.trim().is_empty() {
+            DEFAULT_SYNC_GROUP_ID
+        } else {
+            group_id.trim()
+        };
+        let _ = self.stop_group_unlocked(clean_group).await;
+        let mut involved_ids = vec![leader.browser_id.clone()];
+        involved_ids.extend(followers_spec.iter().map(|f| f.browser_id.clone()));
+        let _ = self.stop_matching_groups_unlocked(&involved_ids).await;
 
         let tab_count = CdpConnection::list_tabs(leader.port)
             .await
@@ -398,6 +480,7 @@ impl InputSyncManager {
 
         let events_rx = leader_conn.subscribe_events();
         let state_ref = Arc::clone(&self.state);
+        let loop_group_id = clean_group.to_string();
         let worker_followers = follower_handles
             .iter()
             .map(|f| FollowerHandle {
@@ -408,18 +491,28 @@ impl InputSyncManager {
             .collect::<Vec<_>>();
 
         let worker_handle = tokio::spawn(async move {
-            run_sync_loop(events_rx, options, worker_followers, state_ref).await;
+            run_sync_loop(
+                loop_group_id,
+                events_rx,
+                options,
+                worker_followers,
+                state_ref,
+            )
+            .await;
         });
 
         let mut guard = self.state.write().await;
-        *guard = Some(ActiveSyncSession {
-            snapshot: snapshot.clone(),
-            worker_abort: worker_handle.abort_handle(),
-            leader_conn,
-            new_doc_script_id,
-            followers: follower_handles,
-            on_unexpected_stop,
-        });
+        guard.insert(
+            clean_group.to_string(),
+            ActiveSyncSession {
+                snapshot: snapshot.clone(),
+                worker_abort: worker_handle.abort_handle(),
+                leader_conn,
+                new_doc_script_id,
+                followers: follower_handles,
+                on_unexpected_stop,
+            },
+        );
 
         Ok(snapshot)
     }
@@ -504,10 +597,11 @@ fn spawn_follower_worker(follower: FollowerHandle) -> tokio::sync::mpsc::Sender<
 }
 
 async fn run_sync_loop(
+    group_id: String,
     mut events_rx: broadcast::Receiver<(String, Value)>,
     options: InputSyncOptions,
     followers: Vec<FollowerHandle>,
-    state_ref: Arc<RwLock<Option<ActiveSyncSession>>>,
+    state_ref: Arc<RwLock<HashMap<String, ActiveSyncSession>>>,
 ) {
     let follower_queues: Vec<tokio::sync::mpsc::Sender<FollowerWork>> =
         followers.into_iter().map(spawn_follower_worker).collect();
@@ -553,7 +647,7 @@ async fn run_sync_loop(
     drop(follower_queues);
 
     let mut guard = state_ref.write().await;
-    if let Some(sess) = guard.take() {
+    if let Some(sess) = guard.remove(&group_id) {
         for f in sess.followers {
             f.conn.close();
         }
@@ -719,7 +813,7 @@ mod tests {
         assert!(!opts.mirror_navigation);
 
         let mgr = InputSyncManager {
-            state: Arc::new(RwLock::new(None)),
+            state: Arc::new(RwLock::new(HashMap::new())),
             lifecycle_lock: tokio::sync::Mutex::new(()),
         };
         let status = mgr.status().await;
@@ -734,12 +828,15 @@ mod tests {
     #[tokio::test]
     async fn stop_if_involves_yields_active_leader_and_follower_only() {
         let mgr = InputSyncManager {
-            state: Arc::new(RwLock::new(None)),
+            state: Arc::new(RwLock::new(HashMap::new())),
             lifecycle_lock: tokio::sync::Mutex::new(()),
         };
 
-        let seed_session = |mgr: &InputSyncManager| {
+        let seed_session = |mgr: &InputSyncManager, group: &str, leader: &str, follower: &str| {
             let state = Arc::clone(&mgr.state);
+            let group_id = group.to_string();
+            let leader_id = leader.to_string();
+            let follower_id = follower.to_string();
             async move {
                 let dummy_leader = CdpConnection::dummy_for_test();
                 let (_tx, mut rx) = broadcast::channel::<()>(4);
@@ -747,53 +844,65 @@ mod tests {
                     let _ = rx.recv().await;
                 });
                 let mut guard = state.write().await;
-                *guard = Some(ActiveSyncSession {
-                    snapshot: InputSyncStateSnapshot {
-                        active: true,
-                        master_id: Some("prf_leader".to_string()),
-                        slave_ids: vec!["prf_follower_1".to_string()],
-                        options: InputSyncOptions::default(),
-                        started_at: Some("2026-12-14T00:00:00Z".to_string()),
-                        tab_mode: "single_tab".to_string(),
-                        multi_tab_warning: None,
+                guard.insert(
+                    group_id,
+                    ActiveSyncSession {
+                        snapshot: InputSyncStateSnapshot {
+                            active: true,
+                            master_id: Some(leader_id),
+                            slave_ids: vec![follower_id],
+                            options: InputSyncOptions::default(),
+                            started_at: Some("2026-12-14T00:00:00Z".to_string()),
+                            tab_mode: "single_tab".to_string(),
+                            multi_tab_warning: None,
+                        },
+                        worker_abort: worker.abort_handle(),
+                        leader_conn: dummy_leader,
+                        new_doc_script_id: Some("script_1".to_string()),
+                        followers: Vec::new(),
+                        on_unexpected_stop: None,
                     },
-                    worker_abort: worker.abort_handle(),
-                    leader_conn: dummy_leader,
-                    new_doc_script_id: Some("script_1".to_string()),
-                    followers: Vec::new(),
-                    on_unexpected_stop: None,
-                });
+                );
             }
         };
 
-        seed_session(&mgr).await;
+        seed_session(&mgr, DEFAULT_SYNC_GROUP_ID, "prf_leader", "prf_follower_1").await;
+        seed_session(&mgr, "group_b", "prf_b_leader", "prf_b_follower").await;
         assert!(
             mgr.stop_if_involves(&["prf_other".to_string()])
                 .await
                 .is_none()
         );
         assert!(mgr.status().await.active);
+        assert_eq!(mgr.list_groups().await.len(), 2);
 
         let yielded_follower = mgr
             .stop_if_involves(&["prf_follower_1".to_string()])
             .await
             .expect("follower must yield sync");
         assert!(!yielded_follower.active);
-        assert!(!mgr.status().await.active);
+        assert!(
+            !mgr.status_for_group(DEFAULT_SYNC_GROUP_ID).await.active,
+            "default group must stop"
+        );
+        assert!(
+            mgr.status_for_group("group_b").await.active,
+            "independent sync group_b must keep running"
+        );
 
-        seed_session(&mgr).await;
+        seed_session(&mgr, DEFAULT_SYNC_GROUP_ID, "prf_leader", "prf_follower_1").await;
         let yielded_leader = mgr
             .stop_if_involves(&["prf_leader".to_string()])
             .await
             .expect("leader must yield sync");
         assert!(!yielded_leader.active);
-        assert!(!mgr.status().await.active);
+        assert!(!mgr.status_for_group(DEFAULT_SYNC_GROUP_ID).await.active);
     }
 
     #[tokio::test]
     async fn run_sync_loop_invokes_unexpected_stop_callback_when_leader_closes() {
         let mgr = InputSyncManager {
-            state: Arc::new(RwLock::new(None)),
+            state: Arc::new(RwLock::new(HashMap::new())),
             lifecycle_lock: tokio::sync::Mutex::new(()),
         };
         let dummy_leader = CdpConnection::dummy_for_test();
@@ -803,27 +912,37 @@ mod tests {
         let notified = Arc::new(std::sync::atomic::AtomicBool::new(false));
         let notified_c = Arc::clone(&notified);
         let worker = tokio::spawn(async move {
-            run_sync_loop(rx, InputSyncOptions::default(), Vec::new(), state_ref).await;
+            run_sync_loop(
+                DEFAULT_SYNC_GROUP_ID.to_string(),
+                rx,
+                InputSyncOptions::default(),
+                Vec::new(),
+                state_ref,
+            )
+            .await;
         });
 
         {
             let mut guard = mgr.state.write().await;
-            *guard = Some(ActiveSyncSession {
-                snapshot: InputSyncStateSnapshot {
-                    active: true,
-                    master_id: Some("prf_leader".to_string()),
-                    slave_ids: vec!["prf_f1".to_string()],
-                    ..Default::default()
+            guard.insert(
+                DEFAULT_SYNC_GROUP_ID.to_string(),
+                ActiveSyncSession {
+                    snapshot: InputSyncStateSnapshot {
+                        active: true,
+                        master_id: Some("prf_leader".to_string()),
+                        slave_ids: vec!["prf_f1".to_string()],
+                        ..Default::default()
+                    },
+                    worker_abort: worker.abort_handle(),
+                    leader_conn: dummy_leader,
+                    new_doc_script_id: None,
+                    followers: Vec::new(),
+                    on_unexpected_stop: Some(Arc::new(move |snap| {
+                        assert!(!snap.active);
+                        notified_c.store(true, std::sync::atomic::Ordering::SeqCst);
+                    })),
                 },
-                worker_abort: worker.abort_handle(),
-                leader_conn: dummy_leader,
-                new_doc_script_id: None,
-                followers: Vec::new(),
-                on_unexpected_stop: Some(Arc::new(move |snap| {
-                    assert!(!snap.active);
-                    notified_c.store(true, std::sync::atomic::Ordering::SeqCst);
-                })),
-            });
+            );
         }
 
         drop(tx);

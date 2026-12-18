@@ -6746,6 +6746,8 @@
           "paramsSchema",
           "steps",
           "isSensitive",
+          "runCount",
+          "passCount",
           "createdAt",
           "updatedAt"
         ],
@@ -6785,6 +6787,12 @@
           "isSensitive": {
             "type": "boolean"
           },
+          "lastRunAt": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "name": {
             "type": "string"
           },
@@ -6793,6 +6801,14 @@
             "items": {
               "$ref": "#/components/schemas/ActionParamField"
             }
+          },
+          "passCount": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "runCount": {
+            "type": "integer",
+            "format": "int64"
           },
           "steps": {
             "type": "array",
@@ -6887,6 +6903,14 @@
           "label": {
             "type": "string"
           },
+          "maxRetries": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 0
+          },
           "selector": {
             "type": [
               "string",
@@ -6912,6 +6936,20 @@
               "string",
               "null"
             ]
+          },
+          "x": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "y": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
           }
         }
       },
@@ -6920,11 +6958,45 @@
         "enum": [
           "navigate",
           "click",
+          "vision_click",
           "type",
           "wait",
           "extract",
           "approval_gate"
         ]
+      },
+      "ActiveDriverDownloadItem": {
+        "type": "object",
+        "required": [
+          "version",
+          "stage",
+          "percent",
+          "downloadedBytes",
+          "totalBytes"
+        ],
+        "properties": {
+          "downloadedBytes": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "percent": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "stage": {
+            "type": "string"
+          },
+          "totalBytes": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "version": {
+            "type": "string"
+          }
+        }
       },
       "AddChatCheckpointRequest": {
         "type": "object",
@@ -10463,6 +10535,12 @@
           "releases"
         ],
         "properties": {
+          "activeDownloads": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ActiveDriverDownloadItem"
+            }
+          },
           "activeVersion": {
             "type": "string"
           },
@@ -12133,6 +12211,12 @@
           "slaveIds"
         ],
         "properties": {
+          "groupId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "leaderTargetId": {
             "type": [
               "string",
@@ -13715,6 +13799,11 @@
           },
           "label": {
             "type": "string"
+          },
+          "maxRetries": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
           },
           "params": {
             "type": "object",

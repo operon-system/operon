@@ -18,6 +18,9 @@ pub struct ActionBlockRecord {
     pub is_sensitive: bool,
     pub candidate_steps_json: Option<String>,
     pub candidate_version: Option<i64>,
+    pub run_count: i64,
+    pub pass_count: i64,
+    pub last_run_at: Option<String>,
     pub created_at: String,
     pub updated_at: String,
 }
@@ -89,8 +92,11 @@ impl<'a> SqliteAutomationRepository<'a> {
             is_sensitive: row.get::<_, i64>(10)? != 0,
             candidate_steps_json: row.get(11)?,
             candidate_version: row.get(12)?,
-            created_at: row.get(13)?,
-            updated_at: row.get(14)?,
+            run_count: row.get(13)?,
+            pass_count: row.get(14)?,
+            last_run_at: row.get(15)?,
+            created_at: row.get(16)?,
+            updated_at: row.get(17)?,
         })
     }
 
@@ -115,7 +121,8 @@ impl<'a> SqliteAutomationRepository<'a> {
         let mut stmt = self.conn.prepare(
             "SELECT id, workspace_id, unique_id, version, active_version, name, description,
                     domain_pattern, params_schema_json, steps_json, is_sensitive,
-                    candidate_steps_json, candidate_version, created_at, updated_at
+                    candidate_steps_json, candidate_version, run_count, pass_count, last_run_at,
+                    created_at, updated_at
              FROM action_blocks
              WHERE workspace_id = ?1
              ORDER BY updated_at DESC, unique_id ASC",
@@ -133,7 +140,8 @@ impl<'a> SqliteAutomationRepository<'a> {
             .query_row(
                 "SELECT id, workspace_id, unique_id, version, active_version, name, description,
                         domain_pattern, params_schema_json, steps_json, is_sensitive,
-                        candidate_steps_json, candidate_version, created_at, updated_at
+                        candidate_steps_json, candidate_version, run_count, pass_count, last_run_at,
+                        created_at, updated_at
                  FROM action_blocks
                  WHERE workspace_id = ?1 AND (id = ?2 OR unique_id = ?2)",
                 params![workspace_id, id_or_unique],
@@ -180,8 +188,9 @@ impl<'a> SqliteAutomationRepository<'a> {
             "INSERT INTO action_blocks (
                 id, workspace_id, unique_id, version, active_version, name, description,
                 domain_pattern, params_schema_json, steps_json, is_sensitive,
-                candidate_steps_json, candidate_version, created_at, updated_at
-             ) VALUES (?1, ?2, ?3, 1, 1, ?4, ?5, ?6, ?7, ?8, ?9, NULL, NULL, ?10, ?10)",
+                candidate_steps_json, candidate_version, run_count, pass_count, last_run_at,
+                created_at, updated_at
+             ) VALUES (?1, ?2, ?3, 1, 1, ?4, ?5, ?6, ?7, ?8, ?9, NULL, NULL, 0, 0, NULL, ?10, ?10)",
             params![
                 input.id,
                 input.workspace_id,
@@ -275,6 +284,26 @@ impl<'a> SqliteAutomationRepository<'a> {
             params![workspace_id, block_id],
         )?;
         Ok(changed > 0)
+    }
+
+    pub fn record_action_block_outcome(
+        &self,
+        workspace_id: &str,
+        block_id: &str,
+        passed: bool,
+        now: &str,
+    ) -> Result<()> {
+        let pass_inc = i64::from(passed);
+        self.conn.execute(
+            "UPDATE action_blocks
+             SET run_count = run_count + 1,
+                 pass_count = pass_count + ?1,
+                 last_run_at = ?2,
+                 updated_at = updated_at
+             WHERE workspace_id = ?3 AND (id = ?4 OR unique_id = ?4)",
+            params![pass_inc, now, workspace_id, block_id],
+        )?;
+        Ok(())
     }
 
     pub fn list_workflows(&self, workspace_id: &str) -> Result<Vec<WorkflowDefinitionRecord>> {
@@ -420,5 +449,17 @@ mod tests {
         assert_eq!(promoted.version, 2);
         assert!(promoted.candidate_version.is_none());
         assert!(promoted.steps_json.contains("Write a comment"));
+
+        repo.record_action_block_outcome("ws_1", "fb.comment.v2", true, now)
+            .unwrap();
+        repo.record_action_block_outcome("ws_1", "fb.comment.v2", false, now)
+            .unwrap();
+        let scored = repo
+            .get_action_block("ws_1", "fb.comment.v2")
+            .unwrap()
+            .unwrap();
+        assert_eq!(scored.run_count, 2);
+        assert_eq!(scored.pass_count, 1);
+        assert_eq!(scored.last_run_at.as_deref(), Some(now));
     }
 }

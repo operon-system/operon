@@ -6,18 +6,20 @@ use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use utoipa::{IntoParams, ToSchema};
 
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, ToSchema, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, ToSchema, PartialEq, Eq, Default)]
 #[serde(rename_all = "snake_case")]
 pub enum ActionStepKind {
+    #[default]
     Navigate,
     Click,
+    VisionClick,
     Type,
     Wait,
     Extract,
     ApprovalGate,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema, PartialEq, Eq)]
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema, PartialEq, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct ActionStep {
     pub id: String,
@@ -31,6 +33,12 @@ pub struct ActionStep {
     pub fallbacks: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub value: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub x: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub y: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_retries: Option<u8>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub timeout_ms: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -75,6 +83,10 @@ pub struct ActionBlockDto {
     pub candidate_steps: Option<Vec<ActionStep>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub candidate_version: Option<i64>,
+    pub run_count: i64,
+    pub pass_count: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_run_at: Option<String>,
     pub created_at: String,
     pub updated_at: String,
 }
@@ -102,6 +114,9 @@ impl From<ActionBlockRecord> for ActionBlockDto {
             is_sensitive: rec.is_sensitive,
             candidate_steps,
             candidate_version: rec.candidate_version,
+            run_count: rec.run_count,
+            pass_count: rec.pass_count,
+            last_run_at: rec.last_run_at,
             created_at: rec.created_at,
             updated_at: rec.updated_at,
         }
@@ -214,7 +229,7 @@ pub struct RecordingSessionResponse {
     pub events: Vec<RecordedEventDto>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct WorkflowStage {
     pub id: String,
@@ -225,6 +240,8 @@ pub struct WorkflowStage {
     pub params: BTreeMap<String, String>,
     #[serde(default)]
     pub require_approval: bool,
+    #[serde(default)]
+    pub max_retries: u8,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]

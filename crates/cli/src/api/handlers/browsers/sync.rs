@@ -51,6 +51,8 @@ pub struct StartBrowserSyncRequest {
     pub master_id: String,
     pub slave_ids: Vec<String>,
     pub leader_target_id: Option<String>,
+    #[serde(default)]
+    pub group_id: Option<String>,
     pub options: Option<BrowserSyncOptionsDto>,
 }
 
@@ -178,8 +180,15 @@ pub async fn start_browser_sync(
     let on_unexpected_stop: browser::SyncStopCallback = std::sync::Arc::new(move |snap| {
         emit_browser_sync_sse_tx(&sse_tx, &snap);
     });
+    let group_id = req
+        .group_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("default");
     let snap = browser::InputSyncManager::global()
-        .start(
+        .start_group(
+            group_id,
             leader_target,
             follower_targets,
             options,

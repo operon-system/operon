@@ -41,7 +41,9 @@ pub use manager::{
     graceful_stop_browser_with_timeout, kill_browser_processes, sanitize_browser_profile,
     touch_session_activity,
 };
-pub use manifest::{BrowserManifest, PlatformAsset, ReleaseEntry, fetch_manifest};
+pub use manifest::{
+    BrowserManifest, DRIVER_CAPABILITIES_JSON, PlatformAsset, ReleaseEntry, fetch_manifest,
+};
 pub use profile::{BrowserPreset, BrowserPresetSpec, BrowserProfile};
 pub use resolver::{
     BrowserConfigFile, DetectedHostBrowser, DownloadProgressEvent, InstalledRuntimeInfo,
@@ -51,8 +53,8 @@ pub use resolver::{
     download_stealth_runtime, download_stealth_runtime_with_progress,
     ensure_stealth_runtime_single_flight, get_active_runtime_name, get_active_version,
     get_browser_config_path, get_download_url, get_platform_exe_rel_path, get_platform_key,
-    get_runtime_dir, get_runtime_exe_path, get_runtime_status, list_installed_runtimes,
-    list_installed_runtimes_without_sizes, resolve_data_dir,
+    get_runtime_dir, get_runtime_exe_path, get_runtime_status, list_active_driver_downloads,
+    list_installed_runtimes, list_installed_runtimes_without_sizes, resolve_data_dir,
     resolve_installed_runtime_executable_path, resolve_runtime_executable_path, set_active_runtime,
     set_active_version, subscribe_driver_downloads,
 };

@@ -11,7 +11,7 @@ use transfer::to_absolute_path_string;
 pub use chromium::{download_chromium_runtime, get_download_url, get_download_urls};
 pub use stealth::{
     cancel_driver_download, download_stealth_runtime, download_stealth_runtime_with_progress,
-    ensure_stealth_runtime_single_flight,
+    ensure_stealth_runtime_single_flight, list_active_driver_downloads,
 };
 #[cfg(test)]
 pub(crate) use transfer::verify_expected_sha256;

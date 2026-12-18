@@ -1,0 +1,266 @@
+{
+  "schemaVersion": "1.0",
+  "engine": "chromium",
+  "optionPresets": {
+    "cores": [
+      { "label": "4", "value": "4" },
+      { "label": "6", "value": "6" },
+      { "label": "8", "value": "8" },
+      { "label": "10", "value": "10" },
+      { "label": "12", "value": "12" },
+      { "label": "16", "value": "16" }
+    ],
+    "webrtc": [
+      { "label": "Proxy Shielded", "value": "proxy_shielded" },
+      { "label": "Disabled", "value": "disabled" },
+      { "label": "Default", "value": "default" }
+    ],
+    "os": [
+      { "label": "Windows", "value": "windows" },
+      { "label": "macOS", "value": "macos" },
+      { "label": "Linux", "value": "linux" }
+    ],
+    "locales": [
+      { "label": "English (US) · en-US", "value": "en-US" },
+      { "label": "English (UK) · en-GB", "value": "en-GB" },
+      { "label": "Tiếng Việt · vi-VN", "value": "vi-VN" },
+      { "label": "日本語 · ja-JP", "value": "ja-JP" },
+      { "label": "한국어 · ko-KR", "value": "ko-KR" },
+      { "label": "Deutsch · de-DE", "value": "de-DE" },
+      { "label": "Français · fr-FR", "value": "fr-FR" },
+      { "label": "Español · es-ES", "value": "es-ES" },
+      { "label": "简体中文 · zh-CN", "value": "zh-CN" },
+      { "label": "Português (BR) · pt-BR", "value": "pt-BR" }
+    ],
+    "acceptLangs": [
+      { "label": "en-US,en;q=0.9", "value": "en-US,en;q=0.9" },
+      { "label": "en-GB,en-US;q=0.9,en;q=0.8", "value": "en-GB,en-US;q=0.9,en;q=0.8" },
+      { "label": "vi-VN,vi;q=0.9,en-US;q=0.8,en;q=0.7", "value": "vi-VN,vi;q=0.9,en-US;q=0.8,en;q=0.7" },
+      { "label": "ja-JP,ja;q=0.9,en-US;q=0.8,en;q=0.7", "value": "ja-JP,ja;q=0.9,en-US;q=0.8,en;q=0.7" },
+      { "label": "ko-KR,ko;q=0.9,en-US;q=0.8,en;q=0.7", "value": "ko-KR,ko;q=0.9,en-US;q=0.8,en;q=0.7" },
+      { "label": "de-DE,de;q=0.9,en-US;q=0.8,en;q=0.7", "value": "de-DE,de;q=0.9,en-US;q=0.8,en;q=0.7" },
+      { "label": "fr-FR,fr;q=0.9,en-US;q=0.8,en;q=0.7", "value": "fr-FR,fr;q=0.9,en-US;q=0.8,en;q=0.7" },
+      { "label": "zh-CN,zh;q=0.9,en-US;q=0.8,en;q=0.7", "value": "zh-CN,zh;q=0.9,en-US;q=0.8,en;q=0.7" }
+    ],
+    "osVersions": [
+      { "label": "15.0.0 (Windows 11 24H2)", "value": "15.0.0" },
+      { "label": "14.0.0 (Windows 11 23H2)", "value": "14.0.0" },
+      { "label": "10.0.0 (Windows 10)", "value": "10.0.0" },
+      { "label": "15.3.0 (macOS Sequoia)", "value": "15.3.0" },
+      { "label": "15.2.0 (macOS Sequoia)", "value": "15.2.0" },
+      { "label": "14.7.0 (macOS Sonoma)", "value": "14.7.0" },
+      { "label": "6.8.0 (Linux Ubuntu LTS)", "value": "6.8.0" },
+      { "label": "6.11.0 (Linux Kernel)", "value": "6.11.0" },
+      { "label": "6.6.0 (Linux LTS)", "value": "6.6.0" }
+    ],
+    "brands": [
+      { "label": "Chrome", "value": "Chrome" },
+      { "label": "Edge", "value": "Edge" },
+      { "label": "Opera", "value": "Opera" },
+      { "label": "Vivaldi", "value": "Vivaldi" }
+    ],
+    "dpr": [
+      { "label": "1x", "value": "1" },
+      { "label": "1.25x", "value": "1.25" },
+      { "label": "1.5x", "value": "1.5" },
+      { "label": "2x (Retina)", "value": "2" }
+    ],
+    "spoofingTargets": [
+      { "label": "Font", "value": "font" },
+      { "label": "Audio", "value": "audio" },
+      { "label": "Canvas", "value": "canvas" },
+      { "label": "ClientRects", "value": "clientrects" },
+      { "label": "GPU", "value": "gpu" }
+    ],
+    "legacyGpuVendors": [
+      { "label": "Google Inc. (NVIDIA)", "value": "Google Inc. (NVIDIA)" },
+      { "label": "Google Inc. (Intel)", "value": "Google Inc. (Intel)" },
+      { "label": "Google Inc. (AMD)", "value": "Google Inc. (AMD)" },
+      { "label": "Google Inc. (Apple)", "value": "Google Inc. (Apple)" }
+    ],
+    "legacyGpuRenderers": [
+      { "label": "NVIDIA GeForce RTX 4060 (D3D11)", "value": "ANGLE (NVIDIA, NVIDIA GeForce RTX 4060 Direct3D11 vs_5_0 ps_5_0, D3D11)" },
+      { "label": "NVIDIA GeForce RTX 3060 (D3D11)", "value": "ANGLE (NVIDIA, NVIDIA GeForce RTX 3060 Direct3D11 vs_5_0 ps_5_0, D3D11)" },
+      { "label": "Intel UHD Graphics 630 (D3D11)", "value": "ANGLE (Intel, Intel(R) UHD Graphics 630 Direct3D11 vs_5_0 ps_5_0, D3D11)" },
+      { "label": "AMD Radeon RX 6700 XT (D3D11)", "value": "ANGLE (AMD, AMD Radeon RX 6700 XT Direct3D11 vs_5_0 ps_5_0, D3D11)" },
+      { "label": "Apple M2 Pro (OpenGL)", "value": "ANGLE (Apple, Apple M2 Pro, OpenGL 4.1)" }
+    ]
+  },
+  "commonFields": [
+    {
+      "key": "osPlatform",
+      "label": "OS platform",
+      "cliFlag": "--fingerprint-platform",
+      "storage": "typed",
+      "widget": "select",
+      "group": "core",
+      "optionsPreset": "os",
+      "defaultValue": "windows"
+    },
+    {
+      "key": "webrtcMode",
+      "label": "WebRTC mode",
+      "storage": "typed",
+      "widget": "select",
+      "group": "core",
+      "optionsPreset": "webrtc",
+      "defaultValue": "proxy_shielded"
+    },
+    {
+      "key": "hardwareConcurrency",
+      "label": "CPU cores",
+      "cliFlag": "--fingerprint-hardware-concurrency",
+      "storage": "typed",
+      "widget": "select",
+      "group": "core",
+      "optionsPreset": "cores",
+      "defaultValue": "8",
+      "min": 1.0,
+      "max": 64.0
+    },
+    {
+      "key": "screenWidth",
+      "label": "Screen width",
+      "cliFlag": "--window-size",
+      "storage": "typed",
+      "widget": "number",
+      "group": "core",
+      "min": 320.0,
+      "max": 7680.0
+    },
+    {
+      "key": "screenHeight",
+      "label": "Screen height",
+      "cliFlag": "--window-size",
+      "storage": "typed",
+      "widget": "number",
+      "group": "core",
+      "min": 320.0,
+      "max": 4320.0
+    },
+    {
+      "key": "lang",
+      "label": "Language",
+      "cliFlag": "--lang",
+      "storage": "typed",
+      "widget": "select",
+      "group": "locale",
+      "optionsPreset": "locales"
+    },
+    {
+      "key": "seed",
+      "label": "PRNG seed",
+      "cliFlag": "--fingerprint",
+      "storage": "typed",
+      "widget": "number",
+      "group": "advanced",
+      "min": 1.0
+    },
+    {
+      "key": "deviceMemoryGb",
+      "label": "Memory (GB)",
+      "description": "Auto-derived (8/16/32 GB) from seed",
+      "legacyDescription": "Derived by runtime seed",
+      "storage": "typed",
+      "widget": "readonly",
+      "group": "advanced",
+      "readOnly": true
+    }
+  ],
+  "fieldGroups": {
+    "legacyFields": [
+      {
+        "key": "gpuVendor",
+        "label": "GPU vendor (v142)",
+        "description": "Legacy override supported on Chromium <=142.",
+        "cliFlag": "--fingerprint-gpu-vendor",
+        "storage": "custom_param",
+        "widget": "select",
+        "group": "advanced",
+        "optionsPreset": "legacyGpuVendors",
+        "deprecated": "Deprecated in Chromium 144+; WebGL is derived from seed."
+      },
+      {
+        "key": "gpuRenderer",
+        "label": "GPU renderer (v142)",
+        "description": "Legacy override supported on Chromium <=142.",
+        "cliFlag": "--fingerprint-gpu-renderer",
+        "storage": "custom_param",
+        "widget": "select",
+        "group": "advanced",
+        "optionsPreset": "legacyGpuRenderers",
+        "deprecated": "Deprecated in Chromium 144+."
+      }
+    ],
+    "modernFields": [
+      {
+        "key": "brand",
+        "label": "Browser brand",
+        "cliFlag": "--fingerprint-brand",
+        "storage": "typed",
+        "widget": "select",
+        "group": "core",
+        "optionsPreset": "brands",
+        "defaultValue": "Chrome"
+      },
+      {
+        "key": "osVersion",
+        "label": "OS version",
+        "cliFlag": "--fingerprint-platform-version",
+        "storage": "typed",
+        "widget": "select",
+        "group": "advanced",
+        "optionsPreset": "osVersions"
+      },
+      {
+        "key": "devicePixelRatio",
+        "label": "Display scale (DPR)",
+        "cliFlag": "--force-device-scale-factor",
+        "storage": "typed",
+        "widget": "select",
+        "group": "advanced",
+        "optionsPreset": "dpr",
+        "defaultValue": "1"
+      },
+      {
+        "key": "acceptLang",
+        "label": "Accept-Language",
+        "cliFlag": "--accept-lang",
+        "storage": "typed",
+        "widget": "select",
+        "group": "locale",
+        "optionsPreset": "acceptLangs"
+      },
+      {
+        "key": "disableSpoofing",
+        "label": "Disable spoofing targets",
+        "cliFlag": "--disable-spoofing",
+        "storage": "typed",
+        "widget": "multi_toggle",
+        "group": "spoofing",
+        "optionsPreset": "spoofingTargets",
+        "defaultValue": []
+      }
+    ]
+  },
+  "families": [
+    {
+      "versionFamily": "legacy-142",
+      "maxMajor": 143,
+      "notes": "Legacy Chromium 142 family: supports --fingerprint-gpu-vendor / renderer; lacks brand and OS version spoofing.",
+      "fieldGroup": "legacyFields"
+    },
+    {
+      "versionFamily": "latest-150",
+      "minMajor": 150,
+      "notes": "Chromium 150+ upstream note: disable canvas spoofing if WebGL readPixels triggers instability.",
+      "fieldGroup": "modernFields"
+    },
+    {
+      "versionFamily": "lts-144-148",
+      "minMajor": 144,
+      "maxMajor": 149,
+      "fieldGroup": "modernFields"
+    }
+  ]
+}

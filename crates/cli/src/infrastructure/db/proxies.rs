@@ -326,6 +326,14 @@ impl<'a> SqliteProxyRepository<'a> {
         )
     }
 
+    pub fn count_attached_browsers(&self, id: &str) -> Result<i64> {
+        self.conn.query_row(
+            "SELECT COUNT(*) FROM browsers WHERE proxy_id = ?1 AND deleted_at IS NULL",
+            params![id],
+            |row| row.get(0),
+        )
+    }
+
     pub fn delete_proxy(&self, id: &str) -> Result<usize> {
         self.conn
             .execute("DELETE FROM proxies WHERE id = ?1", params![id])
