@@ -53,6 +53,6 @@ test('orderConsoleSteps places fast guards and lint before heavy typecheck and d
   ];
   assert.deepEqual(
     orderConsoleSteps(workflowInput).map(([name]) => name),
-    ['lockfile:check', 'Translations', 'Dependency declarations', 'Lint', 'Workspace types', 'Unit tests'],
+    ['lockfile:check', 'Translations', 'Lint', 'Workspace types', 'Unit tests', 'Dependency declarations'],
   );
 });

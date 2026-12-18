@@ -36,7 +36,6 @@ const PARALLEL_CONSOLE_GUARD_PATTERNS = [
   'check:architecture',
   'check:circular',
   'check:i18n',
-  'check:dep',
 ];
 
 function isParallelGuardStep([label, cmd = '']) {
@@ -67,6 +66,7 @@ function stepPriority(step) {
   if (isParallelGuardStep(step)) return 1;
   if (label === 'lint' || cmd === 'pnpm lint') return 2;
   if (label === 'check:type' || cmd.includes('check:type')) return 3;
+  if (label === 'check:dep' || label === 'Dependency declarations' || cmd.includes('check:dep')) return 4;
   if (label === 'test:unit' || cmd.includes('test:unit')) return 4;
   if (label === 'build:workbench' || cmd.includes('build:workbench')) return 5;
   return 3;
