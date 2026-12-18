@@ -89,6 +89,15 @@
       "problemMatcher": []
     },
     {
+      "label": "dev: quiz",
+      "type": "shell",
+      "command": "pnpm -F @operon/quiz dev",
+      "options": { "cwd": "${workspaceFolder}/console" },
+      "isBackground": true,
+      "presentation": { "panel": "dedicated" },
+      "problemMatcher": []
+    },
+    {
       "label": "dev: secrets",
       "type": "shell",
       "command": "pnpm -F @operon/secrets dev",

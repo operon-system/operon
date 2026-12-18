@@ -93,6 +93,68 @@ pub fn init_db(conn: &Connection) -> Result<()> {
         CREATE INDEX IF NOT EXISTS idx_tasks_browser ON tasks(browser_id);
         CREATE INDEX IF NOT EXISTS idx_tasks_status ON tasks(status);
 
+        CREATE TABLE IF NOT EXISTS quizzes (
+            id TEXT PRIMARY KEY,
+            workspace_id TEXT NOT NULL,
+            title TEXT NOT NULL,
+            description TEXT NOT NULL DEFAULT '',
+            category TEXT NOT NULL DEFAULT 'general',
+            difficulty TEXT NOT NULL DEFAULT 'medium',
+            source TEXT NOT NULL DEFAULT 'manual',
+            created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+            updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_quizzes_workspace ON quizzes(workspace_id, updated_at DESC);
+
+        CREATE TABLE IF NOT EXISTS quiz_questions (
+            id TEXT PRIMARY KEY,
+            quiz_id TEXT NOT NULL REFERENCES quizzes(id) ON DELETE CASCADE,
+            order_no INTEGER NOT NULL DEFAULT 0,
+            question TEXT NOT NULL,
+            question_type TEXT NOT NULL DEFAULT 'single',
+            options TEXT NOT NULL DEFAULT '[]',
+            correct_indices TEXT NOT NULL DEFAULT '[0]',
+            media_type TEXT NOT NULL DEFAULT 'none',
+            media_content TEXT NOT NULL DEFAULT '',
+            explanation TEXT NOT NULL DEFAULT '',
+            points INTEGER NOT NULL DEFAULT 1,
+            duration_seconds INTEGER NOT NULL DEFAULT 45,
+            wrong_count INTEGER NOT NULL DEFAULT 0,
+            last_reviewed_at DATETIME,
+            next_review_at DATETIME
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_quiz_questions_quiz ON quiz_questions(quiz_id, order_no ASC);
+
+        CREATE TABLE IF NOT EXISTS quiz_attempts (
+            id TEXT PRIMARY KEY,
+            quiz_id TEXT NOT NULL REFERENCES quizzes(id) ON DELETE CASCADE,
+            workspace_id TEXT NOT NULL,
+            mode TEXT NOT NULL DEFAULT 'solo',
+            total_questions INTEGER NOT NULL DEFAULT 0,
+            correct_count INTEGER NOT NULL DEFAULT 0,
+            score INTEGER NOT NULL DEFAULT 0,
+            max_score INTEGER NOT NULL DEFAULT 0,
+            duration_ms INTEGER NOT NULL DEFAULT 0,
+            started_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+            completed_at DATETIME DEFAULT CURRENT_TIMESTAMP
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_quiz_attempts_quiz ON quiz_attempts(quiz_id, completed_at DESC);
+
+        CREATE TABLE IF NOT EXISTS quiz_responses (
+            id TEXT PRIMARY KEY,
+            attempt_id TEXT NOT NULL REFERENCES quiz_attempts(id) ON DELETE CASCADE,
+            question_id TEXT NOT NULL REFERENCES quiz_questions(id) ON DELETE CASCADE,
+            selected_indices TEXT NOT NULL DEFAULT '[]',
+            is_correct INTEGER NOT NULL DEFAULT 0,
+            response_ms INTEGER NOT NULL DEFAULT 0,
+            created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_quiz_responses_attempt ON quiz_responses(attempt_id);
+
         CREATE TABLE IF NOT EXISTS system_settings (
             key TEXT PRIMARY KEY,
             value TEXT NOT NULL,

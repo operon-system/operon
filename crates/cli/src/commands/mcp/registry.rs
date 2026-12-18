@@ -546,6 +546,60 @@ pub fn handle_tools_list(id: Option<Value>) -> JsonRpcResponse {
                 },
                 "required": ["workspaceId", "runId", "decision"]
             }
+        },
+        {
+            "name": "quiz_list",
+            "description": "List offline practice quizzes and mistake counts stored in local SQLite.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "workspaceId": { "type": "string" },
+                    "search": { "type": "string" }
+                }
+            }
+        },
+        {
+            "name": "quiz_save",
+            "description": "Save a structured practice quiz into local SQLite for offline solo study.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "workspaceId": { "type": "string" },
+                    "title": { "type": "string" },
+                    "description": { "type": "string" },
+                    "category": { "type": "string" },
+                    "difficulty": { "type": "string", "enum": ["easy", "medium", "hard"] },
+                    "questions": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "question": { "type": "string" },
+                                "questionType": { "type": "string", "enum": ["single", "multi", "survey"] },
+                                "options": { "type": "array", "items": { "type": "string" } },
+                                "correctIndices": { "type": "array", "items": { "type": "integer" } },
+                                "mediaType": { "type": "string", "enum": ["none", "code", "image_data"] },
+                                "mediaContent": { "type": "string" },
+                                "explanation": { "type": "string" },
+                                "points": { "type": "integer" }
+                            },
+                            "required": ["question", "options", "correctIndices"]
+                        }
+                    }
+                },
+                "required": ["title", "questions"]
+            }
+        },
+        {
+            "name": "quiz_mistakes",
+            "description": "List previously missed questions in a quiz for focused explanation and review.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "quizId": { "type": "string" }
+                },
+                "required": ["quizId"]
+            }
         }
     ]) {
         tools.extend(extra);
@@ -568,7 +622,7 @@ mod tests {
             .and_then(|r| r.get("tools"))
             .and_then(|v| v.as_array())
             .expect("tools array");
-        assert_eq!(list.len(), 36);
+        assert_eq!(list.len(), 39);
         let mut names = HashSet::new();
         for tool in list {
             let name = tool.get("name").and_then(|v| v.as_str()).unwrap();
