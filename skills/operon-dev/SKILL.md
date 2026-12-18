@@ -56,3 +56,4 @@ Operon ships one `stable` channel via two tag streams (`core-vX.Y.Z` for Rust CL
 - Keep `console` submodule commits ahead of root gitlink commits.
 - Respect strict local-only boundaries (`CONSTRAINTS.md`) and domain terms (`GLOSSARY.json`).
 - Keep `console/pnpm-lock.yaml` frozen unless dependencies genuinely change.
+- For memory-constrained VPS hosts only, follow `skills/low-ram-vps/SKILL.md` for serial/throttled flags (`--serial`, `TURBO_CONCURRENCY=1`, `--threads=1`). Keep standard workstations unthrottled.

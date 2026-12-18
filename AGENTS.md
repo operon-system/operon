@@ -44,5 +44,5 @@ Before you push, run these checks locally (they mirror `.github/workflows/ci.yml
 
 - Minimal change: Make the smallest diff that solves the task. Do not refactor unrelated code.
 - Commit and push: After you finish a coding task, commit locally with `git commit --no-verify`. Push only when the user explicitly asks you to push in the latest prompt. Never deploy without explicit user instruction.
-- VPS limits (3.8GB RAM, 2 Cores): Never run `cargo build --release` on the host. If disk usage exceeds 85%, clean `target/`.
+- Low-RAM VPS limits (only on memory-constrained VPS hosts — see `./skills/low-ram-vps/SKILL.md`): Never run `cargo build --release` on a small VPS host, clean `target/` when disk space runs low, and pass `--serial` / `TURBO_CONCURRENCY=1` / `--threads=1`. On standard dev workstations, run full host concurrency without throttling.
 - Progressive discovery: Inspect `./GLOSSARY.json`, `./supabase/`, or `./console/AGENTS.md` only when working in that domain.

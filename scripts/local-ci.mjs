@@ -30,7 +30,6 @@ import { extractLocalStepsForSuite, extractRunnableJobs, scanGithubWorkflows } f
 const HELP =
   'Usage: node scripts/local-ci.mjs <secrets|glossary|core|console|vscode|docker|all|logs|scan> [--workflow <id> [--job <id>]] [--install] [--no-cache] [--fast|--changed] [--serial|--jobs <n>] [--stop-gateway] [-h|--help]';
 
-const GB = 1024 ** 3;
 const PARALLEL_CONSOLE_GUARD_PATTERNS = [
   'release:check',
   'check:architecture',
@@ -46,9 +45,8 @@ export function resolveSuiteConcurrency({
   requestedJobs = null,
   serial = false,
   cores = os.availableParallelism(),
-  totalMemBytes = os.totalmem(),
 } = {}) {
-  if (serial || cores <= 4 || totalMemBytes < 8 * GB) {
+  if (serial) {
     return 1;
   }
   if (requestedJobs !== null && requestedJobs !== undefined) {
@@ -57,7 +55,7 @@ export function resolveSuiteConcurrency({
       return Math.min(6, n);
     }
   }
-  return Math.min(4, Math.max(2, Math.floor(cores / 4)));
+  return Math.min(6, Math.max(1, cores));
 }
 
 function stepPriority(step) {
@@ -625,7 +623,7 @@ async function main() {
     requestedJobs: parsed.values['--jobs'] ?? null,
     serial,
   });
-  const concurrentGuards = !serial && os.availableParallelism() > 4 && os.totalmem() >= 8 * GB;
+  const concurrentGuards = !serial && os.availableParallelism() > 2;
 
   const suites = createSuites(scannedWorkflows, { fast });
   const built = buildExecutionPlan({
