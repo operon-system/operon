@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 import crypto from 'node:crypto';
-import { execFileSync, spawn } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
@@ -26,7 +27,108 @@ import {
 import { ROOT, gitRun, runCmdSync } from './lib/exec.mjs';
 import { extractLocalStepsForSuite, extractRunnableJobs, scanGithubWorkflows } from './lib/github-workflow-schema.mjs';
 
-const HELP = `Usage: node scripts/local-ci.mjs <secrets|glossary|core|console|vscode|docker|all|logs|scan> [--workflow <id> [--job <id>]] [--install] [--no-cache] [-h|--help]`;
+const HELP =
+  'Usage: node scripts/local-ci.mjs <secrets|glossary|core|console|vscode|docker|all|logs|scan> [--workflow <id> [--job <id>]] [--install] [--no-cache] [--fast|--changed] [--serial|--jobs <n>] [--stop-gateway] [-h|--help]';
+
+const GB = 1024 ** 3;
+const PARALLEL_CONSOLE_GUARD_PATTERNS = [
+  'release:check',
+  'check:architecture',
+  'check:circular',
+  'check:i18n',
+  'check:dep',
+];
+
+function isParallelGuardStep([label, cmd = '']) {
+  return PARALLEL_CONSOLE_GUARD_PATTERNS.some((key) => label === key || cmd.includes(key));
+}
+
+export function resolveSuiteConcurrency({
+  requestedJobs = null,
+  serial = false,
+  cores = os.availableParallelism(),
+  totalMemBytes = os.totalmem(),
+} = {}) {
+  if (serial || cores <= 4 || totalMemBytes < 8 * GB) {
+    return 1;
+  }
+  if (requestedJobs !== null && requestedJobs !== undefined) {
+    const n = Number.parseInt(String(requestedJobs), 10);
+    if (Number.isFinite(n) && n > 0) {
+      return Math.min(6, n);
+    }
+  }
+  return Math.min(4, Math.max(2, Math.floor(cores / 4)));
+}
+
+function stepPriority(step) {
+  const [label, cmd = ''] = step;
+  if (label === 'lockfile:check' || cmd.includes('pnpm install')) return 0;
+  if (isParallelGuardStep(step)) return 1;
+  if (label === 'lint' || cmd === 'pnpm lint') return 2;
+  if (label === 'check:type' || cmd.includes('check:type')) return 3;
+  if (label === 'test:unit' || cmd.includes('test:unit')) return 4;
+  if (label === 'build:workbench' || cmd.includes('build:workbench')) return 5;
+  return 3;
+}
+
+/** Order console checks fail-fast: lockfile -> parallel fast guards -> lint -> heavy typecheck/unit/build. */
+export function orderConsoleSteps(steps, { fast = false } = {}) {
+  const filtered = fast
+    ? steps.filter(([label, cmd = '']) => label !== 'build:workbench' && !cmd.includes('build:workbench'))
+    : [...steps];
+  return filtered.toSorted((a, b) => stepPriority(a) - stepPriority(b));
+}
+
+export function findLockedTargetProcesses({ rootDir = ROOT, platform = process.platform } = {}) {
+  if (platform !== 'win32') return [];
+  const targetPrefix = path.resolve(rootDir, 'target').toLowerCase();
+  const cmd =
+    "Get-Process | Where-Object { $_.Path } | ForEach-Object { \"$($_.Id)|$($_.ProcessName)|$($_.Path)\" }";
+  const res = spawnSync('powershell', ['-NoProfile', '-Command', cmd], {
+    encoding: 'utf8',
+    windowsHide: true,
+  });
+  if (res.status !== 0 || !res.stdout) return [];
+
+  const matches = [];
+  for (const rawLine of res.stdout.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line) continue;
+    const [pidText, name, ...rest] = line.split('|');
+    const procPath = rest.join('|');
+    if (procPath && procPath.toLowerCase().startsWith(targetPrefix)) {
+      matches.push({ name, path: procPath, pid: Number.parseInt(pidText, 10) });
+    }
+  }
+  return matches.filter((m) => Number.isFinite(m.pid));
+}
+
+function handleLockedTargetBinaries({ stopGateway = false, logStream, buffered }) {
+  const locked = findLockedTargetProcesses();
+  if (locked.length === 0) return { ok: true, message: '' };
+
+  if (stopGateway) {
+    for (const proc of locked) {
+      spawnSync('powershell', ['-NoProfile', '-Command', `Stop-Process -Id ${proc.pid} -Force`], {
+        windowsHide: true,
+      });
+    }
+    const note = `[pre-flight] Stopped ${locked.length} running target binary process(es): ${locked.map((p) => `${p.name}(${p.pid})`).join(', ')}\n`;
+    logStream.write(note);
+    if (!buffered) process.stdout.write(note);
+    return { ok: true, message: note };
+  }
+
+  const lines = [
+    '[pre-flight] Running target binary holds a Windows file lock and will block cargo test:',
+    ...locked.map((p) => `  - PID ${p.pid}: ${p.path}`),
+    'Stop the process (e.g. `node scripts/local-ci.mjs core --stop-gateway` or `Stop-Process -Id <pid>`) and retry.',
+  ];
+  const text = `${lines.join('\n')}\n`;
+  logStream.write(text);
+  return { ok: false, message: text };
+}
 
 function hashFile(hash, filePath) {
   if (!fs.existsSync(filePath)) return hash.update('missing');
@@ -48,10 +150,33 @@ function hashGitRepo(hash, repoDir, pathFilters = []) {
   }
 }
 
-function createSuites(scannedWorkflows) {
+function createSuites(scannedWorkflows, { fast = false } = {}) {
+  const consoleBaseSteps = [
+    ['lockfile:check', 'pnpm install --frozen-lockfile --lockfile-only --offline'],
+    ...(extractLocalStepsForSuite(scannedWorkflows, 'console') ?? [
+      ['release:check', 'pnpm release:check'],
+      ['check:architecture', 'pnpm check:architecture'],
+      ['check:circular', 'pnpm check:circular'],
+      ['lint', 'pnpm lint'],
+      ['check:i18n', 'pnpm check:i18n'],
+      ['check:dep', 'pnpm check:dep'],
+      ['check:type', 'pnpm check:type'],
+      ['test:unit', 'pnpm test:unit'],
+    ]),
+    ['build:workbench', 'pnpm build:workbench'],
+  ];
+
+  const consoleEnv = {
+    CI: 'true',
+    NO_COLOR: '1',
+    TURBO_OUTPUT_LOGS: 'full',
+    ...(fast ? { TURBO_AFFECTED: '1' } : {}),
+  };
+
   return {
     core: {
       cwd: ROOT,
+      preflight: 'targetLock',
       steps: extractLocalStepsForSuite(scannedWorkflows, 'core') ?? [
         ['cargo fmt', 'cargo fmt --all -- --check'],
         ['cargo clippy', 'cargo clippy --workspace --all-targets -- -D warnings'],
@@ -64,22 +189,10 @@ function createSuites(scannedWorkflows) {
     },
     console: {
       cwd: path.join(ROOT, 'console'),
-      env: { CI: 'true', NO_COLOR: '1', TURBO_OUTPUT_LOGS: 'full' },
-      steps: [
-        ['lockfile:check', 'pnpm install --frozen-lockfile --lockfile-only --offline'],
-        ...(extractLocalStepsForSuite(scannedWorkflows, 'console') ?? [
-          ['release:check', 'pnpm release:check'],
-          ['check:architecture', 'pnpm check:architecture'],
-          ['check:circular', 'pnpm check:circular'],
-          ['check:type', 'pnpm check:type'],
-          ['lint', 'pnpm lint'],
-          ['check:i18n', 'pnpm check:i18n'],
-          ['test:unit', 'pnpm test:unit'],
-          ['check:dep', 'pnpm check:dep'],
-        ]),
-        ['build:workbench', 'pnpm build:workbench'],
-      ],
+      env: consoleEnv,
+      steps: orderConsoleSteps(consoleBaseSteps, { fast }),
       fingerprint: (hash) => {
+        hash.update(fast ? 'mode:fast' : 'mode:full');
         hashGitRepo(hash, path.join(ROOT, 'console'));
         const modYaml = path.join(ROOT, 'console', 'node_modules', '.modules.yaml');
         hash.update(fs.existsSync(modYaml) ? String(fs.statSync(modYaml).mtimeMs) : 'missing');
@@ -152,22 +265,32 @@ function suiteFingerprint(name, steps, suites) {
   }
 }
 
-function teeWrite(text, logStream, runStream, toStderr = false) {
-  (toStderr ? process.stderr : process.stdout).write(text);
-  logStream.write(text);
-  runStream?.write(text);
-}
-
-function runStep(name, command, cwd, env, logStream, runStream) {
+function runStep(name, command, cwd, env, logStream, { buffered = false } = {}) {
   const startedAt = Date.now();
   const banner = `\n> [${name}] (${new Date(startedAt).toISOString()}) ${command}\n`;
-  if (isInteractiveTTY()) {
+  let captured = '';
+
+  const emitChunk = (chunk, isErr = false) => {
+    const text = chunk.toString();
+    logStream.write(text);
+    if (buffered) {
+      captured += text;
+    } else {
+      (isErr ? process.stderr : process.stdout).write(text);
+    }
+  };
+
+  if (buffered) {
+    captured += banner;
+    logStream.write(banner);
+  } else if (isInteractiveTTY()) {
     stepLine('INFO', name, palette.dim(command));
     logStream.write(banner);
-    runStream?.write(banner);
   } else {
-    teeWrite(banner, logStream, runStream);
+    process.stdout.write(banner);
+    logStream.write(banner);
   }
+
   return new Promise((resolve) => {
     const child = spawn(command, {
       cwd,
@@ -176,17 +299,53 @@ function runStep(name, command, cwd, env, logStream, runStream) {
       stdio: ['ignore', 'pipe', 'pipe'],
       windowsHide: true,
     });
-    child.stdout.on('data', (chunk) => teeWrite(chunk, logStream, runStream));
-    child.stderr.on('data', (chunk) => teeWrite(chunk, logStream, runStream, true));
+    child.stdout.on('data', (chunk) => emitChunk(chunk, false));
+    child.stderr.on('data', (chunk) => emitChunk(chunk, true));
     child.on('error', (err) => {
-      teeWrite(`${err.message}\n`, logStream, runStream, true);
-      resolve({ name, code: 1, seconds: (Date.now() - startedAt) / 1000 });
+      emitChunk(`${err.message}\n`, true);
+      resolve({ captured, code: 1, name, seconds: (Date.now() - startedAt) / 1000 });
     });
-    child.on('close', (code) => resolve({ name, code: code ?? 1, seconds: (Date.now() - startedAt) / 1000 }));
+    child.on('close', (code) => {
+      resolve({ captured, code: code ?? 1, name, seconds: (Date.now() - startedAt) / 1000 });
+    });
   });
 }
 
-async function runSuite({ name, steps, cwd, env, useCache, runStream, store, suites }) {
+function groupStepsForSuite(name, steps, concurrentGuards) {
+  if (name !== 'console' || !concurrentGuards) {
+    return steps.map((step) => [step]);
+  }
+  const batches = [];
+  let guardBatch = [];
+  for (const step of steps) {
+    if (isParallelGuardStep(step)) {
+      guardBatch.push(step);
+    } else {
+      if (guardBatch.length > 0) {
+        batches.push(guardBatch);
+        guardBatch = [];
+      }
+      batches.push([step]);
+    }
+  }
+  if (guardBatch.length > 0) batches.push(guardBatch);
+  return batches;
+}
+
+async function runSuite({
+  name,
+  steps,
+  cwd,
+  env,
+  useCache,
+  runStream,
+  store,
+  suites,
+  buffered = false,
+  concurrentGuards = false,
+  stopGateway = false,
+}) {
+  const startedAt = Date.now();
   const logPath = path.join(store.logsDir, `ci-${name}.log`);
   const fp = suiteFingerprint(name, steps, suites);
   const cached = useCache && fp ? store.readCache()[name] : null;
@@ -204,34 +363,79 @@ async function runSuite({ name, steps, cwd, env, useCache, runStream, store, sui
   fs.mkdirSync(store.logsDir, { recursive: true });
   const logStream = fs.createWriteStream(logPath, { encoding: 'utf8' });
   const header = `=== local-ci: ${name} (${new Date().toISOString()}, ${readGitMeta()}) ===\n`;
-  if (!isInteractiveTTY()) process.stdout.write(header);
+  let stdoutBuf = header;
   logStream.write(header);
-  runStream?.write(header);
+  if (!buffered && !isInteractiveTTY()) {
+    process.stdout.write(header);
+  }
 
   const results = [];
   let failedCode = 0;
-  for (const [step, command] of steps) {
-    const res = await runStep(step, command, cwd, env, logStream, runStream);
-    results.push(res);
-    if (res.code !== 0) {
-      failedCode = res.code;
-      break;
+
+  if (suites[name]?.preflight === 'targetLock' && steps.some(([, cmd]) => cmd.includes('cargo test'))) {
+    const check = handleLockedTargetBinaries({ stopGateway, logStream, buffered });
+    if (check.message) {
+      stdoutBuf += check.message;
+      if (!buffered && !isInteractiveTTY()) process.stdout.write(check.message);
+    }
+    if (!check.ok) {
+      results.push({ code: 1, name: 'preflight:target-lock', seconds: 0 });
+      failedCode = 1;
+    }
+  }
+
+  if (failedCode === 0) {
+    const batches = groupStepsForSuite(name, steps, concurrentGuards);
+    for (const batch of batches) {
+      if (batch.length === 1) {
+        const [step, command] = batch[0];
+        const res = await runStep(step, command, cwd, env, logStream, { buffered });
+        stdoutBuf += res.captured;
+        results.push({ code: res.code, name: res.name, seconds: res.seconds });
+        if (res.code !== 0) {
+          failedCode = res.code;
+          break;
+        }
+      } else {
+        const batchRes = await Promise.all(
+          batch.map(([step, command]) =>
+            runStep(step, command, cwd, env, logStream, { buffered: true }),
+          ),
+        );
+        for (const res of batchRes) {
+          stdoutBuf += res.captured;
+          if (!buffered && !isInteractiveTTY()) {
+            process.stdout.write(res.captured);
+          } else if (!buffered && isInteractiveTTY()) {
+            stepLine(res.code === 0 ? 'OK' : 'FAIL', res.name, `${res.seconds.toFixed(1)}s`);
+          }
+          results.push({ code: res.code, name: res.name, seconds: res.seconds });
+          if (res.code !== 0 && failedCode === 0) failedCode = res.code;
+        }
+        if (failedCode !== 0) break;
+      }
     }
   }
 
   const total = results.reduce((s, r) => s + r.seconds, 0);
+  const wallSeconds = (Date.now() - startedAt) / 1000;
   const summary =
-    `\n--- Summary: ${name} (${total.toFixed(1)}s) ---\n` +
+    `\n--- Summary: ${name} (${wallSeconds.toFixed(1)}s wall, ${total.toFixed(1)}s step-sum) ---\n` +
     results.map((r) => `[${r.code === 0 ? 'PASS' : `FAIL ${r.code}`}] ${r.name} (${r.seconds.toFixed(1)}s)`).join('\n') +
     '\n';
-  if (!isInteractiveTTY()) process.stdout.write(summary);
+  stdoutBuf += summary;
   logStream.write(summary);
-  runStream?.write(summary);
+  runStream?.write(stdoutBuf);
+  if (buffered && !isInteractiveTTY()) {
+    process.stdout.write(stdoutBuf);
+  } else if (!buffered && !isInteractiveTTY()) {
+    process.stdout.write(summary);
+  }
   await new Promise((r) => logStream.end(r));
 
   if (failedCode === 0) store.writeCache(name, fp);
   else store.clearCache(name);
-  return { name, code: failedCode, seconds: total, cached: false, logPath };
+  return { name, code: failedCode, seconds: wallSeconds, cached: false, logPath };
 }
 
 function showLogs(store, showHeader = true) {
@@ -262,7 +466,15 @@ function showLogs(store, showHeader = true) {
   }
 }
 
-function buildExecutionPlan({ target, workflowFlag, jobFlag, withInstall, scannedWorkflows, suites }) {
+function buildExecutionPlan({
+  target,
+  workflowFlag,
+  jobFlag,
+  withInstall,
+  fast,
+  scannedWorkflows,
+  suites,
+}) {
   if (workflowFlag) {
     const wf = scannedWorkflows.find((w) => w.id === workflowFlag);
     if (!wf) throw new Error(`Unknown workflow: ${workflowFlag}`);
@@ -303,7 +515,9 @@ function buildExecutionPlan({ target, workflowFlag, jobFlag, withInstall, scanne
   if (!target || !valid.includes(target)) {
     return null;
   }
-  const queue = target === 'all' ? ['secrets', 'glossary', 'core', 'console', 'vscode', 'docker'] : [target];
+  // Schedule heaviest suites first so core/secrets/vscode finish while console runs in parallel.
+  const queue =
+    target === 'all' ? ['console', 'core', 'secrets', 'vscode', 'glossary', 'docker'] : [target];
   const matchedWf =
     target === 'all'
       ? null
@@ -316,7 +530,7 @@ function buildExecutionPlan({ target, workflowFlag, jobFlag, withInstall, scanne
       title: matchedJob
         ? `${matchedWf.name} · ${matchedJob.name}`
         : target === 'all'
-          ? 'All Verification Workflows'
+          ? `All Verification Workflows${fast ? ' (fast)' : ''}`
           : target,
       workflowId: matchedWf?.id ?? null,
     },
@@ -324,17 +538,46 @@ function buildExecutionPlan({ target, workflowFlag, jobFlag, withInstall, scanne
       const suite = suites[name];
       const steps =
         name === 'console' && withInstall
-          ? [['pnpm install', 'pnpm install --frozen-lockfile'], ...suite.steps.filter(([label]) => label !== 'lockfile:check')]
+          ? orderConsoleSteps(
+              [
+                ['pnpm install', 'pnpm install --frozen-lockfile'],
+                ...suite.steps.filter(([label]) => label !== 'lockfile:check'),
+              ],
+              { fast },
+            )
           : suite.steps;
       return { cwd: suite.cwd, env: suite.env, name, steps };
     }),
   };
 }
 
+async function runPlanWithWorkers(jobs, workerCount, runner) {
+  if (workerCount <= 1 || jobs.length <= 1) {
+    const results = [];
+    for (const job of jobs) {
+      results.push(await runner(job, false));
+    }
+    return results;
+  }
+
+  const results = new Array(jobs.length);
+  let cursor = 0;
+  const worker = async () => {
+    while (true) {
+      const idx = cursor;
+      cursor += 1;
+      if (idx >= jobs.length) return;
+      results[idx] = await runner(jobs[idx], true);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(workerCount, jobs.length) }, () => worker()));
+  return results;
+}
+
 async function main() {
   const parsed = parseCliArgs(process.argv.slice(2), {
-    booleanFlags: ['--install', '--no-cache'],
-    valueFlags: ['--workflow', '--job'],
+    booleanFlags: ['--install', '--no-cache', '--fast', '--changed', '--serial', '--stop-gateway'],
+    valueFlags: ['--workflow', '--job', '--jobs'],
   });
   if (parsed.help) {
     console.log(HELP);
@@ -353,7 +596,7 @@ async function main() {
     target = await promptSelect('Select CI suite:', [
       { value: 'all', label: 'all', hint: 'secrets + glossary + core + console + vscode + docker' },
       { value: 'core', label: 'core', hint: 'cargo fmt, clippy, test' },
-      { value: 'console', label: 'console', hint: 'type, lint, unit, build' },
+      { value: 'console', label: 'console', hint: 'lint-first, typecheck, unit, build' },
       { value: 'glossary', label: 'glossary', hint: 'GLOSSARY.json check' },
       { value: 'secrets', label: 'secrets', hint: 'gitleaks secret scan' },
       { value: 'docker', label: 'docker', hint: 'docker compose config' },
@@ -375,8 +618,25 @@ async function main() {
 
   const withInstall = parsed.flags.has('--install');
   const useCache = !parsed.flags.has('--no-cache') && !withInstall;
-  const suites = createSuites(scannedWorkflows);
-  const built = buildExecutionPlan({ target, workflowFlag, jobFlag, withInstall, scannedWorkflows, suites });
+  const fast = parsed.flags.has('--fast') || parsed.flags.has('--changed');
+  const serial = parsed.flags.has('--serial');
+  const stopGateway = parsed.flags.has('--stop-gateway');
+  const jobsCount = resolveSuiteConcurrency({
+    requestedJobs: parsed.values['--jobs'] ?? null,
+    serial,
+  });
+  const concurrentGuards = !serial && os.availableParallelism() > 4 && os.totalmem() >= 8 * GB;
+
+  const suites = createSuites(scannedWorkflows, { fast });
+  const built = buildExecutionPlan({
+    fast,
+    jobFlag,
+    scannedWorkflows,
+    suites,
+    target,
+    withInstall,
+    workflowFlag,
+  });
   if (!built) {
     console.error(HELP);
     return 2;
@@ -384,21 +644,33 @@ async function main() {
 
   const { meta, executionPlan } = built;
   if (isInteractiveTTY() && !headerShown) {
-    badgeHeader('LOCAL CI', `${meta.title}${useCache ? '' : ' (no-cache)'}`);
+    badgeHeader(
+      'LOCAL CI',
+      `${meta.title}${useCache ? '' : ' (no-cache)'}${jobsCount > 1 ? ` · x${jobsCount}` : ''}`,
+    );
   }
 
   const { entry, logPath } = await store.createHistoryEntry(meta, readGitMeta());
   const runStream = fs.createWriteStream(logPath, { encoding: 'utf8' });
+  const wallStart = Date.now();
 
-  const results = [];
-  for (const job of executionPlan) {
-    results.push(await runSuite({ ...job, useCache, runStream, store, suites }));
-  }
+  const results = await runPlanWithWorkers(executionPlan, jobsCount, (job, buffered) =>
+    runSuite({
+      ...job,
+      buffered,
+      concurrentGuards,
+      runStream,
+      stopGateway,
+      store,
+      suites,
+      useCache,
+    }),
+  );
 
   await new Promise((r) => runStream.end(r));
-  const totalAll = results.reduce((s, r) => s + r.seconds, 0);
+  const wallTotal = (Date.now() - wallStart) / 1000;
   const fail = results.find((r) => r.code !== 0);
-  await store.finalizeHistoryEntry(entry.runId, fail ? 'fail' : 'pass', totalAll, summarizeRunLogMetrics(logPath));
+  await store.finalizeHistoryEntry(entry.runId, fail ? 'fail' : 'pass', wallTotal, summarizeRunLogMetrics(logPath));
 
   if (isInteractiveTTY()) {
     console.log(
@@ -418,12 +690,12 @@ async function main() {
     outroSummary({
       ok: results.filter((r) => r.code === 0).length,
       fail: results.filter((r) => r.code !== 0).length,
-      totalMs: totalAll * 1000,
+      totalMs: wallTotal * 1000,
       noteLines: fail ? readFailureTail(fail.logPath) : [],
       noteTitle: fail ? `Failure tail (${fail.name})` : undefined,
     });
   } else if (executionPlan.length > 1) {
-    console.log(`\n=== local-ci: ${meta.target} (${totalAll.toFixed(1)}s) ===`);
+    console.log(`\n=== local-ci: ${meta.target} (${wallTotal.toFixed(1)}s wall) ===`);
     for (const r of results) {
       const status = r.code !== 0 ? `FAIL ${r.code}` : r.cached ? 'CACHE' : 'PASS';
       console.log(`[${status}] ${r.name} (${r.seconds.toFixed(1)}s) -> ${r.logPath}`);

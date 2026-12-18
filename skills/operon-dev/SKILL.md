@@ -16,7 +16,8 @@ Use `pnpm ops` at the repository root for an interactive CLI wizard, or run focu
 | :--- | :--- | :--- |
 | Interactive menu | `pnpm ops` | TTY wizard covering daily scripts |
 | Env diagnostics | `node scripts/doctor.mjs --json` | Checks Rust, pnpm, submodules, Docker, `gh`, `gitleaks` |
-| Full local CI | `node scripts/local-ci.mjs all` | Runs `secrets`, `glossary`, `core`, `console`, `vscode`, `docker` |
+| Full local CI | `node scripts/local-ci.mjs all` | Runs `secrets`, `glossary`, `core`, `console`, `vscode`, `docker` in adaptive parallel workers (lint fail-fast) |
+| Fast dev CI | `node scripts/local-ci.mjs all --fast` | Runs parallel guards + lint + Turbo `--affected` typecheck + unit tests (skips workbench bundle) |
 | Single CI / logs | `node scripts/local-ci.mjs <suite\|logs>` | Reads `~/.operon/logs/ci/` directly |
 | Switch `opn` bin | `node scripts/switch.mjs <status\|dev --build\|release>` | Stops gateway and swaps `~/.operon/bin/opn` |
 | Reset local DB | `node scripts/db-reset.mjs [-w <id>] [--all] [-y]` | Seeds fixture data via `crates/cli` |
