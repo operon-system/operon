@@ -10,10 +10,6 @@ use crate::api::handlers::memory::{
     create_workspace_memory, delete_workspace_memory, list_workspace_memories,
     update_workspace_memory,
 };
-use crate::api::handlers::quizzes::{
-    create_quiz, delete_quiz, generate_quiz_with_ai, get_quiz, import_quiz, list_quiz_attempts,
-    list_quiz_mistakes, list_quizzes, submit_quiz_attempt, update_quiz,
-};
 use crate::api::handlers::secrets::{delete_secret, get_secrets, list_credentials, set_secret};
 use crate::api::handlers::skills::{
     delete_skill, get_skill, list_skills, save_skill, update_skill,
@@ -47,19 +43,6 @@ pub fn router() -> Router<AppState> {
         .route("/tasks/bulk", post(bulk_update_tasks))
         .route("/tasks/batch/delete", post(batch_delete_tasks))
         .route("/tasks/{id}", patch(patch_task).delete(delete_task))
-        // Quizzes (offline-first personal knowledge practice)
-        .route("/quizzes", get(list_quizzes).post(create_quiz))
-        .route("/quizzes/import", post(import_quiz))
-        .route("/quizzes/generate", post(generate_quiz_with_ai))
-        .route(
-            "/quizzes/{id}",
-            get(get_quiz).put(update_quiz).delete(delete_quiz),
-        )
-        .route(
-            "/quizzes/{id}/attempts",
-            get(list_quiz_attempts).post(submit_quiz_attempt),
-        )
-        .route("/quizzes/{id}/mistakes", get(list_quiz_mistakes))
         // Chat, Skills & Memory
         .route(
             "/chat/workspace",

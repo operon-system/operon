@@ -6,7 +6,6 @@ pub mod drivers;
 pub mod health;
 pub mod memory;
 pub mod proxies;
-pub mod quizzes;
 pub mod secrets;
 pub mod settings;
 pub mod skills;

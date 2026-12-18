@@ -15,7 +15,6 @@ pub mod jobs;
 pub mod memory;
 pub mod notifications;
 pub mod proxies;
-pub mod quizzes;
 pub mod schema;
 pub mod seed;
 pub mod settings;
@@ -53,12 +52,6 @@ pub use memory::{
 pub use notifications::{SqliteNotificationRepository, StoredNotification};
 pub use proxies::{
     CreateProxyRecord, PatchProxyRecord, ProxyRecord, SqliteProxyRepository, parse_bulk_proxy_lines,
-};
-pub use quizzes::{
-    CreateQuizParams, QuizAttemptRecord, QuizAttemptResultRecord, QuizDetailRecord,
-    QuizQuestionRecord, QuizResponseDetailRecord, QuizResponseInput, QuizSummaryRecord,
-    SqliteQuizRepository, UpdateQuizParams, UpsertQuizQuestionInput, normalize_difficulty,
-    parse_quiz_csv_questions, sanitize_question,
 };
 pub use seed::{SeedSummary, reset_and_seed};
 pub use settings::{OperatorProfileRecord, SqliteSettingsRepository};
@@ -239,10 +232,6 @@ impl OperonDb {
 
     pub fn memory(&self) -> SqliteMemoryRepository<'_> {
         SqliteMemoryRepository::new(&self.conn)
-    }
-
-    pub fn quizzes(&self) -> SqliteQuizRepository<'_> {
-        SqliteQuizRepository::new(&self.conn)
     }
 }
 
