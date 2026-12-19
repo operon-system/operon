@@ -54,6 +54,8 @@ jobs:
       - name: Build quiz app
         env:
           NODE_OPTIONS: --max-old-space-size=4096
+          VITE_QUIZ_HUB_KEY: ${{ vars.VITE_QUIZ_HUB_KEY }}
+          VITE_QUIZ_HUB_URL: ${{ vars.VITE_QUIZ_HUB_URL }}
         run: pnpm build:quiz
 
       - name: Ensure Cloudflare Pages project exists
