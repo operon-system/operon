@@ -4,14 +4,14 @@ on:
   push:
     branches: [main]
     paths:
-      - 'quiz-packs/**'
+      - 'docs/quiz-packs/**'
       - 'console/scripts/quiz-hub-mcp/**'
       - 'console/packages/quiz-core/**'
       - '.github/workflows/quiz-packs-publish.yml'
   pull_request:
     branches: [main]
     paths:
-      - 'quiz-packs/**'
+      - 'docs/quiz-packs/**'
       - 'console/scripts/quiz-hub-mcp/**'
       - 'console/packages/quiz-core/**'
       - '.github/workflows/quiz-packs-publish.yml'
@@ -54,7 +54,7 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       - name: Validate packs
-        run: node scripts/quiz-hub-mcp/server.mjs validate ../quiz-packs/*.json
+        run: node scripts/quiz-hub-mcp/server.mjs validate ../docs/quiz-packs/*.json
 
   publish:
     name: Publish quiz packs
@@ -90,4 +90,4 @@ jobs:
         env:
           SUPABASE_URL: ${{ vars.VITE_QUIZ_HUB_URL }}
           SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
-        run: node scripts/quiz-hub-mcp/server.mjs publish ../quiz-packs/*.json
+        run: node scripts/quiz-hub-mcp/server.mjs publish ../docs/quiz-packs/*.json
