@@ -406,6 +406,36 @@
       ],
       "explanation": "StringBuilder is mutable and unsynchronized (fast single-threaded building); StringBuffer is the synchronized variant.",
       "points": 1
+    },
+    {
+      "question": "What is the value of 10 / 3 in Java when both operands are int?",
+      "questionType": "single",
+      "options": [
+        "3",
+        "3.33",
+        "4",
+        "ArithmeticException"
+      ],
+      "correctIndices": [
+        0
+      ],
+      "explanation": "Integer division truncates toward zero. Use 10.0 / 3 for a floating-point result.",
+      "points": 1
+    },
+    {
+      "question": "Which statement about switch expressions (Java 14+) is true?",
+      "questionType": "single",
+      "options": [
+        "They can produce a value and arrow labels do not fall through",
+        "They require break after every case label",
+        "They only work with int values",
+        "They cannot use enum constants"
+      ],
+      "correctIndices": [
+        0
+      ],
+      "explanation": "A switch expression returns a value, and arrow (->) labels do not fall through so break is unnecessary.",
+      "points": 1
     }
   ]
 }
