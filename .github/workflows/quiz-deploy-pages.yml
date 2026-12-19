@@ -69,3 +69,17 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: pnpm dlx wrangler@4 pages deploy apps/quiz/dist --project-name tuquet-quiz --branch main
+
+      # Best-effort: attaches quiz.tuquet.com (and its CNAME) when the token has DNS edit rights.
+      - name: Attach quiz domain
+        continue-on-error: true
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          curl -sS -X POST \
+            "https://api.cloudflare.com/client/v4/accounts/${CLOUDFLARE_ACCOUNT_ID}/pages/projects/tuquet-quiz/domains" \
+            -H "Authorization: Bearer ${CLOUDFLARE_API_TOKEN}" \
+            -H 'Content-Type: application/json' \
+            --data '{"name":"quiz.tuquet.com"}' | tee -a /dev/stderr | grep -q '"success":true' \
+            || echo "Domain step skipped or already attached; check Cloudflare dashboard."
