@@ -1,0 +1,411 @@
+{
+  "id": "java-core",
+  "title": "Java Core Essentials",
+  "description": "Core Java language, collections, generics, streams, JVM and concurrency fundamentals. Grows over time.",
+  "category": "java",
+  "difficulty": "medium",
+  "language": "en",
+  "published": true,
+  "questions": [
+    {
+      "question": "What does == compare when used on two String variables?",
+      "questionType": "single",
+      "options": [
+        "Reference identity (same object)",
+        "Text content",
+        "Hash codes",
+        "UTF-8 byte length"
+      ],
+      "correctIndices": [
+        0
+      ],
+      "explanation": "== compares references for objects. Use equals() to compare string content.",
+      "points": 1
+    },
+    {
+      "question": "Why are Java String objects immutable?",
+      "questionType": "single",
+      "options": [
+        "So literals can be shared safely in the string pool and threads can share them without locks",
+        "Because strings are stored in the class file",
+        "Because Java has no mutable char arrays",
+        "Because garbage collection requires it"
+      ],
+      "correctIndices": [
+        0
+      ],
+      "explanation": "Immutability makes string-pool sharing, safe hashCode caching and lock-free sharing across threads possible.",
+      "points": 1
+    },
+    {
+      "question": "What does this code print? Integer a = 127, b = 127; Integer c = 128, d = 128; System.out.println((a == b) + \" \" + (c == d));",
+      "questionType": "single",
+      "options": [
+        "true false",
+        "true true",
+        "false false",
+        "false true"
+      ],
+      "correctIndices": [
+        0
+      ],
+      "explanation": "Autoboxing uses Integer.valueOf, which caches -128..127. 127 is the same cached object; 128 is not, so == is false.",
+      "points": 2
+    },
+    {
+      "question": "Which of these is a checked exception?",
+      "questionType": "single",
+      "options": [
+        "IOException",
+        "NullPointerException",
+        "ArrayIndexOutOfBoundsException",
+        "OutOfMemoryError"
+      ],
+      "correctIndices": [
+        0
+      ],
+      "explanation": "Checked exceptions extend Exception (not RuntimeException) and must be caught or declared. The others are unchecked.",
+      "points": 1
+    },
+    {
+      "question": "Which statements about try-with-resources are true?",
+      "questionType": "multi",
+      "options": [
+        "Resources must implement AutoCloseable",
+        "Resources are closed in reverse order of declaration",
+        "Resources are closed only when no exception is thrown",
+        "The catch block can be omitted"
+      ],
+      "correctIndices": [
+        0,
+        1,
+        3
+      ],
+      "explanation": "Resources must be AutoCloseable, are closed in reverse order whether or not an exception is thrown, and catch/finally are optional.",
+      "points": 2
+    },
+    {
+      "question": "What does HashMap allow for keys and values?",
+      "questionType": "single",
+      "options": [
+        "One null key and multiple null values",
+        "No null keys or values",
+        "Multiple null keys but no null values",
+        "One null key and one null value"
+      ],
+      "correctIndices": [
+        0
+      ],
+      "explanation": "HashMap permits one null key and any number of null values; ConcurrentHashMap permits neither.",
+      "points": 1
+    },
+    {
+      "question": "Which collection offers O(1) random access by index?",
+      "questionType": "single",
+      "options": [
+        "ArrayList",
+        "LinkedList",
+        "HashSet",
+        "ArrayDeque"
+      ],
+      "correctIndices": [
+        0
+      ],
+      "explanation": "ArrayList is backed by an array, so get(i) is constant time. LinkedList walks the list, so get(i) is O(n).",
+      "points": 1
+    },
+    {
+      "question": "Which member types can an interface declare in modern Java (8/9+)?",
+      "questionType": "multi",
+      "options": [
+        "default methods",
+        "static methods",
+        "private methods",
+        "instance fields",
+        "constructors"
+      ],
+      "correctIndices": [
+        0,
+        1,
+        2
+      ],
+      "explanation": "Since Java 8 interfaces can have default and static methods; Java 9 added private methods. Fields are implicitly public static final and interfaces have no constructors.",
+      "points": 2
+    },
+    {
+      "question": "What is the key difference between an abstract class and an interface in Java?",
+      "questionType": "single",
+      "options": [
+        "A class can extend only one abstract class but implement many interfaces",
+        "Interfaces can declare constructors",
+        "Abstract classes cannot declare fields",
+        "All interface methods are abstract"
+      ],
+      "correctIndices": [
+        0
+      ],
+      "explanation": "Java has single class inheritance but multiple interface implementation. Interfaces cannot have constructors and can have default/static methods.",
+      "points": 1
+    },
+    {
+      "question": "What does the final keyword mean in each position?",
+      "questionType": "multi",
+      "options": [
+        "final class cannot be extended",
+        "final method cannot be overridden",
+        "final variable can be assigned only once",
+        "final methods always run faster",
+        "final classes cannot implement interfaces"
+      ],
+      "correctIndices": [
+        0,
+        1,
+        2
+      ],
+      "explanation": "final restricts extension, overriding, or reassignment. It says nothing about speed or interface implementation.",
+      "points": 2
+    },
+    {
+      "question": "What happens to generic type parameters at runtime in Java?",
+      "questionType": "single",
+      "options": [
+        "They are mostly erased (type erasure)",
+        "They are reified like in C#",
+        "They are stored in the object header",
+        "They are replaced by Object for primitives"
+      ],
+      "correctIndices": [
+        0
+      ],
+      "explanation": "Generics are checked at compile time and mostly erased at runtime, so new T() and instanceof List<String> are not allowed.",
+      "points": 1
+    },
+    {
+      "question": "When does a Java Stream pipeline start doing work?",
+      "questionType": "single",
+      "options": [
+        "When a terminal operation is invoked",
+        "When the first intermediate operation is added",
+        "When the stream is created",
+        "When the stream is garbage collected"
+      ],
+      "correctIndices": [
+        0
+      ],
+      "explanation": "Intermediate operations are lazy; nothing runs until a terminal operation such as collect, forEach or count.",
+      "points": 1
+    },
+    {
+      "question": "What is the result of calling List.of(1, 2, 3).add(4)?",
+      "questionType": "single",
+      "options": [
+        "UnsupportedOperationException",
+        "It adds 4 and returns true",
+        "A compile error",
+        "NoSuchElementException"
+      ],
+      "correctIndices": [
+        0
+      ],
+      "explanation": "List.of returns an immutable list; mutating methods throw UnsupportedOperationException at runtime.",
+      "points": 1
+    },
+    {
+      "question": "Which statement about record classes is true?",
+      "questionType": "single",
+      "options": [
+        "They are implicitly final and get equals, hashCode, toString and accessors",
+        "They can extend another class",
+        "Their fields are mutable by default",
+        "They cannot implement interfaces"
+      ],
+      "correctIndices": [
+        0
+      ],
+      "explanation": "A record is a final class extending java.lang.Record with component accessors, equals, hashCode and toString; its fields are private final, and it can implement interfaces.",
+      "points": 1
+    },
+    {
+      "question": "What does var enable in Java 10+?",
+      "questionType": "single",
+      "options": [
+        "Local variable type inference, still statically typed",
+        "Dynamic typing for local variables",
+        "Declaring class fields without a type",
+        "Declaring method parameters without a type"
+      ],
+      "correctIndices": [
+        0
+      ],
+      "explanation": "var is just syntax: the compiler infers the local variable type at compile time. It cannot be used for fields or parameters.",
+      "points": 1
+    },
+    {
+      "question": "What does the sealed keyword do on a class or interface?",
+      "questionType": "single",
+      "options": [
+        "Restricts which classes may extend or implement it via permits",
+        "Makes all fields final",
+        "Prevents serialization",
+        "Locks the class during class loading"
+      ],
+      "correctIndices": [
+        0
+      ],
+      "explanation": "A sealed type lists its permitted subclasses, which must be final, sealed, or non-sealed.",
+      "points": 1
+    },
+    {
+      "question": "What is the JIT compiler in the JVM?",
+      "questionType": "single",
+      "options": [
+        "It compiles hot bytecode to native machine code at runtime",
+        "It compiles Java source to bytecode at startup",
+        "It translates bytecode back to Java source",
+        "It only interprets bytecode without optimizing"
+      ],
+      "correctIndices": [
+        0
+      ],
+      "explanation": "HotSpot profiles execution and compiles frequently executed bytecode to native code for speed.",
+      "points": 1
+    },
+    {
+      "question": "Which are true about volatile in Java?",
+      "questionType": "multi",
+      "options": [
+        "Reads and writes establish happens-before visibility across threads",
+        "It makes count++ atomic",
+        "It prevents certain compiler and CPU reorderings",
+        "It can be applied to local variables",
+        "It replaces synchronization for compound operations"
+      ],
+      "correctIndices": [
+        0,
+        2
+      ],
+      "explanation": "volatile gives visibility and ordering for single reads/writes, not atomicity of compound operations like count++; it applies to fields only.",
+      "points": 2
+    },
+    {
+      "question": "What is true about synchronized methods and blocks?",
+      "questionType": "single",
+      "options": [
+        "The lock is reentrant: a thread holding it can enter again",
+        "They are fair locks by default",
+        "They only work on static methods",
+        "They make long computations run in parallel"
+      ],
+      "correctIndices": [
+        0
+      ],
+      "explanation": "Java intrinsic monitors are reentrant; synchronized serializes access rather than parallelizing it.",
+      "points": 1
+    },
+    {
+      "question": "Why can a mutable object be a dangerous HashMap key?",
+      "questionType": "single",
+      "options": [
+        "Changing fields used in equals/hashCode changes the bucket, so lookups miss",
+        "HashMap copies keys by value",
+        "HashMap requires keys to be Serializable",
+        "HashMap forces keys to be thread-safe"
+      ],
+      "correctIndices": [
+        0
+      ],
+      "explanation": "HashMap stores the key in the bucket computed from its hashCode at insert time; mutating the key can make get() look in the wrong bucket.",
+      "points": 1
+    },
+    {
+      "question": "What does Optional.get() do on an empty Optional?",
+      "questionType": "single",
+      "options": [
+        "Throws NoSuchElementException",
+        "Returns null",
+        "Returns Optional.empty()",
+        "Returns a default value"
+      ],
+      "correctIndices": [
+        0
+      ],
+      "explanation": "get() throws NoSuchElementException when empty; prefer orElse, orElseGet or orElseThrow.",
+      "points": 1
+    },
+    {
+      "question": "Which ExecutorService method starts an orderly shutdown that lets already submitted tasks finish?",
+      "questionType": "single",
+      "options": [
+        "shutdown()",
+        "shutdownNow()",
+        "awaitTermination()",
+        "cancel()"
+      ],
+      "correctIndices": [
+        0
+      ],
+      "explanation": "shutdown() stops accepting new tasks and lets queued tasks finish. shutdownNow() interrupts running tasks and drops queued ones.",
+      "points": 1
+    },
+    {
+      "question": "Which pool runs tasks submitted with CompletableFuture.supplyAsync(...) when no executor is passed?",
+      "questionType": "single",
+      "options": [
+        "ForkJoinPool.commonPool()",
+        "A new single-thread executor per call",
+        "The calling thread",
+        "A cached thread pool created on demand"
+      ],
+      "correctIndices": [
+        0
+      ],
+      "explanation": "Default async execution uses ForkJoinPool.commonPool(); pass an explicit Executor for control.",
+      "points": 1
+    },
+    {
+      "question": "Which Java version finalized virtual threads (JEP 444)?",
+      "questionType": "single",
+      "options": [
+        "Java 21",
+        "Java 17",
+        "Java 11",
+        "Java 8"
+      ],
+      "correctIndices": [
+        0
+      ],
+      "explanation": "Virtual threads were finalized in Java 21; they are lightweight threads well suited to blocking I/O.",
+      "points": 1
+    },
+    {
+      "question": "What does String s1 = \"java\"; String s2 = new String(\"java\"); System.out.println(s1 == s2); print?",
+      "questionType": "single",
+      "options": [
+        "false",
+        "true",
+        "Compile error",
+        "NullPointerException"
+      ],
+      "correctIndices": [
+        0
+      ],
+      "explanation": "s1 points to the interned literal in the string pool; new String creates a separate object, so references differ.",
+      "points": 1
+    },
+    {
+      "question": "Which statement about StringBuilder is true?",
+      "questionType": "single",
+      "options": [
+        "It is a mutable sequence and not thread-safe",
+        "It is immutable like String",
+        "It is thread-safe and synchronized",
+        "Its instances are stored in the string pool"
+      ],
+      "correctIndices": [
+        0
+      ],
+      "explanation": "StringBuilder is mutable and unsynchronized (fast single-threaded building); StringBuffer is the synchronized variant.",
+      "points": 1
+    }
+  ]
+}

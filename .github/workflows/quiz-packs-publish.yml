@@ -1,0 +1,93 @@
+name: 'Publish: quiz packs'
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'quiz-packs/**'
+      - 'console/scripts/quiz-hub-mcp/**'
+      - 'console/packages/quiz-core/**'
+      - '.github/workflows/quiz-packs-publish.yml'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'quiz-packs/**'
+      - 'console/scripts/quiz-hub-mcp/**'
+      - 'console/packages/quiz-core/**'
+      - '.github/workflows/quiz-packs-publish.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-quiz-packs
+  cancel-in-progress: false
+
+jobs:
+  validate:
+    name: Validate quiz packs
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: console
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          submodules: recursive
+          persist-credentials: false
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+        with:
+          package_json_file: console/package.json
+
+      - name: Setup Node
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version-file: console/.node-version
+          cache: pnpm
+          cache-dependency-path: console/pnpm-lock.yaml
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Validate packs
+        run: node scripts/quiz-hub-mcp/server.mjs validate ../quiz-packs/*.json
+
+  publish:
+    name: Publish quiz packs
+    needs: validate
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: console
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          submodules: recursive
+          persist-credentials: false
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+        with:
+          package_json_file: console/package.json
+
+      - name: Setup Node
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version-file: console/.node-version
+          cache: pnpm
+          cache-dependency-path: console/pnpm-lock.yaml
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Publish changed packs
+        env:
+          SUPABASE_URL: ${{ vars.VITE_QUIZ_HUB_URL }}
+          SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
+        run: node scripts/quiz-hub-mcp/server.mjs publish ../quiz-packs/*.json
