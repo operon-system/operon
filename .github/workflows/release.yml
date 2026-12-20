@@ -1,9 +1,9 @@
-name: "Release: Operon CLI"
+name: 'Release: Operon CLI'
 
 on:
   push:
     tags:
-      - 'core-v*'
+      - 'v*'
   workflow_dispatch:
 
 permissions:
@@ -98,8 +98,8 @@ jobs:
       - name: Sync version from tag & build operon binary
         shell: bash
         run: |
-          if [[ "${GITHUB_REF}" == refs/tags/core-v* ]]; then
-            TAG_VER="${GITHUB_REF#refs/tags/core-v}"
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            TAG_VER="${GITHUB_REF#refs/tags/v}"
             python -c '
           import pathlib, re, sys
           ver = sys.argv[1]

@@ -18,7 +18,7 @@ import { ROOT, fetchGithubJson, gitRun } from './lib/exec.mjs';
 const HELP = `Usage: node scripts/releases.mjs [--commands] [--tag <tag>] [--next <core|console|all> [--minor|--major] [--push]] [--json] [-h|--help]`;
 
 const RELEASE_STREAMS = {
-  core: { prefix: 'core-v', label: 'CLI' },
+  core: { prefix: 'v', label: 'CLI' },
   console: { prefix: 'console-v', label: 'Desktop' },
 };
 
@@ -124,7 +124,7 @@ function printCommands({ repo, stateBranch, cliVersion, consoleVersion, hasLates
     const match = [...cliReleases, ...desktopReleases].find((r) => r.tag === selectedTag);
     lines.push(`Tag ${selectedTag}: ${match ? match.url : '(not published)'}`);
   }
-  lines.push(`Tag CLI:         git tag core-v${cliVersion} && git push origin core-v${cliVersion}`);
+  lines.push(`Tag CLI:         git tag v${cliVersion} && git push origin v${cliVersion}`);
   lines.push(`Tag Desktop:     git tag console-v${consoleVersion} && git push origin console-v${consoleVersion}`);
 
   if (isInteractiveTTY()) {
@@ -289,7 +289,7 @@ async function main() {
     return 0;
   }
 
-  renderReleaseList('CLI (core-v*)', cliReleases);
+  renderReleaseList('CLI (v*)', cliReleases);
   const activeCh = ['stable', 'beta', 'nightly'].filter((c) => channels[c]).map((c) => `${c}=${channels[c].tag}`);
   renderReleaseList(activeCh.length ? `Desktop (${activeCh.join(' | ')})` : 'Desktop (console-v*)', desktopReleases);
 

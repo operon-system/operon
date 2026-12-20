@@ -37,7 +37,7 @@ Before you push, run these checks locally (they mirror `.github/workflows/ci.yml
   node scripts/local-ci.mjs all      # runs glossary, core, console, docker in sequence without masking failures
   node scripts/local-ci.mjs logs     # summarize ~/.operon/logs/ci/ci-*.log and show recent failure tails
   node scripts/doctor.mjs            # verify submodules, toolchains, .env, and docker
-  node scripts/releases.mjs --commands # check CLI (core-v*) / Desktop (console-v*) releases & install commands
+  node scripts/releases.mjs --commands # check CLI (v*) / Desktop (console-v*) releases & install commands
   ```
 
 ## 4. Guardrails

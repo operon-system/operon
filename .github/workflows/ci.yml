@@ -1,4 +1,4 @@
-name: "CI: rust workspace"
+name: 'CI: Rust Workspace'
 
 on:
   push:

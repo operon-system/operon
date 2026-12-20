@@ -3,7 +3,7 @@ name: operon-dev
 description: >-
   Operate daily development, local CI, diagnostics, scaffolding, and stable
   releases in the operon repository (`opn` CLI/Gateway, Vue console, Docker,
-  `core-v*` / `console-v*` tags). Use when maintaining or contributing to the operon repo.
+  `v*` / `console-v*` tags). Use when maintaining or contributing to the operon repo.
 ---
 
 # Operon Repo Maintainer Playbook
@@ -34,7 +34,7 @@ Use `pnpm ops` at the repository root for an interactive CLI wizard, or run focu
 
 ## 3. Daily Release (`docs/RELEASING.vi.md`)
 
-Operon ships one `stable` channel via two tag streams (`core-vX.Y.Z` for Rust CLI/Gateway; `console-vX.Y.Z` for Web/Desktop Console). GitHub Actions derives versions from tag names — never bump version files manually.
+Operon ships one `stable` channel via two tag streams (`vX.Y.Z` for Rust CLI/Gateway; `console-vX.Y.Z` for Web/Desktop Console). GitHub Actions derives versions from tag names — never bump version files manually.
 
 1. **Verify:** run `node scripts/local-ci.mjs all` and confirm exit code `0`.
 2. **Commit in order:** commit inside `console/` first, then stage the `console` gitlink and root changes in `operon/` (`git -C console status -s` and `git status -s` must both be empty).
