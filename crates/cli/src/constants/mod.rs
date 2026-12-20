@@ -42,7 +42,6 @@ pub mod envs {
 
 pub mod endpoints {
     pub const DEFAULT_HOST: &str = "127.0.0.1";
-    pub const DEFAULT_DOCS_URL: &str = "https://docs.tuquet.com";
     pub const DEFAULT_UPDATE_CHANNEL: &str = "stable";
     pub const GITHUB_REPO: &str = "operon-system/operon";
 }

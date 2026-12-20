@@ -10,8 +10,8 @@ We provide security patches for these versions:
 
 | Version | Supported          |
 | ------- | ------------------ |
-| 1.x     | :white_check_mark: |
-| < 1.0   | :x:                |
+| 0.1.x   | :white_check_mark: |
+| < 0.1   | :x:                |
 
 ---
 
@@ -27,7 +27,7 @@ Report security vulnerabilities in one of these ways:
 
 2. Email Disclosure:
    - Send an email to security@tuquet.com with:
-     - A description of the vulnerability and affected subsystem (`crates/cli`, `crates/browser`, `supabase`, or `console`).
+     - A description of the vulnerability and affected subsystem (`crates/cli`, `crates/browser`, `console/apps/quiz/supabase`, or `console`).
      - Step-by-step instructions or proof-of-concept (PoC) to reproduce the issue.
      - How an attacker can use the flaw and what it affects.
 
