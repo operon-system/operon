@@ -76,7 +76,7 @@ const JOB_SUITE_MAP = {
   'ci:docker-check': 'docker',
   'ci:rust-check': 'core',
   'ci:secret-scan': 'secrets',
-  'console-quality:frontend': 'console',
+  'ci-console:frontend': 'console',
 };
 
 function parseStepBlock(lines, start, ordinal, defaultWd) {

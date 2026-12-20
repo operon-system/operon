@@ -46,9 +46,9 @@ function runNodeScript(scriptArgs) {
 
 async function runReleaseNextFlow() {
   const target = await promptSelect('Which release stream should be bumped?', [
-    { value: 'console', label: 'console (console-v*)', hint: 'Web Console & Desktop', cmd: 'node scripts/releases.mjs --next console' },
-    { value: 'core', label: 'operon (v*)', hint: 'opn CLI & Gateway', cmd: 'node scripts/releases.mjs --next core' },
-    { value: 'all', label: 'all (v* + console-v*)', hint: 'Both release streams', cmd: 'node scripts/releases.mjs --next all' },
+    { value: 'console', label: 'console (console-v*)', hint: 'Web Console & Desktop · repo console', cmd: 'node scripts/releases.mjs --next console' },
+    { value: 'cli', label: 'Operon CLI (cli-v*)', hint: 'opn CLI & Gateway · repo operon', cmd: 'node scripts/releases.mjs --next cli' },
+    { value: 'all', label: 'all (cli-v* + console-v*)', hint: 'Both release streams', cmd: 'node scripts/releases.mjs --next all' },
   ]);
 
   const bump = await promptSelect('Select version bump:', [
@@ -95,8 +95,8 @@ const WIZARD_TASKS = {
   },
   'release-next': {
     label: 'Release tag ++',
-    hint: 'Preview & push v* / console-v*',
-    cmd: 'node scripts/releases.mjs --next <core|console|all>',
+    hint: 'Preview & push cli-v* / console-v*',
+    cmd: 'node scripts/releases.mjs --next <cli|console|all>',
     buildArgs: (opts = {}) => {
       const args = ['scripts/releases.mjs', '--next', opts.target || 'console'];
       if (opts.bump === 'minor') args.push('--minor');

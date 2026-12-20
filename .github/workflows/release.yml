@@ -3,7 +3,7 @@ name: 'Release: Operon CLI'
 on:
   push:
     tags:
-      - 'v*'
+      - 'cli-v*'
   workflow_dispatch:
 
 permissions:
@@ -98,8 +98,8 @@ jobs:
       - name: Sync version from tag & build operon binary
         shell: bash
         run: |
-          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
-            TAG_VER="${GITHUB_REF#refs/tags/v}"
+          if [[ "${GITHUB_REF}" == refs/tags/cli-v* ]]; then
+            TAG_VER="${GITHUB_REF#refs/tags/cli-v}"
             python -c '
           import pathlib, re, sys
           ver = sys.argv[1]
@@ -147,7 +147,12 @@ jobs:
       - name: Publish Release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "${GITHUB_REF_NAME}" --latest --generate-notes release-assets/*
+        run: |
+          TITLE="Operon CLI ${GITHUB_REF_NAME}"
+          if [[ "${GITHUB_REF_NAME}" == cli-v* ]]; then
+            TITLE="Operon CLI v${GITHUB_REF_NAME#cli-v}"
+          fi
+          gh release create "${GITHUB_REF_NAME}" --title "$TITLE" --latest --generate-notes release-assets/*
 
   notify:
     name: Notify Telegram

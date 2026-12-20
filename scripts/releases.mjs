@@ -15,12 +15,25 @@ import {
 } from './lib/cli-ui.mjs';
 import { ROOT, fetchGithubJson, gitRun } from './lib/exec.mjs';
 
-const HELP = `Usage: node scripts/releases.mjs [--commands] [--tag <tag>] [--next <core|console|all> [--minor|--major] [--push]] [--json] [-h|--help]`;
+const HELP = `Usage: node scripts/releases.mjs [--commands] [--tag <tag>] [--next <cli|console|all> [--minor|--major] [--push]] [--json] [-h|--help]`;
 
+const OPERON_REPO = 'operon-system/operon';
+
+// Releases are self-hosted: CLI artifacts in the operon repo, Console/Desktop
+// artifacts (and the release-state branch) in the console repo.
 const RELEASE_STREAMS = {
-  core: { prefix: 'v', label: 'CLI' },
-  console: { prefix: 'console-v', label: 'Desktop' },
+  cli: { prefix: 'cli-v', label: 'Operon CLI', repo: OPERON_REPO },
+  console: { prefix: 'console-v', label: 'Console', repo: null },
 };
+
+function streamDir(key) {
+  return key === 'console' ? path.join(ROOT, 'console') : ROOT;
+}
+
+function streamRepo(key) {
+  if (RELEASE_STREAMS[key].repo) return RELEASE_STREAMS[key].repo;
+  return readJson('console/release/config.json').repository;
+}
 
 const readJson = (rel) => JSON.parse(fs.readFileSync(path.join(ROOT, rel), 'utf8'));
 
@@ -108,24 +121,26 @@ function resolveBranchOrDetachedPushRef(cwd) {
   }
 }
 
-function printCommands({ repo, stateBranch, cliVersion, consoleVersion, hasLatestCli, cliReleases, desktopReleases, channels, selectedTag }) {
-  const base = `https://github.com/${repo}`;
+function printCommands({ consoleRepo, stateBranch, cliVersion, consoleVersion, hasLatestCli, cliReleases, desktopReleases, channels, selectedTag }) {
+  const cliBase = `https://github.com/${OPERON_REPO}`;
+  const consoleBase = `https://github.com/${consoleRepo}`;
   const lines = [];
   if (cliReleases.length > 0 && hasLatestCli) {
-    lines.push(`CLI (pwsh):      irm ${base}/releases/latest/download/install.ps1 | iex`);
-    lines.push(`CLI (sh):        curl -fsSL ${base}/releases/latest/download/install.sh | sh`);
+    lines.push(`CLI (pwsh):      irm ${cliBase}/releases/latest/download/install.ps1 | iex`);
+    lines.push(`CLI (sh):        curl -fsSL ${cliBase}/releases/latest/download/install.sh | sh`);
   }
   for (const ch of ['stable', 'beta', 'nightly']) {
     if (channels[ch]) {
-      lines.push(`Desktop ${ch.padEnd(7)}: https://raw.githubusercontent.com/${repo}/${stateBranch}/updates/${ch}/latest.json`);
+      lines.push(`Desktop ${ch.padEnd(7)}: https://raw.githubusercontent.com/${consoleRepo}/${stateBranch}/updates/${ch}/latest.json`);
     }
   }
   if (selectedTag) {
     const match = [...cliReleases, ...desktopReleases].find((r) => r.tag === selectedTag);
     lines.push(`Tag ${selectedTag}: ${match ? match.url : '(not published)'}`);
   }
-  lines.push(`Tag CLI:         git tag v${cliVersion} && git push origin v${cliVersion}`);
-  lines.push(`Tag Desktop:     git tag console-v${consoleVersion} && git push origin console-v${consoleVersion}`);
+  lines.push(`Tag CLI:         git tag cli-v${cliVersion} && git push origin cli-v${cliVersion}`);
+  lines.push(`Tag Desktop:     git -C console tag console-v${consoleVersion} && git -C console push origin console-v${consoleVersion}`);
+  lines.push(`Releases:        ${cliBase}/releases · ${consoleBase}/releases`);
 
   if (isInteractiveTTY()) {
     note(lines.join('\n'), 'Install & Tag Commands');
@@ -136,51 +151,55 @@ function printCommands({ repo, stateBranch, cliVersion, consoleVersion, hasLates
 }
 
 async function runNextTag({ target, level, shouldPush, streamReleases }) {
+  const normalizedTarget = target === 'core' ? 'cli' : target;
   const validTargets = [...Object.keys(RELEASE_STREAMS), 'all'];
-  if (!validTargets.includes(target)) {
+  if (!validTargets.includes(normalizedTarget)) {
     throw new Error(`Invalid --next target '${target}' (use ${validTargets.join(' | ')})`);
   }
-  const targetKeys = target === 'all' ? Object.keys(RELEASE_STREAMS) : [target];
+  const targetKeys = normalizedTarget === 'all' ? Object.keys(RELEASE_STREAMS) : [normalizedTarget];
+  const dirs = [...new Set(targetKeys.map(streamDir))];
 
-  const consoleDir = path.join(ROOT, 'console');
   if (shouldPush) {
-    if (gitRun(consoleDir, ['status', '--porcelain'])) {
-      throw new Error('console/ has uncommitted changes. Commit before tagging.');
-    }
-    if (gitRun(ROOT, ['status', '--porcelain'])) {
-      throw new Error('operon root has uncommitted changes. Commit before tagging.');
-    }
-    if (targetKeys.includes('console')) {
-      assertSubmoduleGitlinkSynced(consoleDir);
+    for (const dir of dirs) {
+      if (gitRun(dir, ['status', '--porcelain'])) {
+        throw new Error(`${dir === ROOT ? 'operon root' : 'console/'} has uncommitted changes. Commit before tagging.`);
+      }
     }
 
     stepLine('INFO', 'git', 'Fetching tags & pushing main branches if ahead…');
-    gitRun(ROOT, ['fetch', '--tags', 'origin'], { inherit: true });
-    const consolePush = resolvePushSubcommand(consoleDir);
-    const rootPush = resolvePushSubcommand(ROOT);
-    if (Number(gitRun(consoleDir, ['rev-list', '--count', 'origin/main..HEAD']) || 0) > 0) {
-      gitRun(consoleDir, [consolePush, 'origin', resolveBranchOrDetachedPushRef(consoleDir)], { inherit: true });
-    }
-    if (Number(gitRun(ROOT, ['rev-list', '--count', 'origin/main..HEAD']) || 0) > 0) {
-      gitRun(ROOT, [rootPush, 'origin', 'main'], { inherit: true });
+    for (const dir of dirs) {
+      gitRun(dir, ['fetch', '--tags', 'origin'], { inherit: true });
+      const pushCmd = resolvePushSubcommand(dir);
+      if (Number(gitRun(dir, ['rev-list', '--count', 'origin/main..HEAD']) || 0) > 0) {
+        gitRun(dir, [pushCmd, 'origin', resolveBranchOrDetachedPushRef(dir)], { inherit: true });
+      }
     }
   }
 
-  const localTags = gitRun(ROOT, ['tag', '-l']).split(/\r?\n/).filter(Boolean);
+  const localTagsCache = new Map();
+  const localTagsIn = (dir) => {
+    if (!localTagsCache.has(dir)) {
+      localTagsCache.set(dir, gitRun(dir, ['tag', '-l']).split(/\r?\n/).filter(Boolean));
+    }
+    return localTagsCache.get(dir);
+  };
   const plan = targetKeys.map((key) => {
-    const knownTags = [...new Set([...streamReleases[key].map((r) => r.tag), ...localTags])];
-    return nextTagVersion(knownTags, RELEASE_STREAMS[key].prefix, level);
+    const dir = streamDir(key);
+    const knownTags = [...new Set([...streamReleases[key].map((r) => r.tag), ...localTagsIn(dir)])];
+    return { key, dir, repo: streamRepo(key), ...nextTagVersion(knownTags, RELEASE_STREAMS[key].prefix, level) };
   });
 
-  // Atomic preflight: verify every planned tag is unused locally & remotely before creating any tag.
-  assertPlanTagsFree(
-    plan,
-    localTags,
-    shouldPush ? (tag) => Boolean(gitRun(ROOT, ['ls-remote', '--tags', 'origin', `refs/tags/${tag}`])) : null,
-  );
+  // Atomic preflight: verify every planned tag is unused locally & remotely in its own repo before creating any tag.
+  for (const item of plan) {
+    assertPlanTagsFree(
+      [item],
+      localTagsIn(item.dir),
+      shouldPush ? (tag) => Boolean(gitRun(item.dir, ['ls-remote', '--tags', 'origin', `refs/tags/${tag}`])) : null,
+    );
+  }
 
   for (const item of plan) {
-    stepLine(shouldPush ? 'OK' : 'INFO', item.next, `from ${item.latest ?? '(none)'}`);
+    stepLine(shouldPush ? 'OK' : 'INFO', item.next, `from ${item.latest ?? '(none)'} · ${item.repo}`);
   }
 
   if (!shouldPush) {
@@ -196,11 +215,11 @@ async function runNextTag({ target, level, shouldPush, streamReleases }) {
     return;
   }
 
-  const pushCmd = resolvePushSubcommand(ROOT);
   for (const item of plan) {
-    stepLine('INFO', 'tag', `Creating and pushing ${item.next}…`);
-    gitRun(ROOT, ['tag', item.next, 'HEAD'], { inherit: true });
-    gitRun(ROOT, [pushCmd, 'origin', item.next], { inherit: true });
+    stepLine('INFO', 'tag', `Creating and pushing ${item.next} in ${item.repo}…`);
+    const pushCmd = resolvePushSubcommand(item.dir);
+    gitRun(item.dir, ['tag', item.next, 'HEAD'], { inherit: true });
+    gitRun(item.dir, [pushCmd, 'origin', item.next], { inherit: true });
   }
   outroSummary({ ok: plan.length, noteLines: plan.map((p) => `Pushed ${p.next}`), noteTitle: 'Published Tags' });
 }
@@ -251,32 +270,37 @@ async function main() {
   const cliCargo = fs.readFileSync(path.join(ROOT, 'crates/cli/Cargo.toml'), 'utf8');
   const cliVersion = cliCargo.match(/^version\s*=\s*"([^"]+)"/m)?.[1] ?? 'unknown';
   const consoleVersion = readJson('console/release/version.json').version ?? 'unknown';
-  const { repository: repo, stateBranch } = readJson('console/release/config.json');
+  const { repository: consoleRepo, stateBranch } = readJson('console/release/config.json');
 
   if (!isJson) {
-    badgeHeader('RELEASES', `${repo} · CLI ${cliVersion} · Desktop ${consoleVersion}`);
+    badgeHeader('RELEASES', `CLI ${cliVersion} (${OPERON_REPO}) · Console ${consoleVersion} (${consoleRepo})`);
   }
 
-  const [releases, latestCli, registry] = await withSpinner(
-    `Fetching releases from ${repo}…`,
+  const [cliRepoReleases, consoleRepoReleases, latestCli, registry] = await withSpinner(
+    `Fetching releases from ${OPERON_REPO} and ${consoleRepo}…`,
     () =>
       Promise.all([
-        fetchGithubJson(`repos/${repo}/releases?per_page=30`, { userAgent: 'operon-releases' }),
-        fetchGithubJson(`repos/${repo}/releases/latest`, { optional: true, userAgent: 'operon-releases' }),
-        fetchGithubJson(`repos/${repo}/contents/registry.json?ref=${stateBranch}`, {
+        fetchGithubJson(`repos/${OPERON_REPO}/releases?per_page=30`, { userAgent: 'operon-releases' }),
+        fetchGithubJson(`repos/${consoleRepo}/releases?per_page=30`, { userAgent: 'operon-releases' }),
+        fetchGithubJson(`repos/${OPERON_REPO}/releases/latest`, { optional: true, userAgent: 'operon-releases' }),
+        fetchGithubJson(`repos/${consoleRepo}/contents/registry.json?ref=${stateBranch}`, {
           optional: true,
           raw: true,
           userAgent: 'operon-releases',
         }),
       ]),
-    { silent: isJson, successMessage: `Loaded GitHub releases for ${repo}` },
+    { silent: isJson, successMessage: 'Loaded GitHub releases' },
   );
 
   const streamReleases = {
-    core: releases.filter((r) => r.tag_name.startsWith(RELEASE_STREAMS.core.prefix)).map((r) => fmtRelease(r, latestCli?.id)),
-    console: releases.filter((r) => r.tag_name.startsWith(RELEASE_STREAMS.console.prefix)).map((r) => fmtRelease(r, null)),
+    cli: cliRepoReleases
+      .filter((r) => r.tag_name.startsWith(RELEASE_STREAMS.cli.prefix))
+      .map((r) => fmtRelease(r, latestCli?.id)),
+    console: consoleRepoReleases
+      .filter((r) => r.tag_name.startsWith(RELEASE_STREAMS.console.prefix))
+      .map((r) => fmtRelease(r, null)),
   };
-  const { core: cliReleases, console: desktopReleases } = streamReleases;
+  const { cli: cliReleases, console: desktopReleases } = streamReleases;
   const channels = registry?.channels ?? {};
 
   if (nextTarget) {
@@ -285,16 +309,16 @@ async function main() {
   }
 
   if (isJson) {
-    console.log(JSON.stringify({ repo, stateBranch, cliVersion, consoleVersion, channels, cliReleases, desktopReleases }, null, 2));
+    console.log(JSON.stringify({ cliRepo: OPERON_REPO, consoleRepo, stateBranch, cliVersion, consoleVersion, channels, cliReleases, desktopReleases }, null, 2));
     return 0;
   }
 
-  renderReleaseList('CLI (v*)', cliReleases);
+  renderReleaseList('Operon CLI (cli-v*)', cliReleases);
   const activeCh = ['stable', 'beta', 'nightly'].filter((c) => channels[c]).map((c) => `${c}=${channels[c].tag}`);
-  renderReleaseList(activeCh.length ? `Desktop (${activeCh.join(' | ')})` : 'Desktop (console-v*)', desktopReleases);
+  renderReleaseList(activeCh.length ? `Console (${activeCh.join(' | ')})` : 'Console (console-v*)', desktopReleases);
 
   if (parsed.flags.has('--commands') || selectedTag) {
-    printCommands({ repo, stateBranch, cliVersion, consoleVersion, hasLatestCli: Boolean(latestCli), cliReleases, desktopReleases, channels, selectedTag });
+    printCommands({ consoleRepo, stateBranch, cliVersion, consoleVersion, hasLatestCli: Boolean(latestCli), cliReleases, desktopReleases, channels, selectedTag });
   }
   if (isInteractiveTTY()) {
     outroSummary({ ok: cliReleases.length + desktopReleases.length });

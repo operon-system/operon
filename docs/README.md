@@ -10,7 +10,7 @@ Contracts, glossary, and delivery specs for `operon-system/operon`.
 - [`WORKSPACE_QNA.md`](WORKSPACE_QNA.md): Newcomer Q&A covering Workspace behavior, micro-app scope boundaries, and cross-cutting system principles.
 - [`QNA.md`](QNA.md): Complete module-by-module Q&A for the 100% local build.
 - [`CONTRIBUTING.md`](../CONTRIBUTING.md): Setup, local development, `db-reset`, updater simulation, local CI, and releases.
-- [`RELEASING.vi.md`](RELEASING.vi.md): Hướng dẫn quy trình release hàng ngày bằng tiếng Việt (CLI `core-v*` & Console `console-v*`).
+- [`RELEASING.vi.md`](RELEASING.vi.md): Hướng dẫn quy trình release hàng ngày bằng tiếng Việt (CLI `cli-v*` & Console `console-v*`).
 - Console guides: [`console/ARCHITECTURE.md`](console/ARCHITECTURE.md), [`console/DEVELOPMENT.md`](console/DEVELOPMENT.md), [`console/SIDEBAR.md`](console/SIDEBAR.md).
 
 ## Specifications and Status (`specs/`)

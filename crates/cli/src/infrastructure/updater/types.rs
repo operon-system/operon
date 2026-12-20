@@ -12,11 +12,12 @@ pub struct UpdateInfo {
     pub checked_at: u64,
 }
 
-/// Strip symmetric (`core-v`) or legacy (`v`) release tag prefix.
+/// Strip the `cli-v` release tag prefix, plus legacy `core-v` / `v` forms.
 pub fn normalize_tag(raw: &str) -> &str {
     let trimmed = raw.trim();
     trimmed
-        .strip_prefix("core-v")
+        .strip_prefix("cli-v")
+        .or_else(|| trimmed.strip_prefix("core-v"))
         .or_else(|| trimmed.strip_prefix('v'))
         .unwrap_or(trimmed)
 }

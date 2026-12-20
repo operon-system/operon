@@ -67,8 +67,15 @@ pub fn scan_github_workflows(repo_root: &Path) -> Vec<WorkflowSchema> {
         return Vec::new();
     }
 
-    let mut paths = Vec::new();
-    if let Ok(entries) = std::fs::read_dir(&workflows_dir) {
+    // Console CI lives in the console repo, which is mounted as the `console`
+    // submodule, so its workflows are scanned from there too (working-directory
+    // defaults to `console` relative to the operon root).
+    let console_workflows_dir = repo_root.join("console").join(".github").join("workflows");
+    let mut sources: Vec<(std::path::PathBuf, bool)> = Vec::new();
+    for (dir, is_console) in [(&workflows_dir, false), (&console_workflows_dir, true)] {
+        let Ok(entries) = std::fs::read_dir(dir) else {
+            continue;
+        };
         for entry in entries.flatten() {
             let path = entry.path();
             if !path.is_file() {
@@ -79,14 +86,14 @@ pub fn scan_github_workflows(repo_root: &Path) -> Vec<WorkflowSchema> {
                 .and_then(|e| e.to_str())
                 .is_some_and(|e| e.eq_ignore_ascii_case("yml") || e.eq_ignore_ascii_case("yaml"));
             if is_yaml {
-                paths.push(path);
+                sources.push((path, is_console));
             }
         }
     }
-    paths.sort();
+    sources.sort();
 
     let mut schemas = Vec::new();
-    for path in paths {
+    for (path, is_console) in sources {
         let Some(id) = path.file_stem().and_then(|s| s.to_str()) else {
             continue;
         };
@@ -98,7 +105,15 @@ pub fn scan_github_workflows(repo_root: &Path) -> Vec<WorkflowSchema> {
             .and_then(|n| n.to_str())
             .map(|n| format!(".github/workflows/{n}"))
             .unwrap_or_else(|| id.to_string());
-        schemas.push(parse_workflow_yaml(id, &rel_file, &content));
+        let mut schema = parse_workflow_yaml(id, &rel_file, &content);
+        if is_console {
+            for job in &mut schema.jobs {
+                if job.working_directory.is_none() {
+                    job.working_directory = Some("console".to_string());
+                }
+            }
+        }
+        schemas.push(schema);
     }
 
     schemas.sort_by_key(|w| {
@@ -506,7 +521,7 @@ fn map_job_to_local_suite(workflow_id: &str, job_id: &str) -> Option<String> {
         ("ci", "rust-check") => Some("core".to_string()),
         ("ci", "docker-check") => Some("docker".to_string()),
         ("ci", "secret-scan") => Some("secrets".to_string()),
-        ("console-quality", "frontend") => Some("console".to_string()),
+        ("ci-console", "frontend") => Some("console".to_string()),
         _ => None,
     }
 }
@@ -579,8 +594,8 @@ jobs:
         run: pnpm check:type
 "#;
         let parsed = parse_workflow_yaml(
-            "console-quality",
-            ".github/workflows/console-quality.yml",
+            "ci-console",
+            ".github/workflows/ci-console.yml",
             sample,
         );
         assert_eq!(parsed.name, "CI: console quality");

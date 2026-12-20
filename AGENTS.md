@@ -24,7 +24,7 @@ Precedence: `CONSTRAINTS.md` -> `GLOSSARY.json` -> DDL Schemas -> `docs/specs/` 
 
 ## 3. Local CI/CD and Verification
 
-Before you push, run these checks locally (they mirror `.github/workflows/ci.yml` and `console-quality.yml`). Tasks in [`.vscode/tasks.json`](./.vscode/tasks.json) run [`scripts/local-ci.mjs`](./scripts/local-ci.mjs) and write UTF-8 `ci log` files to `~/.operon/logs/ci/ci-<target>.log`. Follow a log with `Get-Content "$env:USERPROFILE/.operon/logs/ci/ci-core.log" -Encoding utf8 -Wait`:
+Before you push, run these checks locally (they mirror `.github/workflows/ci.yml` (operon) and `console/.github/workflows/ci-console.yml`). Tasks in [`.vscode/tasks.json`](./.vscode/tasks.json) run [`scripts/local-ci.mjs`](./scripts/local-ci.mjs) and write UTF-8 `ci log` files to `~/.operon/logs/ci/ci-<target>.log`. Follow a log with `Get-Content "$env:USERPROFILE/.operon/logs/ci/ci-core.log" -Encoding utf8 -Wait`:
 
 - **Quick check (per-edit):**
   - Core: `cargo check --workspace --all-targets`
@@ -37,7 +37,7 @@ Before you push, run these checks locally (they mirror `.github/workflows/ci.yml
   node scripts/local-ci.mjs all      # runs glossary, core, console, docker in sequence without masking failures
   node scripts/local-ci.mjs logs     # summarize ~/.operon/logs/ci/ci-*.log and show recent failure tails
   node scripts/doctor.mjs            # verify submodules, toolchains, .env, and docker
-  node scripts/releases.mjs --commands # check CLI (v*) / Desktop (console-v*) releases & install commands
+  node scripts/releases.mjs --commands # check CLI (cli-v*) / Console (console-v*) releases & install commands
   ```
 
 ## 4. Guardrails
