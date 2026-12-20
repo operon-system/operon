@@ -127,7 +127,6 @@ function printCommands({ consoleRepo, stateBranch, cliVersion, consoleVersion, h
   const lines = [];
   if (cliReleases.length > 0 && hasLatestCli) {
     lines.push(`CLI (pwsh):      irm ${cliBase}/releases/latest/download/install.ps1 | iex`);
-    lines.push(`CLI (sh):        curl -fsSL ${cliBase}/releases/latest/download/install.sh | sh`);
   }
   for (const ch of ['stable', 'beta', 'nightly']) {
     if (channels[ch]) {

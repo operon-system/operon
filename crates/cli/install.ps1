@@ -34,26 +34,22 @@ try {
     Write-Host "[operon] Downloading $AssetName..." -ForegroundColor Cyan
     Invoke-WebRequest -Uri "$BaseUrl/$AssetName" -OutFile $TmpExe -UseBasicParsing
 
-    $HasSums = $false
     try {
         Invoke-WebRequest -Uri "$BaseUrl/SHA256SUMS.txt" -OutFile $SumsFile -UseBasicParsing
-        $HasSums = $true
     } catch {
-        Write-Host "[operon] Warning: SHA256SUMS.txt unavailable ($($_.Exception.Message))." -ForegroundColor Yellow
+        throw "Failed to download SHA256SUMS.txt for verification ($($_.Exception.Message))."
     }
 
-    if ($HasSums) {
-        $ExpectedLine = Get-Content $SumsFile | Where-Object { $_ -match "\s+\*?$([regex]::Escape($AssetName))$" } | Select-Object -First 1
-        if (-not $ExpectedLine) {
-            throw "SHA256 entry missing for $AssetName in SHA256SUMS.txt"
-        }
-        $ExpectedHash = ($ExpectedLine -split '\s+')[0].ToLowerInvariant()
-        $ActualHash = (Get-FileHash -Path $TmpExe -Algorithm SHA256).Hash.ToLowerInvariant()
-        if ($ActualHash -ne $ExpectedHash) {
-            throw "SHA256 mismatch for $AssetName (expected $ExpectedHash, got $ActualHash)"
-        }
-        Write-Host "[operon] SHA256 verified." -ForegroundColor Green
+    $ExpectedLine = Get-Content $SumsFile | Where-Object { $_ -match "\s+\*?$([regex]::Escape($AssetName))$" } | Select-Object -First 1
+    if (-not $ExpectedLine) {
+        throw "SHA256 entry missing for $AssetName in SHA256SUMS.txt"
     }
+    $ExpectedHash = ($ExpectedLine -split '\s+')[0].ToLowerInvariant()
+    $ActualHash = (Get-FileHash -Path $TmpExe -Algorithm SHA256).Hash.ToLowerInvariant()
+    if ($ActualHash -ne $ExpectedHash) {
+        throw "SHA256 mismatch for $AssetName (expected $ExpectedHash, got $ActualHash)"
+    }
+    Write-Host "[operon] SHA256 verified." -ForegroundColor Green
 
     # Stop active gateway and wait until binary handles close before swapping
     foreach ($Candidate in @($TargetExe, $LegacyExe)) {

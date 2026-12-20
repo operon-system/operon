@@ -58,19 +58,6 @@ jobs:
             target: x86_64-pc-windows-msvc
             bin: operon.exe
             asset: operon-windows-x64.exe
-          # Temporarily disabled to speed up CI/CD while focusing on Windows
-          # - os: ubuntu-latest
-          #   target: x86_64-unknown-linux-gnu
-          #   bin: operon
-          #   asset: operon-linux-x64
-          # - os: macos-latest
-          #   target: aarch64-apple-darwin
-          #   bin: operon
-          #   asset: operon-macos-arm64
-          # - os: macos-latest
-          #   target: x86_64-apple-darwin
-          #   bin: operon
-          #   asset: operon-macos-x64
     runs-on: ${{ matrix.os }}
     steps:
       - name: Checkout Code
@@ -139,7 +126,6 @@ jobs:
       - name: Copy Installers & Compute Checksums
         run: |
           cp crates/cli/install.ps1 release-assets/install.ps1
-          cp crates/cli/install.sh release-assets/install.sh
           cd release-assets
           sha256sum operon-* > SHA256SUMS.txt
           cat SHA256SUMS.txt

@@ -66,25 +66,28 @@ fetch_file() {
 
 fetch_file "${BASE_URL}/${ASSET_NAME}" "${TMP_DIR}/${ASSET_NAME}"
 
-if fetch_file "${BASE_URL}/SHA256SUMS.txt" "${TMP_DIR}/SHA256SUMS.txt" 2>/dev/null; then
-    EXPECTED_HASH="$(grep -E "[[:space:]]\*?${ASSET_NAME}$" "${TMP_DIR}/SHA256SUMS.txt" | awk '{print $1}' | head -n 1)"
-    if [ -z "$EXPECTED_HASH" ]; then
-        echo "[operon] ERROR: SHA256 entry missing for ${ASSET_NAME}." >&2
-        exit 1
-    fi
-    if command -v sha256sum >/dev/null 2>&1; then
-        ACTUAL_HASH="$(sha256sum "${TMP_DIR}/${ASSET_NAME}" | awk '{print $1}')"
-    elif command -v shasum >/dev/null 2>&1; then
-        ACTUAL_HASH="$(shasum -a 256 "${TMP_DIR}/${ASSET_NAME}" | awk '{print $1}')"
-    else
-        ACTUAL_HASH=""
-    fi
-    if [ -n "$ACTUAL_HASH" ] && [ "$ACTUAL_HASH" != "$EXPECTED_HASH" ]; then
-        echo "[operon] ERROR: SHA256 mismatch (expected $EXPECTED_HASH, got $ACTUAL_HASH)" >&2
-        exit 1
-    fi
-    [ -n "$ACTUAL_HASH" ] && echo "[operon] SHA256 verified."
+if ! fetch_file "${BASE_URL}/SHA256SUMS.txt" "${TMP_DIR}/SHA256SUMS.txt"; then
+    echo "[operon] ERROR: Failed to download SHA256SUMS.txt for verification." >&2
+    exit 1
 fi
+EXPECTED_HASH="$(grep -E "[[:space:]]\*?${ASSET_NAME}$" "${TMP_DIR}/SHA256SUMS.txt" | awk '{print $1}' | head -n 1)"
+if [ -z "$EXPECTED_HASH" ]; then
+    echo "[operon] ERROR: SHA256 entry missing for ${ASSET_NAME}." >&2
+    exit 1
+fi
+if command -v sha256sum >/dev/null 2>&1; then
+    ACTUAL_HASH="$(sha256sum "${TMP_DIR}/${ASSET_NAME}" | awk '{print $1}')"
+elif command -v shasum >/dev/null 2>&1; then
+    ACTUAL_HASH="$(shasum -a 256 "${TMP_DIR}/${ASSET_NAME}" | awk '{print $1}')"
+else
+    echo "[operon] ERROR: sha256sum or shasum is required to verify ${ASSET_NAME}." >&2
+    exit 1
+fi
+if [ "$ACTUAL_HASH" != "$EXPECTED_HASH" ]; then
+    echo "[operon] ERROR: SHA256 mismatch (expected $EXPECTED_HASH, got $ACTUAL_HASH)" >&2
+    exit 1
+fi
+echo "[operon] SHA256 verified."
 
 for candidate in "${TARGET_EXE}" "${LEGACY_EXE}"; do
     if [ -x "${candidate}" ]; then

@@ -2,16 +2,12 @@
 
 Command-line tool (`operon`, alias `opn`) and local `gateway` API (`:8765`).
 
-## Install
+## Install (Windows x64)
 
-```bash
-curl -fsSL https://raw.githubusercontent.com/operon-system/operon/main/crates/cli/install.sh | sh
-```
-
-Windows PowerShell:
+Release binaries are currently published for Windows x64 only:
 
 ```powershell
-irm https://raw.githubusercontent.com/operon-system/operon/main/crates/cli/install.ps1 | iex
+irm https://github.com/operon-system/operon/releases/latest/download/install.ps1 | iex
 ```
 
 ## Documentation
