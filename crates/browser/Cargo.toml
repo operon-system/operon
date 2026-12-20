@@ -6,6 +6,7 @@ description = "Dedicated Browser Runtime & Multi-Profile Sandbox"
 repository = "https://github.com/operon-system/operon"
 readme = "README.md"
 license = "MIT"
+publish = false
 
 [lib]
 name = "browser"

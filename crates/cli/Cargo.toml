@@ -6,6 +6,7 @@ default-run = "operon"
 description = "Operon - Local-First Antidetect Browser Core & CDP Runtime"
 repository = "https://github.com/operon-system/operon"
 license = "MIT"
+publish = false
 
 [lib]
 name = "operon_core"
