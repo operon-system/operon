@@ -4,6 +4,8 @@
 
 Local-first browser manager and Chrome DevTools Protocol (CDP) server in Rust.
 
+[![CI](https://github.com/operon-system/operon/actions/workflows/ci.yml/badge.svg)](https://github.com/operon-system/operon/actions/workflows/ci.yml)
+[![Console CI](https://github.com/operon-system/console/actions/workflows/ci-console.yml/badge.svg)](https://github.com/operon-system/console/actions/workflows/ci-console.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Rust](https://img.shields.io/badge/Rust-2024%20Edition-orange?logo=rust)](https://www.rust-lang.org)
 [![Docker](https://img.shields.io/badge/Docker-Core%20Stack-2496ED?logo=docker)](docker-compose.yml)
@@ -27,11 +29,16 @@ Operon is a free, local-first browser manager and Chrome DevTools Protocol (CDP)
 
 ```text
 operon/
-├── .github/             # Centralized CI/CD workflows
+├── .github/             # Root CI/release workflows (Rust CLI, Docker)
 ├── crates/              # Rust workspace (cli, browser)
-├── console/             # Submodule (operon-system/console) for Vue 3 host shell, micro-apps, Tauri v2
-├── docs/                # Glossary, ADRs, specs, index (docs/README.md)
+├── console/             # Submodule (operon-system/console): Vue 3 host shell, micro-apps, Tauri v2, Console/Web CI
+├── extensions/vscode/   # VS Code companion extension
+├── scripts/             # Local ops, CI, and release helper scripts
+├── docs/                # ADRs, specs, index (docs/README.md)
 ├── skills/              # Agent skills (operon, operon-browser, operon-dev)
+├── AGENTS.md            # Agent directives & guardrails
+├── CONSTRAINTS.md       # Architectural invariants contract
+├── GLOSSARY.json        # Reference domain terminology
 └── docker-compose.yml   # Local stack
 ```
 
@@ -49,14 +56,20 @@ docker compose up -d
 ```
 - Gateway API: `http://localhost:8765` | Console: `http://localhost:5666`
 
+### Install CLI (Windows x64)
+Release binaries are currently published for Windows x64 only:
+```powershell
+irm https://github.com/operon-system/operon/releases/latest/download/install.ps1 | iex
+```
+
 ### Local development
 ```bash
 # Core (Rust)
 cargo check --workspace
-cargo run -p operon --bin operon -- version
+cargo run --bin operon -- version
 
 # Console (Frontend / Tauri)
-pnpm --dir console install
+pnpm --dir console install --frozen-lockfile
 pnpm --dir console dev          # web
 pnpm --dir console dev:desktop  # desktop
 
@@ -75,7 +88,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for local CI checks, `db-reset` flags, an
 opn gateway status
 opn gateway start -d
 opn web
-opn mcp
+opn mcp                                                         # stdio MCP server (hidden from --help)
 opn browser launch "Campaign-US" --proxy socks5://127.0.0.1:1080
 opn secret list
 ```

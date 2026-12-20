@@ -37,14 +37,15 @@ This document defines the strict architecture boundaries, system rules, and qual
 - Rule: Do not use fallback shims (compatibility wrappers), union types, or fallback chains to hide schema drift (database or API mismatches) or missing configuration.
 - **Enforcement:**
   - If a required configuration or environment variable is missing, the system must fail fast with a clear error instead of guessing a default.
-  - Use canonical terms and Simple English rules from [`GLOSSARY.json`](GLOSSARY.json) across code, UI copy, docs, and business content.
+  - Use canonical terms from [`GLOSSARY.json`](GLOSSARY.json) as reference across code, UI copy, and docs.
 
 ---
 
 ## 3. Browser Sandbox
 
-### Invariant M1: Local-only-Only Project Scope
-- **Rule:** Operon is strictly a **100% local-first** local application. All contributors and agents must keep every fix and feature inside this local-only scope.
+### Invariant M1: Local-Only Project Scope
+- **Rule:** Operon's core runtime is strictly a **100% local-first** local application. All contributors and agents must keep core runtime fixes and features inside this local-only scope.
+- **Exception:** `console/apps/quiz` and `console/apps/landing` stay in `console/` to share base packages, with separate web/cloud CI and deploy workflows.
 - **Enforcement:**
   - Do not implement remote account sync, remote login, remote `device` pairing, external error reporting, or remote server fallbacks.
   - Keep CORS and launcher URLs locked to local loopback (`127.0.0.1`, `localhost`, `tauri://`, and browser extensions) with zero silent outbound startup requests.
