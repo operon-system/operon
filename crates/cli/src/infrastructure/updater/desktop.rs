@@ -63,7 +63,10 @@ pub fn extract_portable_binary(zip_bytes: &[u8]) -> Result<Vec<u8>, String> {
         let mut entry = archive
             .by_index(i)
             .map_err(|e| format!("Failed reading zip entry: {e}"))?;
-        let base_name = std::path::Path::new(entry.name())
+        let entry_name = entry
+            .name()
+            .map_err(|e| format!("Invalid zip entry name: {e}"))?;
+        let base_name = std::path::Path::new(entry_name.as_ref())
             .file_name()
             .and_then(|n| n.to_str())
             .unwrap_or("")
@@ -120,7 +123,7 @@ pub async fn install_or_update_desktop(
 mod tests {
     use super::*;
     use std::io::Write;
-    use zip::write::FileOptions;
+    use zip::write::SimpleFileOptions;
 
     #[test]
     fn test_parse_latest_version() {
@@ -162,7 +165,7 @@ mod tests {
         {
             let mut writer = zip::ZipWriter::new(&mut buf);
             writer
-                .start_file("Operon.exe", FileOptions::default())
+                .start_file("Operon.exe", SimpleFileOptions::default())
                 .unwrap();
             writer.write_all(b"MZ-test").unwrap();
             writer.finish().unwrap();

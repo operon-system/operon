@@ -8,7 +8,7 @@ use sha2::{Digest, Sha256};
 use std::io::{Cursor, Read, Write};
 use std::path::Path;
 use zip::CompressionMethod;
-use zip::write::FileOptions;
+use zip::write::SimpleFileOptions;
 
 pub const PORTABLE_BUNDLE_SCHEMA_VERSION: &str = "operon-profile-bundle/v1";
 const MAX_IMPORT_ZIP_BYTES: usize = 256 * 1024 * 1024;
@@ -136,7 +136,7 @@ pub fn pack_portable_bundle(
     {
         let cursor = Cursor::new(&mut buffer);
         let mut zip = zip::ZipWriter::new(cursor);
-        let options = FileOptions::default()
+        let options = SimpleFileOptions::default()
             .compression_method(CompressionMethod::Deflated)
             .unix_permissions(0o644);
 
@@ -338,7 +338,7 @@ pub fn unpack_portable_bundle(
         }
 
         let out_path = target_dir.join(rel_in_profile);
-        if file.name().ends_with('/') {
+        if file.is_dir() {
             std::fs::create_dir_all(&out_path)
                 .map_err(|e| ApiError::Internal(format!("Failed creating dir: {e}")))?;
         } else {
@@ -522,7 +522,7 @@ mod tests {
         let mut buf = Vec::new();
         {
             let mut zip = zip::ZipWriter::new(Cursor::new(&mut buf));
-            let opts = FileOptions::default();
+            let opts = SimpleFileOptions::default();
             zip.start_file("profile/Default/Cookies", opts).unwrap();
             zip.write_all(b"abc").unwrap();
             zip.finish().unwrap();

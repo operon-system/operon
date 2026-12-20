@@ -164,7 +164,7 @@ pub fn append_entry_to_zip<W: std::io::Write + std::io::Seek>(
     zip: &mut zip::ZipWriter<W>,
     path: &Path,
     name: &str,
-    options: zip::write::FileOptions,
+    options: zip::write::SimpleFileOptions,
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     if path.is_dir() {
         zip.add_directory(name, options)?;
@@ -207,7 +207,7 @@ pub async fn zip_browser_folder(
         let write_result = (|| -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
             let file = std::fs::File::create(&tmp_zip_path_clone)?;
             let mut zip = zip::ZipWriter::new(file);
-            let options = zip::write::FileOptions::default()
+            let options = zip::write::SimpleFileOptions::default()
                 .compression_method(zip::CompressionMethod::Deflated)
                 .unix_permissions(0o755);
 
@@ -295,7 +295,7 @@ pub async fn unzip_browser_folder(
                 None => continue,
             };
 
-            if (*file.name()).ends_with('/') {
+            if file.is_dir() {
                 std::fs::create_dir_all(&outpath)?;
             } else {
                 if let Some(p) = outpath.parent()
@@ -461,8 +461,8 @@ mod tests {
             written: 0,
         };
         let mut zip = zip::ZipWriter::new(writer);
-        let options =
-            zip::write::FileOptions::default().compression_method(zip::CompressionMethod::Stored);
+        let options = zip::write::SimpleFileOptions::default()
+            .compression_method(zip::CompressionMethod::Stored);
 
         let res = append_entry_to_zip(&mut zip, &src_file, "data.bin", options);
         assert!(

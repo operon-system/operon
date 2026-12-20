@@ -352,7 +352,7 @@ async fn perform_in_place_self_update(
 
         for i in 0..archive.len() {
             let mut file = archive.by_index(i)?;
-            let file_name = file.name().to_string();
+            let file_name = file.name()?.to_string();
             if file_name.ends_with("opn.exe")
                 || file_name.ends_with("opn")
                 || file_name.ends_with("operon.exe")

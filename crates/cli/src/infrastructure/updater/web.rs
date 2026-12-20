@@ -60,7 +60,11 @@ pub fn extract_web_bundle(zip_bytes: &[u8], target_dir: &Path) -> Result<(), Str
                 .by_index(i)
                 .map_err(|e| format!("Failed reading web zip entry: {e}"))?;
             let Some(rel_path) = entry.enclosed_name().map(|p| p.to_path_buf()) else {
-                return Err(format!("Blocked unsafe path in web zip: {}", entry.name()));
+                let raw_name = entry
+                    .name()
+                    .map(|n| n.into_owned())
+                    .unwrap_or_else(|e| format!("<invalid name: {e}>"));
+                return Err(format!("Blocked unsafe path in web zip: {raw_name}"));
             };
             let out_path = staging.join(&rel_path);
             if entry.is_dir() {
@@ -139,7 +143,7 @@ pub async fn install_or_update_web(
 mod tests {
     use super::*;
     use std::io::Write;
-    use zip::write::FileOptions;
+    use zip::write::SimpleFileOptions;
 
     #[test]
     fn test_find_web_artifact() {
@@ -167,11 +171,11 @@ mod tests {
         {
             let mut writer = zip::ZipWriter::new(&mut buf);
             writer
-                .start_file("index.html", FileOptions::default())
+                .start_file("index.html", SimpleFileOptions::default())
                 .unwrap();
             writer.write_all(b"<!doctype html>").unwrap();
             writer
-                .start_file("assets/app.js", FileOptions::default())
+                .start_file("assets/app.js", SimpleFileOptions::default())
                 .unwrap();
             writer.write_all(b"console.log(1);").unwrap();
             writer.finish().unwrap();
