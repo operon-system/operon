@@ -85,8 +85,9 @@ opn secret list
 Operon ships a local-first **Quiz** micro-app (`console/apps/quiz`), live at **[quiz.tuquet.com](https://quiz.tuquet.com)** (catalog at **[quiz.tuquet.com/hub](https://quiz.tuquet.com/hub)**):
 
 - **UI (`console/apps/quiz`)**: Built with Vue 3 + Shadcn; stores quizzes, attempts, and installed pack versions locally, and reads published packs from the Quiz Hub API (`VITE_QUIZ_HUB_URL` / `VITE_QUIZ_HUB_KEY`).
-- **Content & Backend (`console/apps/quiz/packs`, `console/apps/quiz/supabase`)**: Quiz packs, Supabase schema/RLS, and auto-versioned CI/CD publishing via `console/scripts/quiz-hub-mcp/server.mjs`.
+- **Content & Backend (`console/apps/quiz/packs`, `console/apps/quiz/supabase`)**: Quiz packs, JSON Schema, Supabase schema/RLS, and auto-versioned CI/CD publishing via `console/scripts/quiz-hub-mcp/server.mjs`.
 - **Run locally**: `pnpm --dir console dev:quiz`
+- **Publish updated packs to cloud**: Edit `console/apps/quiz/packs/*.json`, run `pnpm --dir console quiz:validate`, then commit (`feat(quiz-packs): ...`) and `git -C console push origin main` (see [console/apps/quiz/README.md](console/apps/quiz/README.md)).
 
 ## License
 
