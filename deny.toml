@@ -7,11 +7,14 @@ targets = [
 [advisories]
 yanked = "deny"
 unmaintained = "workspace"
-ignore = []
+ignore = [
+    { id = "RUSTSEC-2026-0543", reason = "chrono is unmaintained upstream; migrating to jiff is tracked as a separate refactor." },
+]
 
 [bans]
 multiple-versions = "warn"
 wildcards = "deny"
+allow-wildcard-paths = true
 
 [sources]
 unknown-registry = "deny"
@@ -22,16 +25,14 @@ allow-registry = ["https://github.com/rust-lang/crates.io-index"]
 confidence-threshold = 0.8
 allow = [
     "MIT",
+    "MIT-0",
     "Apache-2.0",
     "Apache-2.0 WITH LLVM-exception",
     "BSD-2-Clause",
     "BSD-3-Clause",
     "ISC",
-    "MPL-2.0",
     "Zlib",
     "Unicode-3.0",
     "BSL-1.0",
-    "CDLA-Permissive-2.0",
-    "OpenSSL",
     "CC0-1.0",
 ]

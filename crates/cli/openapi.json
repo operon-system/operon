@@ -7092,10 +7092,10 @@
           "pendingGate": {
             "oneOf": [
               {
-                "type": "null"
+                "$ref": "#/components/schemas/PendingGateInfo"
               },
               {
-                "$ref": "#/components/schemas/PendingGateInfo"
+                "type": "null"
               }
             ]
           },
@@ -8356,11 +8356,7 @@
         "type": "object",
         "properties": {
           "engine": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/EngineSettings"
-              }
-            ],
+            "$ref": "#/components/schemas/EngineSettings",
             "default": {
               "extraFlags": [],
               "headless": false,
@@ -8371,11 +8367,7 @@
             }
           },
           "grid": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/GridSettings"
-              }
-            ],
+            "$ref": "#/components/schemas/GridSettings",
             "default": {
               "behavior": {
                 "autoRecycleSlots": true,
@@ -8399,11 +8391,7 @@
             }
           },
           "lifecycle": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/LifecycleSettings"
-              }
-            ],
+            "$ref": "#/components/schemas/LifecycleSettings",
             "default": {
               "autoClearCacheOnStop": true,
               "gracefulShutdownTimeoutSecs": 5,
@@ -8412,11 +8400,7 @@
             }
           },
           "network": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/NetworkSettings"
-              }
-            ],
+            "$ref": "#/components/schemas/NetworkSettings",
             "default": {
               "bypassList": null,
               "proxyFailClosed": true,
@@ -8425,11 +8409,7 @@
             }
           },
           "optimization": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/OptimizationSettings"
-              }
-            ],
+            "$ref": "#/components/schemas/OptimizationSettings",
             "default": {
               "blockImages": false,
               "disableDevShmUsage": true,
@@ -8439,11 +8419,7 @@
             }
           },
           "resources": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/ResourceSettings"
-              }
-            ],
+            "$ref": "#/components/schemas/ResourceSettings",
             "default": {
               "cpuThreads": 0,
               "jsHeapLimitMb": 0,
@@ -9100,11 +9076,11 @@
           "fingerprintConfig": {
             "oneOf": [
               {
-                "type": "null"
-              },
-              {
                 "$ref": "#/components/schemas/FingerprintConfig",
                 "description": "Optional antidetect fingerprint overrides"
+              },
+              {
+                "type": "null"
               }
             ]
           },
@@ -9241,10 +9217,10 @@
           "browser": {
             "oneOf": [
               {
-                "type": "null"
+                "$ref": "#/components/schemas/BrowserResponse"
               },
               {
-                "$ref": "#/components/schemas/BrowserResponse"
+                "type": "null"
               }
             ]
           },
@@ -10219,11 +10195,7 @@
         "type": "object",
         "properties": {
           "behavior": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/GridBehavior"
-              }
-            ],
+            "$ref": "#/components/schemas/GridBehavior",
             "default": {
               "autoRecycleSlots": true,
               "enforceCdpBounds": true,
@@ -10231,11 +10203,7 @@
             }
           },
           "display": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/DisplaySettings"
-              }
-            ],
+            "$ref": "#/components/schemas/DisplaySettings",
             "default": {
               "margin": 0,
               "monitorIndex": 0,
@@ -10250,11 +10218,7 @@
             "default": true
           },
           "matrix": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/GridMatrix"
-              }
-            ],
+            "$ref": "#/components/schemas/GridMatrix",
             "default": {
               "columns": 3,
               "rows": 2
@@ -10853,10 +10817,10 @@
           "fingerprintConfig": {
             "oneOf": [
               {
-                "type": "null"
+                "$ref": "#/components/schemas/FingerprintConfig"
               },
               {
-                "$ref": "#/components/schemas/FingerprintConfig"
+                "type": "null"
               }
             ]
           },
@@ -12131,10 +12095,10 @@
           "workArea": {
             "oneOf": [
               {
-                "type": "null"
+                "$ref": "#/components/schemas/GridWorkArea"
               },
               {
-                "$ref": "#/components/schemas/GridWorkArea"
+                "type": "null"
               }
             ]
           }
@@ -12229,10 +12193,10 @@
           "options": {
             "oneOf": [
               {
-                "type": "null"
+                "$ref": "#/components/schemas/BrowserSyncOptionsDto"
               },
               {
-                "$ref": "#/components/schemas/BrowserSyncOptionsDto"
+                "type": "null"
               }
             ]
           },
@@ -12738,10 +12702,10 @@
           "workArea": {
             "oneOf": [
               {
-                "type": "null"
+                "$ref": "#/components/schemas/GridWorkArea"
               },
               {
-                "$ref": "#/components/schemas/GridWorkArea"
+                "type": "null"
               }
             ]
           }
@@ -12821,11 +12785,11 @@
           "fingerprintConfig": {
             "oneOf": [
               {
-                "type": "null"
-              },
-              {
                 "$ref": "#/components/schemas/FingerprintConfig",
                 "description": "Optional antidetect fingerprint config"
+              },
+              {
+                "type": "null"
               }
             ]
           },
@@ -12938,10 +12902,10 @@
           "browser": {
             "oneOf": [
               {
-                "type": "null"
+                "$ref": "#/components/schemas/BrowserResponse"
               },
               {
-                "$ref": "#/components/schemas/BrowserResponse"
+                "type": "null"
               }
             ]
           },
@@ -12959,60 +12923,60 @@
           "engine": {
             "oneOf": [
               {
-                "type": "null"
+                "$ref": "#/components/schemas/UpdateEngineSettingsRequest"
               },
               {
-                "$ref": "#/components/schemas/UpdateEngineSettingsRequest"
+                "type": "null"
               }
             ]
           },
           "grid": {
             "oneOf": [
               {
-                "type": "null"
+                "$ref": "#/components/schemas/UpdateGridSettingsRequest"
               },
               {
-                "$ref": "#/components/schemas/UpdateGridSettingsRequest"
+                "type": "null"
               }
             ]
           },
           "lifecycle": {
             "oneOf": [
               {
-                "type": "null"
+                "$ref": "#/components/schemas/UpdateLifecycleSettingsRequest"
               },
               {
-                "$ref": "#/components/schemas/UpdateLifecycleSettingsRequest"
+                "type": "null"
               }
             ]
           },
           "network": {
             "oneOf": [
               {
-                "type": "null"
+                "$ref": "#/components/schemas/UpdateNetworkSettingsRequest"
               },
               {
-                "$ref": "#/components/schemas/UpdateNetworkSettingsRequest"
+                "type": "null"
               }
             ]
           },
           "optimization": {
             "oneOf": [
               {
-                "type": "null"
+                "$ref": "#/components/schemas/UpdateOptimizationSettingsRequest"
               },
               {
-                "$ref": "#/components/schemas/UpdateOptimizationSettingsRequest"
+                "type": "null"
               }
             ]
           },
           "resources": {
             "oneOf": [
               {
-                "type": "null"
+                "$ref": "#/components/schemas/UpdateResourceSettingsRequest"
               },
               {
-                "$ref": "#/components/schemas/UpdateResourceSettingsRequest"
+                "type": "null"
               }
             ]
           },
@@ -13042,10 +13006,10 @@
           "settings": {
             "oneOf": [
               {
-                "type": "null"
+                "$ref": "#/components/schemas/ChatEngineSettingsRecord"
               },
               {
-                "$ref": "#/components/schemas/ChatEngineSettingsRecord"
+                "type": "null"
               }
             ]
           }
@@ -13211,20 +13175,20 @@
           "behavior": {
             "oneOf": [
               {
-                "type": "null"
+                "$ref": "#/components/schemas/UpdateGridBehaviorRequest"
               },
               {
-                "$ref": "#/components/schemas/UpdateGridBehaviorRequest"
+                "type": "null"
               }
             ]
           },
           "display": {
             "oneOf": [
               {
-                "type": "null"
+                "$ref": "#/components/schemas/UpdateDisplaySettingsRequest"
               },
               {
-                "$ref": "#/components/schemas/UpdateDisplaySettingsRequest"
+                "type": "null"
               }
             ]
           },
@@ -13237,10 +13201,10 @@
           "matrix": {
             "oneOf": [
               {
-                "type": "null"
+                "$ref": "#/components/schemas/UpdateGridMatrixRequest"
               },
               {
-                "$ref": "#/components/schemas/UpdateGridMatrixRequest"
+                "type": "null"
               }
             ]
           },
