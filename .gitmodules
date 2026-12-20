@@ -2,7 +2,3 @@
 	path = console
 	url = https://github.com/operon-system/console.git
 	branch = main
-[submodule "quiz-packs"]
-	path = quiz-packs
-	url = https://github.com/operon-system/quiz-packs.git
-	branch = main
