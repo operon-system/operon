@@ -593,11 +593,7 @@ jobs:
       - name: Workspace types
         run: pnpm check:type
 "#;
-        let parsed = parse_workflow_yaml(
-            "ci-console",
-            ".github/workflows/ci-console.yml",
-            sample,
-        );
+        let parsed = parse_workflow_yaml("ci-console", ".github/workflows/ci-console.yml", sample);
         assert_eq!(parsed.name, "CI: console quality");
         assert_eq!(parsed.category, WorkflowCategory::Ci);
         assert_eq!(parsed.triggers, vec!["pull_request", "workflow_dispatch"]);
