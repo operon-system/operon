@@ -84,7 +84,7 @@ pub fn handle_tools_list(id: Option<Value>) -> JsonRpcResponse {
                     },
                     "suite": {
                         "type": "string",
-                        "description": "Optional CI suite name filter (e.g. 'core', 'console', 'glossary', 'docker') when source is 'ci'."
+                        "description": "Optional CI suite name filter (e.g. 'core', 'console', 'secrets', 'docker') when source is 'ci'."
                     },
                     "errors_only": {
                         "type": "boolean",

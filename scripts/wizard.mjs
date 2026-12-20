@@ -15,12 +15,10 @@ import { ROOT, gitRun, resolveOperonHome } from './lib/exec.mjs';
 const HELP = `Usage: node scripts/wizard.mjs [-h|--help]
 
 Interactive Clack prompt wizard for daily Operon ops scripts:
-  - Doctor              (scripts/doctor.mjs)
   - Local CI            (scripts/local-ci.mjs)
   - Switch opn binary   (scripts/switch.mjs)
   - Release tag ++      (scripts/releases.mjs --next)
   - Release status      (scripts/releases.mjs --commands)
-  - Glossary & Secrets  (check-glossary.mjs / check-secrets.mjs)
   - Browser manifest    (crates/browser/scripts/sync-manifest.mjs)
   - Reset local DB      (scripts/db-reset.mjs)`;
 
@@ -70,12 +68,6 @@ async function runReleaseNextFlow() {
 }
 
 const WIZARD_TASKS = {
-  doctor: {
-    label: 'Doctor',
-    hint: 'Parallel check: submodules, Rust, pnpm, Docker',
-    cmd: 'node scripts/doctor.mjs',
-    buildArgs: () => ['scripts/doctor.mjs'],
-  },
   ci: {
     label: 'Local CI',
     hint: 'Run suites or view CI run logs',
@@ -111,18 +103,6 @@ const WIZARD_TASKS = {
     hint: 'Latest tags & install commands',
     cmd: 'node scripts/releases.mjs --commands',
     buildArgs: () => ['scripts/releases.mjs', '--commands'],
-  },
-  glossary: {
-    label: 'Check glossary',
-    hint: 'Simple English & GLOSSARY.json check',
-    cmd: 'node scripts/check-glossary.mjs',
-    buildArgs: () => ['scripts/check-glossary.mjs'],
-  },
-  secrets: {
-    label: 'Check secrets',
-    hint: 'Scan repo & dirty files with gitleaks',
-    cmd: 'node scripts/check-secrets.mjs',
-    buildArgs: () => ['scripts/check-secrets.mjs'],
   },
   'sync-manifest': {
     label: 'Sync browser manifest',

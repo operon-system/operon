@@ -291,38 +291,6 @@ export function scanGithubWorkflows(repoRoot) {
   const order = { ci: 0, preview: 1, release: 2, deploy: 3 };
   schemas.sort((a, b) => order[a.category] - order[b.category] || a.id.localeCompare(b.id));
 
-  if (fs.existsSync(path.join(repoRoot, 'scripts', 'check-glossary.mjs'))) {
-    schemas.unshift({
-      category: 'ci',
-      file: 'scripts/check-glossary.mjs',
-      id: 'glossary',
-      jobs: [
-        {
-          id: 'check-glossary',
-          localSuite: 'glossary',
-          name: 'Glossary & Naming Check',
-          needs: [],
-          runsOn: 'local',
-          steps: [
-            {
-              id: 'step-1',
-              kind: 'run',
-              localRunnable: true,
-              name: 'check:glossary',
-              run: 'node scripts/check-glossary.mjs',
-              skipReason: null,
-              uses: null,
-              workingDirectory: null,
-            },
-          ],
-          workingDirectory: null,
-        },
-      ],
-      name: 'CI: glossary & naming',
-      triggers: ['local', 'workflow_dispatch'],
-    });
-  }
-
   return schemas;
 }
 

@@ -13,9 +13,7 @@ use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use utoipa::{IntoParams, ToSchema};
 
-const ALLOWED_CI_SUITES: &[&str] = &[
-    "all", "secrets", "glossary", "core", "console", "vscode", "docker",
-];
+const ALLOWED_CI_SUITES: &[&str] = &["all", "secrets", "core", "console", "vscode", "docker"];
 
 #[derive(Debug, Default, Deserialize, IntoParams)]
 #[serde(rename_all = "camelCase")]

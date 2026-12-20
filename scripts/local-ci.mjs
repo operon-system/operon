@@ -5,11 +5,6 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import {
-  GLOSSARY_EXTRA_DOC_PATHS,
-  GLOSSARY_LOCALE_GLOBS,
-  GLOSSARY_ROOT_DOCS,
-} from './check-glossary.mjs';
 import { createCiStore, readFailureTail, summarizeRunLogMetrics } from './lib/ci-store.mjs';
 import {
   animateBanner,
@@ -28,7 +23,7 @@ import { ROOT, gitRun, runCmdSync } from './lib/exec.mjs';
 import { extractLocalStepsForSuite, extractRunnableJobs, scanGithubWorkflows } from './lib/github-workflow-schema.mjs';
 
 const HELP =
-  'Usage: node scripts/local-ci.mjs <secrets|glossary|core|console|vscode|docker|all|logs|scan> [--workflow <id> [--job <id>]] [--install] [--no-cache] [--fast|--changed] [--serial|--jobs <n>] [--stop-gateway] [-h|--help]';
+  'Usage: node scripts/local-ci.mjs <secrets|core|console|vscode|docker|all|logs|scan> [--workflow <id> [--job <id>]] [--install] [--no-cache] [--fast|--changed] [--serial|--jobs <n>] [--stop-gateway] [-h|--help]';
 
 const PARALLEL_CONSOLE_GUARD_PATTERNS = [
   'release:check',
@@ -207,23 +202,12 @@ function createSuites(scannedWorkflows, { fast = false } = {}) {
         hashFile(hash, path.join(ROOT, '.env'));
       },
     },
-    glossary: {
-      cwd: ROOT,
-      steps: [['check:glossary', 'node scripts/check-glossary.mjs']],
-      fingerprint: (hash) => {
-        hashFile(hash, path.join(ROOT, 'GLOSSARY.json'));
-        hashFile(hash, path.join(ROOT, 'scripts', 'check-glossary.mjs'));
-        hashGitRepo(hash, path.join(ROOT, 'console'), GLOSSARY_LOCALE_GLOBS);
-        hashGitRepo(hash, ROOT, [...GLOSSARY_ROOT_DOCS, ...GLOSSARY_EXTRA_DOC_PATHS]);
-      },
-    },
     secrets: {
       cwd: ROOT,
-      steps: [['check:secrets', 'node scripts/check-secrets.mjs']],
+      steps: [['check:secrets', 'gitleaks detect --no-banner --redact']],
       fingerprint: (hash) => {
         hashFile(hash, path.join(ROOT, '.gitleaks.toml'));
         hashFile(hash, path.join(ROOT, '.gitleaksignore'));
-        hashFile(hash, path.join(ROOT, 'scripts', 'check-secrets.mjs'));
         hashGitRepo(hash, ROOT);
       },
     },
@@ -515,7 +499,7 @@ function buildExecutionPlan({
   }
   // Schedule heaviest suites first so core/secrets/vscode finish while console runs in parallel.
   const queue =
-    target === 'all' ? ['console', 'core', 'secrets', 'vscode', 'glossary', 'docker'] : [target];
+    target === 'all' ? ['console', 'core', 'secrets', 'vscode', 'docker'] : [target];
   const matchedWf =
     target === 'all'
       ? null
@@ -592,10 +576,9 @@ async function main() {
     await animateBanner('LOCAL CI', 'Interactive Suite Selector');
     headerShown = true;
     target = await promptSelect('Select CI suite:', [
-      { value: 'all', label: 'all', hint: 'secrets + glossary + core + console + vscode + docker' },
+      { value: 'all', label: 'all', hint: 'secrets + core + console + vscode + docker' },
       { value: 'core', label: 'core', hint: 'cargo fmt, clippy, test' },
       { value: 'console', label: 'console', hint: 'lint-first, typecheck, unit, build' },
-      { value: 'glossary', label: 'glossary', hint: 'GLOSSARY.json check' },
       { value: 'secrets', label: 'secrets', hint: 'gitleaks secret scan' },
       { value: 'docker', label: 'docker', hint: 'docker compose config' },
       { value: 'vscode', label: 'vscode', hint: 'extension typecheck/build/test' },

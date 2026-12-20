@@ -6,8 +6,9 @@
 git clone --recurse-submodules https://github.com/operon-system/operon.git
 cd operon
 cp .env.example .env
+mise install
 pnpm --dir console install --frozen-lockfile
-node scripts/doctor.mjs
+just check-env
 cargo check --workspace --all-targets
 ```
 
@@ -34,7 +35,7 @@ You need Git, Rust (edition 2024), Node 20+, pnpm 9+, and optionally Docker.
 Before you open a pull request against `main`, run these commands:
 
 ```bash
-node scripts/local-ci.mjs all           # secrets, glossary, core, console, vscode, docker
+just ci-all
 gitleaks detect --no-banner --redact
 ```
 

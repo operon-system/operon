@@ -20,9 +20,6 @@ test('resolveWizardCommand builds expected arguments for daily ops scripts', () 
   assert.deepEqual(resolveWizardCommand('release-status'), ['scripts/releases.mjs', '--commands']);
   assert.deepEqual(resolveWizardCommand('ci', { suite: 'core' }), ['scripts/local-ci.mjs', 'core']);
   assert.deepEqual(resolveWizardCommand('switch', { mode: 'dev', build: true }), ['scripts/switch.mjs', 'dev', '--build']);
-  assert.deepEqual(resolveWizardCommand('doctor'), ['scripts/doctor.mjs']);
-  assert.deepEqual(resolveWizardCommand('glossary'), ['scripts/check-glossary.mjs']);
-  assert.deepEqual(resolveWizardCommand('secrets'), ['scripts/check-secrets.mjs']);
   assert.deepEqual(resolveWizardCommand('sync-manifest', { dryRun: true }), [
     'crates/browser/scripts/sync-manifest.mjs',
     '--dry-run',

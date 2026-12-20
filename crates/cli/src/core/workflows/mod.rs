@@ -126,41 +126,6 @@ pub fn scan_github_workflows(repo_root: &Path) -> Vec<WorkflowSchema> {
         (rank, w.id.clone())
     });
 
-    if repo_root
-        .join("scripts")
-        .join("check-glossary.mjs")
-        .is_file()
-    {
-        schemas.insert(
-            0,
-            WorkflowSchema {
-                id: "glossary".to_string(),
-                file: "scripts/check-glossary.mjs".to_string(),
-                name: "CI: glossary & naming".to_string(),
-                triggers: vec!["local".to_string(), "workflow_dispatch".to_string()],
-                category: WorkflowCategory::Ci,
-                jobs: vec![WorkflowJobSchema {
-                    id: "check-glossary".to_string(),
-                    name: "Glossary & Naming Check".to_string(),
-                    runs_on: "local".to_string(),
-                    needs: Vec::new(),
-                    working_directory: None,
-                    local_suite: Some("glossary".to_string()),
-                    steps: vec![WorkflowStepSchema {
-                        id: "step-1".to_string(),
-                        name: "check:glossary".to_string(),
-                        kind: WorkflowStepKind::Run,
-                        run: Some("node scripts/check-glossary.mjs".to_string()),
-                        uses: None,
-                        working_directory: None,
-                        local_runnable: true,
-                        skip_reason: None,
-                    }],
-                }],
-            },
-        );
-    }
-
     schemas
 }
 

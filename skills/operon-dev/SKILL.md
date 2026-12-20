@@ -15,14 +15,13 @@ Use `pnpm ops` at the repository root for an interactive CLI wizard, or run focu
 | Task | Command | Notes |
 | :--- | :--- | :--- |
 | Interactive menu | `pnpm ops` | TTY wizard covering daily scripts |
-| Env diagnostics | `node scripts/doctor.mjs --json` | Checks Rust, pnpm, submodules, Docker, `gh`, `gitleaks` |
-| Full local CI | `node scripts/local-ci.mjs all` | Runs `secrets`, `glossary`, `core`, `console`, `vscode`, `docker` in adaptive parallel workers (lint fail-fast) |
-| Fast dev CI | `node scripts/local-ci.mjs all --fast` | Runs parallel guards + lint + Turbo `--affected` typecheck + unit tests (skips workbench bundle) |
-| Single CI / logs | `node scripts/local-ci.mjs <suite\|logs>` | Reads `~/.operon/logs/ci/` directly |
-| Switch `opn` bin | `node scripts/switch.mjs <status\|dev --build\|release>` | Stops gateway and swaps `~/.operon/bin/opn` |
-| Reset local DB | `node scripts/db-reset.mjs [-w <id>] [--all] [-y]` | Seeds fixture data via `crates/cli` |
-| Check terminology | `node scripts/check-glossary.mjs` | Validates `GLOSSARY.json` & `en-US`/`vi-VN` docs |
-| Secret scan | `node scripts/check-secrets.mjs` | Runs `gitleaks` on history + dirty files |
+| Env diagnostics | `just check-env` | Runs `mise doctor` + `git submodule status` |
+| Full local CI | `just ci-all` | Runs `secrets`, `core`, `console`, `vscode`, `docker`, `scripts` |
+| Single CI suite | `just ci-<core\|console\|docker\|secrets\|vscode\|scripts>` | Matches GitHub Actions directly (`scripts/local-ci.mjs` remains for `POST /api/v1/system/ci-run`) |
+| Docker smoke test | `just docker-smoke` | Builds images and runs `--wait` healthchecks |
+| Switch `opn` bin | `just switch <status\|dev --build\|release>` | Stops gateway and swaps `~/.operon/bin/opn` |
+| Reset local DB | `just db-reset [-w <id>] [--all] [-y]` | Seeds fixture data via `crates/cli` |
+| Secret scan | `just ci-secrets` | Runs `gitleaks detect --no-banner --redact` |
 | Root script tests | `pnpm test` | Runs `node --test scripts/__tests__/*.test.mjs` |
 | Scaffold app | `pnpm --dir console gen:app <name>` | Generates console micro-app & registers routes |
 
@@ -36,7 +35,7 @@ Use `pnpm ops` at the repository root for an interactive CLI wizard, or run focu
 
 Operon ships two independent release streams hosted in their own repos: `cli-vX.Y.Z` (Rust CLI/Gateway, operon repo) and `console-vX.Y.Z` (Web/Desktop Console, console repo). GitHub Actions derives versions from tag names — never bump version files manually.
 
-1. **Verify:** run `node scripts/local-ci.mjs all` and confirm exit code `0`.
+1. **Verify:** run `just ci-all` and confirm exit code `0`.
 2. **Commit in order:** commit inside `console/` first, then stage the `console` gitlink and root changes in `operon/` (`git -C console status -s` and `git status -s` must both be empty).
 3. **Preview & push tags:**
    ```bash

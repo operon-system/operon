@@ -2,44 +2,37 @@
   "version": "2.0.0",
   "tasks": [
     {
-      "label": "ci: glossary",
-      "type": "shell",
-      "command": "node scripts/local-ci.mjs glossary",
-      "group": "test",
-      "problemMatcher": []
-    },
-    {
       "label": "ci: core",
       "type": "shell",
-      "command": "node scripts/local-ci.mjs core",
+      "command": "just ci-core",
       "group": "test",
       "problemMatcher": []
     },
     {
       "label": "ci: console",
       "type": "shell",
-      "command": "node scripts/local-ci.mjs console",
+      "command": "just ci-console",
       "group": "test",
       "problemMatcher": []
     },
     {
       "label": "ci: vscode",
       "type": "shell",
-      "command": "node scripts/local-ci.mjs vscode",
+      "command": "just ci-vscode",
       "group": "test",
       "problemMatcher": []
     },
     {
       "label": "ci: docker",
       "type": "shell",
-      "command": "node scripts/local-ci.mjs docker",
+      "command": "just ci-docker",
       "group": "test",
       "problemMatcher": []
     },
     {
       "label": "ci: all",
       "type": "shell",
-      "command": "node scripts/local-ci.mjs all",
+      "command": "just ci-all",
       "group": "test",
       "problemMatcher": []
     },
@@ -154,7 +147,7 @@
     {
       "label": "ci: secret",
       "type": "shell",
-      "command": "node scripts/check-secrets.mjs",
+      "command": "just ci-secrets",
       "problemMatcher": []
     },
     {
@@ -183,7 +176,7 @@
     {
       "label": "ops: doctor",
       "type": "shell",
-      "command": "node scripts/doctor.mjs",
+      "command": "just check-env",
       "problemMatcher": []
     },
     {

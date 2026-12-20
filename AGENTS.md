@@ -1,6 +1,6 @@
 # Operon Agent Directives
 
-Contracts: [`./CONSTRAINTS.md`](./CONSTRAINTS.md) (invariants). Reference terminology: [`./GLOSSARY.json`](./GLOSSARY.json) (passive reference doc; automated `check-glossary.mjs` is being retired in Phase 2). Never weaken or bypass assertions.
+Contracts: [`./CONSTRAINTS.md`](./CONSTRAINTS.md) (invariants). Reference terminology: [`./GLOSSARY.json`](./GLOSSARY.json) (passive reference doc). Never weaken or bypass assertions.
 
 ## 1. Architecture
 
@@ -24,21 +24,22 @@ Precedence: `CONSTRAINTS.md` -> DDL Schemas -> `docs/specs/` -> Submodule `AGENT
 
 ## 3. Local CI/CD and Verification
 
-Before you push, run these checks locally (they cover `.github/workflows/ci.yml` and `console/.github/workflows/ci-console.yml`, plus local-only `glossary` and `vscode` suites). Tasks in [`.vscode/tasks.json`](./.vscode/tasks.json) run [`scripts/local-ci.mjs`](./scripts/local-ci.mjs) and write UTF-8 `ci log` files to `~/.operon/logs/ci/ci-<target>.log`. Follow a log with `Get-Content "$env:USERPROFILE/.operon/logs/ci/ci-core.log" -Encoding utf8 -Wait`:
+Before you push, run checks locally via [`justfile`](./justfile) (toolchain pinned in [`mise.toml`](./mise.toml)):
 
 - **Quick check (per-edit):**
   - Core: `cargo check --workspace --all-targets`
   - Console: `pnpm --dir console check:type`
-- **Local CI (`ci: core`, `ci: console`, `ci: docker`, `ci: all`):**
+- **Local CI (`just --list`):**
   ```bash
-  node scripts/local-ci.mjs core     # fmt, clippy -D warnings, cargo test
-  node scripts/local-ci.mjs console  # release:check, check:architecture/circular/type/i18n/cspell/dep, lint, test:unit
-  node scripts/local-ci.mjs docker   # docker compose config -q
-  node scripts/local-ci.mjs all      # runs secrets, glossary, core, console, vscode, docker without masking failures
-  node scripts/local-ci.mjs logs     # summarize ~/.operon/logs/ci/ci-*.log and show recent failure tails
-  node scripts/doctor.mjs            # verify submodules, toolchains, .env, and docker
-  node scripts/releases.mjs --commands # check CLI (cli-v*) / Console (console-v*) releases & install commands
+  just check-env      # mise doctor + git submodule status
+  just ci-core        # fmt, clippy -D warnings, cargo test
+  just ci-console     # full Frontend quality gate
+  just ci-docker      # docker compose config -q (or `just docker-smoke` for build + healthcheck)
+  just ci-secrets     # gitleaks detect --no-banner --redact
+  just ci-all         # runs all suites (secrets, core, console, vscode, docker, scripts)
+  just release-status # check CLI (cli-v*) / Console (console-v*) releases & install commands
   ```
+  *(`scripts/local-ci.mjs` is kept solely as the backend runner for `POST /api/v1/system/ci-run` and Console Actions logs under `~/.operon/logs/ci/`.)*
 
 ## 4. Guardrails
 

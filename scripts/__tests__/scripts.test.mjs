@@ -49,8 +49,6 @@ test('mergeUpstreamReleases preserves curated status & sha256 while adding new r
 });
 
 for (const script of [
-  'scripts/check-glossary.mjs',
-  'scripts/check-secrets.mjs',
   'scripts/db-reset.mjs',
   'scripts/local-ci.mjs',
   'scripts/releases.mjs',
