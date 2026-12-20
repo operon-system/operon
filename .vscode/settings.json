@@ -1,4 +1,13 @@
 {
+  "json.schemas": [
+    {
+      "fileMatch": [
+        "console/apps/quiz/packs/*.json",
+        "!console/apps/quiz/packs/*.schema.json"
+      ],
+      "url": "./console/apps/quiz/packs/quiz-pack.schema.json"
+    }
+  ],
   "playwright.env": {},
   "playwright.reuseBrowser": true
 }
