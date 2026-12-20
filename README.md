@@ -30,6 +30,7 @@ operon/
 ├── .github/             # Centralized CI/CD workflows
 ├── crates/              # Rust workspace (cli, browser)
 ├── console/             # Submodule (operon-system/console) for Vue 3 host shell, micro-apps, Tauri v2
+├── quiz-packs/          # Submodule (operon-system/quiz-packs) for Quiz Hub content & Supabase schema
 ├── docs/                # Glossary, ADRs, specs, index (docs/README.md)
 ├── skills/              # Agent skills (operon, operon-browser, operon-dev)
 └── docker-compose.yml   # Local stack
@@ -79,6 +80,14 @@ opn mcp
 opn browser launch "Campaign-US" --proxy socks5://127.0.0.1:1080
 opn secret list
 ```
+
+## Quiz Hub ([quiz.tuquet.com](https://quiz.tuquet.com))
+
+Operon ships a local-first **Quiz** micro-app (`console/apps/quiz`), live at **[quiz.tuquet.com](https://quiz.tuquet.com)** (catalog at **[quiz.tuquet.com/hub](https://quiz.tuquet.com/hub)**):
+
+- **UI (`console/apps/quiz`)**: Built with Vue 3 + Shadcn; stores quizzes, attempts, and installed pack versions locally, and reads published packs from the Quiz Hub API (`VITE_QUIZ_HUB_URL` / `VITE_QUIZ_HUB_KEY`).
+- **Content & Backend (`quiz-packs/`)**: Managed in the [`quiz-packs`](quiz-packs/) submodule (`operon-system/quiz-packs`) with pack validation, Supabase schema/RLS, and auto-versioned CI/CD publishing.
+- **Run locally**: `pnpm --dir console dev:quiz`
 
 ## License
 
