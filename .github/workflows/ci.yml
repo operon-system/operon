@@ -44,6 +44,7 @@ jobs:
               - 'crates/**'
               - 'Cargo.toml'
               - 'Cargo.lock'
+              - 'deny.toml'
               - '.github/workflows/ci.yml'
             docker:
               - 'docker-compose.yml'
@@ -65,11 +66,13 @@ jobs:
 
       - name: Run Gitleaks
         env:
-          GH_TOKEN: ${{ github.token }}
+          GITLEAKS_VERSION: '8.30.1'
+          GITLEAKS_SHA256: '551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb'
         run: |
           GITLEAKS_DIR=$(mktemp -d)
-          gh release download --repo gitleaks/gitleaks --pattern '*_linux_x64.tar.gz' --dir "$GITLEAKS_DIR"
-          tar -xzf "$GITLEAKS_DIR"/*_linux_x64.tar.gz -C "$GITLEAKS_DIR" gitleaks
+          curl -fsSL "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz" -o "$GITLEAKS_DIR/gitleaks.tar.gz"
+          echo "${GITLEAKS_SHA256}  $GITLEAKS_DIR/gitleaks.tar.gz" | sha256sum -c -
+          tar -xzf "$GITLEAKS_DIR/gitleaks.tar.gz" -C "$GITLEAKS_DIR" gitleaks
           "$GITLEAKS_DIR/gitleaks" detect --no-banner --redact
 
   # ============================================================================
@@ -115,10 +118,51 @@ jobs:
         run: cargo test --workspace --lib --bins --tests
 
   # ============================================================================
-  # 3. DOCKER COMPOSE CONFIG VALIDATION
+  # 3. RUST SUPPLY-CHAIN & LICENSE AUDIT (CARGO-DENY)
+  # ============================================================================
+  cargo-deny:
+    name: Cargo Deny (Advisories, Licenses, Bans)
+    needs: [changes]
+    if: ${{ github.event_name == 'workflow_dispatch' || github.event_name == 'repository_dispatch' || needs.changes.outputs.rust == 'true' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Run cargo-deny
+        uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
+        with:
+          command: check
+          arguments: --all-features
+          command-arguments: --config deny.toml
+
+  # ============================================================================
+  # 4. ROOT OPS SCRIPTS UNIT TESTS
+  # ============================================================================
+  scripts-test:
+    name: Ops Script Tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Setup Node
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22'
+
+      - name: Run Root Script Tests
+        run: node --test scripts/__tests__/*.test.mjs
+
+  # ============================================================================
+  # 5. DOCKER COMPOSE BUILD & HEALTHCHECK SMOKE TEST
   # ============================================================================
   docker-check:
-    name: Docker Compose Validation
+    name: Docker Compose Validation & Smoke Test
     needs: [changes]
     if: ${{ github.event_name == 'workflow_dispatch' || github.event_name == 'repository_dispatch' || needs.changes.outputs.docker == 'true' }}
     runs-on: ubuntu-latest
@@ -131,3 +175,41 @@ jobs:
 
       - name: Validate Docker Compose Configuration
         run: docker compose config -q
+
+      - name: Build Images
+        run: docker compose build
+
+      - name: Smoke Test Containers
+        run: |
+          docker compose up -d --wait --wait-timeout 90
+          curl -fsS http://127.0.0.1:8765/api/v1/health
+          curl -fsS http://127.0.0.1:5666/ > /dev/null
+
+      - name: Teardown Containers
+        if: always()
+        run: docker compose down -v
+
+  # ============================================================================
+  # 6. ALERT TELEGRAM ON MAIN CI FAILURE
+  # ============================================================================
+  notify-main-failure:
+    name: Notify Main CI Failure
+    needs: [secret-scan, rust-check, cargo-deny, scripts-test, docker-check]
+    if: failure() && github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - name: Checkout Notify Action
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          sparse-checkout: .github/actions/notify-telegram
+          persist-credentials: false
+
+      - name: Send Telegram Notification
+        uses: ./.github/actions/notify-telegram
+        with:
+          bot-token: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          chat-id: ${{ secrets.TELEGRAM_CHAT_ID || vars.TELEGRAM_CHAT_ID }}
+          component: Operon CI (main)
+          tag: ${{ github.sha }}
+          stages: secrets=${{ needs.secret-scan.result }},rust=${{ needs.rust-check.result }},deny=${{ needs.cargo-deny.result }},scripts=${{ needs.scripts-test.result }},docker=${{ needs.docker-check.result }}

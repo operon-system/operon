@@ -82,9 +82,10 @@ jobs:
           cache-workspace-crates: true
           key: ${{ matrix.target }}
 
-      - name: Sync version from tag & build operon binary
+      - name: Run Windows Tests & Build operon binary
         shell: bash
         run: |
+          cargo test --workspace --lib --bins --tests --target ${{ matrix.target }}
           if [[ "${GITHUB_REF}" == refs/tags/cli-v* ]]; then
             TAG_VER="${GITHUB_REF#refs/tags/cli-v}"
             python -c '

@@ -1,5 +1,5 @@
 # Multi-Stage Build for OperonRust CLI Gateway
-FROM rust:alpine AS builder
+FROM rust:1.99.1-alpine AS builder
 
 RUN apk add --no-cache \
     musl-dev \
@@ -21,17 +21,16 @@ COPY crates ./crates
 
 WORKDIR /usr/src/operon
 
-# Use git sparse registry to bypass index.crates.io config.json SSL verification error on corporate proxy
-RUN mkdir -p /root/.cargo && \
-    echo '[http]' > /root/.cargo/config.toml && \
-    echo 'check-revoke = false' >> /root/.cargo/config.toml && \
-    echo '[registries.crates-io]' >> /root/.cargo/config.toml && \
-    echo 'protocol = "sparse"' >> /root/.cargo/config.toml && \
-    echo '[net]' >> /root/.cargo/config.toml && \
-    echo 'git-fetch-with-cli = true' >> /root/.cargo/config.toml
-
-ENV CARGO_HTTP_CHECK_REVOKE=false
+# Use sparse crates.io registry; opt in to CARGO_HTTP_CHECK_REVOKE=false only behind a TLS-inspecting proxy.
+ARG CARGO_HTTP_CHECK_REVOKE=true
+ENV CARGO_HTTP_CHECK_REVOKE=${CARGO_HTTP_CHECK_REVOKE}
 ENV CARGO_NET_GIT_FETCH_WITH_CLI=true
+
+RUN mkdir -p /root/.cargo && \
+    printf '[registries.crates-io]\nprotocol = "sparse"\n[net]\ngit-fetch-with-cli = true\n' > /root/.cargo/config.toml && \
+    if [ "${CARGO_HTTP_CHECK_REVOKE}" = "false" ]; then \
+      printf '[http]\ncheck-revoke = false\n' >> /root/.cargo/config.toml; \
+    fi
 
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/usr/src/operon/target \
