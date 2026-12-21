@@ -8,6 +8,49 @@ use std::path::{Path, PathBuf};
 use tar::{Archive, Builder};
 use zstd::stream::{Decoder, Encoder};
 
+const MAX_UNPACK_ENTRIES: usize = 100_000;
+const MAX_UNPACK_BYTES: u64 = 2 * 1024 * 1024 * 1024; // 2 GiB
+
+struct HashingReader<R> {
+    inner: R,
+    hasher: Sha256,
+}
+
+impl<R: Read> Read for HashingReader<R> {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        let n = self.inner.read(buf)?;
+        if n > 0 {
+            self.hasher.update(&buf[..n]);
+        }
+        Ok(n)
+    }
+}
+
+struct LimitedReader<R> {
+    inner: R,
+    remaining: u64,
+}
+
+impl<R: Read> Read for LimitedReader<R> {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        if self.remaining == 0 {
+            let mut probe = [0u8; 1];
+            let extra = self.inner.read(&mut probe)?;
+            if extra > 0 {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::InvalidData,
+                    "Archive exceeds maximum allowed uncompressed size",
+                ));
+            }
+            return Ok(0);
+        }
+        let max = buf.len().min(self.remaining as usize);
+        let n = self.inner.read(&mut buf[..max])?;
+        self.remaining -= n as u64;
+        Ok(n)
+    }
+}
+
 /// Default exclusion patterns matching standard Chromium cache, IPC, and lock bloat
 pub const DEFAULT_PROFILE_IGNORE: &[&str] = &[
     // Chromium caches
@@ -162,7 +205,7 @@ impl ProfilePacker {
         let mut file_count = 0usize;
         let mut uncompressed_bytes = 0u64;
 
-        // Recursive directory traversal with .profileignore filtering
+        // Recursive directory traversal with .profileignore filtering (skips symlinks)
         fn walk_and_archive(
             dir: &Path,
             root: &Path,
@@ -173,8 +216,12 @@ impl ProfilePacker {
         ) -> Result<()> {
             for entry in std::fs::read_dir(dir)? {
                 let entry = entry?;
+                let file_type = entry.file_type()?;
+                if file_type.is_symlink() {
+                    continue;
+                }
                 let path = entry.path();
-                let is_dir = path.is_dir();
+                let is_dir = file_type.is_dir();
 
                 // Check gitignore match against relative path or any parent
                 if matcher
@@ -190,7 +237,7 @@ impl ProfilePacker {
 
                 if is_dir {
                     walk_and_archive(&path, root, matcher, tar, count, total_bytes)?;
-                } else if path.is_file() {
+                } else if file_type.is_file() {
                     let meta = entry.metadata()?;
                     *total_bytes += meta.len();
                     *count += 1;
@@ -239,11 +286,24 @@ impl ProfilePacker {
     }
 
     /// Unpacks a .tar.zst profile archive into the target profile sandbox directory
+    /// while hashing the stream in a single pass and enforcing entry/size caps.
     pub fn unpack(
         archive_path: &Path,
         target_profile_dir: &Path,
         expected_hash: Option<&str>,
     ) -> Result<UnpackReport> {
+        struct CreatedDirGuard {
+            path: PathBuf,
+            armed: bool,
+        }
+        impl Drop for CreatedDirGuard {
+            fn drop(&mut self) {
+                if self.armed {
+                    let _ = std::fs::remove_dir_all(&self.path);
+                }
+            }
+        }
+
         if !archive_path.exists() {
             return Err(anyhow!(
                 "Archive file '{}' does not exist",
@@ -251,18 +311,62 @@ impl ProfilePacker {
             ));
         }
 
-        // Verify SHA256 integrity if hash is supplied
-        let mut archive_file = File::open(archive_path)?;
-        let mut hasher = Sha256::new();
-        let mut buffer = [0u8; 65536];
-        loop {
-            let n = archive_file.read(&mut buffer)?;
-            if n == 0 {
-                break;
+        let created_target = !target_profile_dir.exists();
+        std::fs::create_dir_all(target_profile_dir)?;
+        let mut dir_guard = CreatedDirGuard {
+            path: target_profile_dir.to_path_buf(),
+            armed: created_target,
+        };
+
+        let archive_file = File::open(archive_path)?;
+        let hashing_reader = HashingReader {
+            inner: archive_file,
+            hasher: Sha256::new(),
+        };
+        let zstd_decoder = Decoder::new(hashing_reader)?;
+        let limited_reader = LimitedReader {
+            inner: zstd_decoder,
+            remaining: MAX_UNPACK_BYTES,
+        };
+        let mut tar_archive = Archive::new(limited_reader);
+
+        let mut file_count = 0usize;
+        let mut restored_bytes = 0u64;
+
+        for entry in tar_archive.entries()? {
+            let mut entry = entry?;
+            if entry.header().entry_type().is_symlink()
+                || entry.header().entry_type().is_hard_link()
+            {
+                continue;
             }
-            hasher.update(&buffer[..n]);
+            file_count += 1;
+            if file_count > MAX_UNPACK_ENTRIES {
+                return Err(anyhow!(
+                    "Archive exceeds maximum entry count ({})",
+                    MAX_UNPACK_ENTRIES
+                ));
+            }
+            let size = entry.header().size()?;
+            restored_bytes = restored_bytes
+                .checked_add(size)
+                .ok_or_else(|| anyhow!("Archive size overflow"))?;
+            if restored_bytes > MAX_UNPACK_BYTES {
+                return Err(anyhow!(
+                    "Archive exceeds maximum allowed uncompressed size ({} bytes)",
+                    MAX_UNPACK_BYTES
+                ));
+            }
+            entry.unpack_in(target_profile_dir)?;
         }
-        let calculated_hash = hex::encode(hasher.finalize());
+
+        // Drain any remaining bytes after tar end-of-archive markers so SHA-256 covers the whole file
+        let limited = tar_archive.into_inner();
+        let zstd_decoder = limited.inner;
+        let mut hashing_reader = zstd_decoder.finish().into_inner();
+        let mut drain_buf = [0u8; 8192];
+        while hashing_reader.read(&mut drain_buf)? > 0 {}
+        let calculated_hash = hex::encode(hashing_reader.hasher.finalize());
 
         if let Some(expected) =
             expected_hash.filter(|exp| !calculated_hash.eq_ignore_ascii_case(exp.trim()))
@@ -274,23 +378,7 @@ impl ProfilePacker {
             ));
         }
 
-        std::fs::create_dir_all(target_profile_dir)?;
-
-        let archive_file = File::open(archive_path)?;
-        let zstd_decoder = Decoder::new(archive_file)?;
-        let mut tar_archive = Archive::new(zstd_decoder);
-
-        let mut file_count = 0usize;
-        let mut restored_bytes = 0u64;
-
-        for entry in tar_archive.entries()? {
-            let mut entry = entry?;
-            let size = entry.header().size()?;
-            restored_bytes += size;
-            file_count += 1;
-            entry.unpack_in(target_profile_dir)?;
-        }
-
+        dir_guard.armed = false;
         Ok(UnpackReport {
             target_dir: target_profile_dir.to_path_buf(),
             file_count,

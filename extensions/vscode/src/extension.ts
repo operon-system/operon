@@ -38,6 +38,10 @@ function readLocalGatewayToken(): string | undefined {
   if (dataDir) {
     candidates.push(join(dataDir, 'gateway', 'gateway.token'));
   }
+  const operonHome = process.env.OPERON_HOME?.trim();
+  if (operonHome) {
+    candidates.push(join(operonHome, 'gateway', 'gateway.token'));
+  }
   candidates.push(join(homedir(), '.operon', 'gateway', 'gateway.token'));
 
   for (const file of candidates) {
@@ -52,11 +56,29 @@ function readLocalGatewayToken(): string | undefined {
   return undefined;
 }
 
+function isLoopbackUrl(raw: string): boolean {
+  try {
+    const parsed = new URL(raw);
+    return (
+      (parsed.protocol === 'http:' || parsed.protocol === 'https:') &&
+      (parsed.hostname === '127.0.0.1' ||
+        parsed.hostname === 'localhost' ||
+        parsed.hostname === '[::1]' ||
+        parsed.hostname === '::1')
+    );
+  } catch {
+    return false;
+  }
+}
+
 export function activate(context: vscode.ExtensionContext): void {
   const { consoleUrl, gatewayUrl } = readConfig();
+  const gatewayToken = isLoopbackUrl(gatewayUrl)
+    ? readLocalGatewayToken
+    : undefined;
   const client = createOperonClient({
     baseUrl: gatewayUrl,
-    token: readLocalGatewayToken,
+    token: gatewayToken,
   });
 
   const profilesProvider = new ProfilesTreeProvider(client);
@@ -109,7 +131,7 @@ export function activate(context: vscode.ExtensionContext): void {
   const sseAbort = new AbortController();
   const stopSse = subscribeOperonEvents({
     baseUrl: gatewayUrl,
-    token: readLocalGatewayToken,
+    token: gatewayToken,
     onEvent: (event) => {
       const type = String(event.type || '');
       if (type.startsWith('browser_') || type.startsWith('driver_')) {
@@ -279,11 +301,18 @@ export function activate(context: vscode.ExtensionContext): void {
       }
       const vscodeDir = join(folder.uri.fsPath, '.vscode');
       const mcpPath = join(vscodeDir, 'mcp.json');
-      mkdirSync(vscodeDir, { recursive: true });
       const existing = existsSync(mcpPath)
         ? readFileSync(mcpPath, 'utf8')
         : undefined;
-      writeFileSync(mcpPath, buildMcpConfigPatch(existing), 'utf8');
+      let patched: string;
+      try {
+        patched = buildMcpConfigPatch(existing);
+      } catch (error: unknown) {
+        showError(error);
+        return;
+      }
+      mkdirSync(vscodeDir, { recursive: true });
+      writeFileSync(mcpPath, patched, 'utf8');
       const doc = await vscode.workspace.openTextDocument(mcpPath);
       await vscode.window.showTextDocument(doc);
       void vscode.window.showInformationMessage(
@@ -291,7 +320,14 @@ export function activate(context: vscode.ExtensionContext): void {
       );
     }),
     vscode.commands.registerCommand('operon.openConsole', async () => {
-      await vscode.env.openExternal(vscode.Uri.parse(consoleUrl));
+      const uri = vscode.Uri.parse(consoleUrl);
+      if (uri.scheme !== 'http' && uri.scheme !== 'https') {
+        void vscode.window.showErrorMessage(
+          `Operon: Refusing to open unsafe console URL scheme "${uri.scheme}".`,
+        );
+        return;
+      }
+      await vscode.env.openExternal(uri);
     }),
   );
 

@@ -38,12 +38,19 @@ pub(super) fn trim_patch_opt_str(raw: Option<Option<String>>) -> Option<Option<S
     raw.map(|inner| trim_opt_str(inner.as_deref()))
 }
 
-pub(super) fn normalize_startup_urls(urls: Option<Vec<String>>) -> Option<Vec<String>> {
-    urls.map(|list| {
-        list.into_iter()
-            .filter_map(|s| trim_opt_str(Some(&s)))
-            .collect()
-    })
+pub(super) fn normalize_startup_urls(
+    urls: Option<Vec<String>>,
+) -> Result<Option<Vec<String>>, ApiError> {
+    let Some(list) = urls else {
+        return Ok(None);
+    };
+    let mut out = Vec::with_capacity(list.len());
+    for raw in list {
+        if let Some(clean) = crate::core::browser::launch::validate_startup_url(&raw)? {
+            out.push(clean);
+        }
+    }
+    Ok(Some(out))
 }
 
 pub(super) fn validate_optional_proxy_id(raw: Option<&str>) -> Result<Option<String>, ApiError> {
@@ -206,7 +213,7 @@ impl PreparedBrowserPatch {
         let group_name = trim_patch_opt_str(req.group_name);
         let proxy_id = trim_patch_opt_str(req.proxy_id);
         let runtime_version = trim_patch_opt_str(req.runtime_version);
-        let startup_urls = normalize_startup_urls(req.startup_urls);
+        let startup_urls = normalize_startup_urls(req.startup_urls)?;
         let (preset_ua, preset_fp) = apply_preset_config(
             req.preset.as_deref(),
             ua_owned.clone().flatten(),
@@ -323,6 +330,11 @@ pub(super) async fn perform_delete_browser(
     if !is_valid_id(id) {
         return Err(ApiError::BadRequest("Invalid browser ID".to_string()));
     }
+
+    let _launcher_guard = crate::core::browser::worker_coordinator::get_browser_launcher_lock(id)
+        .await
+        .lock_owned()
+        .await;
 
     let id_for_read = id.to_string();
     let profile = state

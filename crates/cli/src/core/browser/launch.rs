@@ -222,18 +222,25 @@ pub async fn launch_browser_session(
         .db
         .read(move |db| {
             let prof = db.browsers().get_browser(&id_for_read).ok().flatten();
-            let pool_uri = prof
+            let pool_uri = match prof
                 .as_ref()
                 .and_then(|p| p.proxy_id.as_deref())
                 .and_then(|pid| db.proxies().get_proxy(pid).ok().flatten())
                 .filter(|px| px.is_active)
-                .map(|px| {
-                    let unsealed_pw = px
-                        .password
-                        .as_deref()
-                        .and_then(|pw| secret_store.unseal_value(pw).ok());
-                    px.to_uri_with_password(unsealed_pw.as_deref())
-                });
+            {
+                Some(px) => {
+                    let unsealed_pw = match px.password.as_deref() {
+                        Some(pw) => Some(secret_store.unseal_value(pw).map_err(|e| {
+                            ApiError::Internal(format!(
+                                "Failed to decrypt pool proxy password: {e}"
+                            ))
+                        })?),
+                        None => None,
+                    };
+                    Some(px.to_uri_with_password(unsealed_pw.as_deref()))
+                }
+                None => None,
+            };
             let settings = db.settings().get_settings().unwrap_or_default();
             Ok((prof, pool_uri, settings))
         })
@@ -270,9 +277,13 @@ pub async fn launch_browser_session(
     let use_grid = app_settings.grid.enabled && !headless;
 
     let secret_store = crate::core::secrets::SecretStore::for_data_dir(&state.config.data_dir);
-    let unsealed_db_proxy = db_proxy
-        .as_deref()
-        .map(|raw| secret_store.unseal_proxy_uri(raw));
+    let unsealed_db_proxy =
+        match db_proxy.as_deref() {
+            Some(raw) => Some(secret_store.unseal_proxy_uri(raw).map_err(|e| {
+                ApiError::Internal(format!("Failed to decrypt profile proxy: {e}"))
+            })?),
+            None => None,
+        };
     let effective_proxy = validated_proxy.or(unsealed_db_proxy).or(pool_proxy_uri);
     let has_proxy = effective_proxy
         .as_deref()
@@ -414,9 +425,10 @@ pub async fn launch_browser_session(
 
     let profile_urls = validated_startup_urls.unwrap_or(db_urls);
     for url in &profile_urls {
-        let clean = url.trim();
-        if !clean.is_empty() && !custom_args.iter().any(|a| a == clean) {
-            custom_args.push(clean.to_string());
+        if let Some(clean) = validate_startup_url(url)?
+            && !custom_args.iter().any(|a| a == &clean)
+        {
+            custom_args.push(clean);
         }
     }
 

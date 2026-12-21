@@ -3,7 +3,9 @@ use std::io::{Cursor, Read};
 use std::path::Path;
 
 use super::cache::get_cached_update;
-use super::client::fetch_latest_cli_release;
+use super::client::{
+    fetch_bytes_with_fallback, fetch_bytes_with_progress, fetch_latest_cli_release,
+};
 use super::types::{GITHUB_REPO, MAX_EXTRACT_BYTES, UpdateInfo};
 
 /// Update Operon CLI, Operon Desktop, and/or standalone Web Console from GitHub Releases.
@@ -99,12 +101,12 @@ async fn run_cli_update(yes: bool) -> Result<(), Box<dyn std::error::Error>> {
 
     let current = env!("CARGO_PKG_VERSION");
     let (info, prefetched_release) = match fetch_latest_cli_release().await {
-        Ok((info, rel)) => {
+        Ok((info, release)) => {
             sp.finish(format!(
                 "Checked GitHub release channel (latest: v{})",
                 info.latest_version
             ));
-            (info, Some(rel))
+            (info, Some(release))
         }
         Err(e) => {
             sp.clear();
@@ -170,6 +172,11 @@ async fn run_cli_update(yes: bool) -> Result<(), Box<dyn std::error::Error>> {
         }
     }
 
+    // 2. Download, verify SHA-256, and extract BEFORE stopping the active gateway so
+    // network/checksum failures never leave a healthy gateway stopped.
+    let binary_bytes =
+        download_and_extract_cli_update(&info, &current_exe, prefetched_release).await?;
+
     let gateway_port = crate::commands::desk::resolve_gateway_port();
     let gateway_was_reachable = crate::commands::desk::is_gateway_healthy(gateway_port).await;
     if gateway_was_reachable {
@@ -183,8 +190,7 @@ async fn run_cli_update(yes: bool) -> Result<(), Box<dyn std::error::Error>> {
         }
     }
 
-    // 2. Perform native in-place self-update (reusing already fetched release JSON)
-    perform_in_place_self_update(&info, &current_exe, prefetched_release).await?;
+    install_cli_binary(&info, &current_exe, binary_bytes).await?;
 
     if gateway_was_reachable {
         let should_restart = if yes {
@@ -205,15 +211,12 @@ async fn run_cli_update(yes: bool) -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
-/// Pure Rust in-place self-updater: downloads release asset, extracts binary in-memory,
-/// and atomically swaps the currently executing binary on disk.
-async fn perform_in_place_self_update(
+/// Downloads release asset, verifies SHA-256 checksum, and extracts executable bytes in memory.
+async fn download_and_extract_cli_update(
     info: &UpdateInfo,
     current_exe: &Path,
     prefetched_release: Option<serde_json::Value>,
-) -> Result<(), Box<dyn std::error::Error>> {
-    use super::client::{fetch_bytes_with_fallback, fetch_bytes_with_progress};
-
+) -> Result<Vec<u8>, Box<dyn std::error::Error>> {
     println!();
     println!("Initiating in-place self-update...");
     println!("  Current version   : v{}", info.current_version);
@@ -338,7 +341,7 @@ async fn perform_in_place_self_update(
     )?;
     crate::ui::prompt::clack_step_ok("Verified SHA256 checksum: \x1b[38;2;34;197;94mMATCH\x1b[0m");
 
-    // Extract binary in-memory from archive with size caps inside spawn_blocking
+    // Extract binary in-memory from archive with size caps inside spawn_blocking.
     let asset_name_owned = asset_name.clone();
     let binary_bytes = tokio::task::spawn_blocking(move || -> Result<Vec<u8>, String> {
         if asset_name_owned.ends_with(".zip") {
@@ -369,11 +372,18 @@ async fn perform_in_place_self_update(
             let cursor = Cursor::new(&downloaded_bytes);
             let gz_decoder = flate2::read::GzDecoder::new(cursor);
             let mut tar_archive = tar::Archive::new(gz_decoder);
-            for entry_res in tar_archive.entries().map_err(|e| e.to_string())? {
-                let entry = entry_res.map_err(|e| e.to_string())?;
-                let path = entry.path().map_err(|e| e.to_string())?;
-                let base_name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
-                if matches!(base_name, "opn" | "opn.exe" | "operon" | "operon.exe") {
+            for entry in tar_archive.entries().map_err(|e| e.to_string())? {
+                let entry = entry.map_err(|e| e.to_string())?;
+                let path_str = entry
+                    .path()
+                    .map_err(|e| e.to_string())?
+                    .to_string_lossy()
+                    .to_string();
+                let base_name = Path::new(&path_str)
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .unwrap_or("");
+                if matches!(base_name, "opn.exe" | "opn" | "operon.exe" | "operon") {
                     let mut buf = Vec::new();
                     entry
                         .take(MAX_EXTRACT_BYTES + 1)
@@ -397,7 +407,15 @@ async fn perform_in_place_self_update(
     })
     .await??;
 
-    // Swap primary binary (`opn`) in-place
+    Ok(binary_bytes)
+}
+
+/// Atomically swaps the currently executing `opn` binary on disk using pre-verified bytes.
+async fn install_cli_binary(
+    info: &UpdateInfo,
+    current_exe: &Path,
+    binary_bytes: Vec<u8>,
+) -> Result<(), Box<dyn std::error::Error>> {
     println!(
         "{} Performing atomic in-place binary swap (opn)...",
         crate::ui::badge_step("SWAP")

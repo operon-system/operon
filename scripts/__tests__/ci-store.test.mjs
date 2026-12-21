@@ -28,10 +28,15 @@ test('createCiStore tracks history, cache, and log metrics inside injected logsD
     assert.equal(history.entries[0].status, 'fail');
     assert.equal(history.entries[0].errorCount, 2);
 
-    store.writeCache('core', 'hash-1');
+    await Promise.all([
+      store.writeCache('core', 'hash-1'),
+      store.writeCache('console', 'hash-2'),
+    ]);
     assert.equal(store.readCache().core.hash, 'hash-1');
-    store.clearCache('core');
+    assert.equal(store.readCache().console.hash, 'hash-2');
+    await store.clearCache('core');
     assert.equal(store.readCache().core, undefined);
+    assert.equal(store.readCache().console.hash, 'hash-2');
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }

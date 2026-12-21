@@ -32,24 +32,6 @@ async fn root_handler(headers: axum::http::HeaderMap) -> axum::response::Respons
         .into_response();
     }
 
-    if crate::infrastructure::updater::web::web_index_path().exists() {
-        let port = 5320u16;
-        if !crate::commands::desk::is_web_port_ready(port).await {
-            let _ = crate::commands::desk::spawn_detached_web_server(port);
-            for _ in 0..6 {
-                tokio::time::sleep(std::time::Duration::from_millis(250)).await;
-                if crate::commands::desk::is_web_port_ready(port).await {
-                    break;
-                }
-            }
-        }
-        if crate::commands::desk::is_web_port_ready(port).await {
-            let target =
-                crate::commands::desk::build_web_console_launch_url(port, "/dashboard/overview");
-            return axum::response::Redirect::temporary(&target).into_response();
-        }
-    }
-
     let version = env!("CARGO_PKG_VERSION");
     let html = format!(
         r#"<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Operon Gateway v{version}</title><style>body{{margin:0;min-height:100vh;display:grid;place-items:center;font-family:system-ui,-apple-system,sans-serif;background:#09090b;color:#f4f4f5;padding:24px}}.card{{max-width:520px;width:100%;border:1px solid #27272a;border-radius:14px;background:#111114;padding:24px;box-sizing:border-box}}.badge{{display:inline-block;font-size:12px;padding:3px 10px;border-radius:999px;background:rgba(16,185,129,.14);color:#34d399;border:1px solid rgba(16,185,129,.3);margin-bottom:12px}}h1{{margin:0 0 8px;font-size:20px}}p{{margin:0 0 16px;color:#a1a1aa;font-size:14px;line-height:1.5}}.cmd{{display:flex;justify-content:space-between;align-items:center;background:#18181b;border:1px solid #27272a;border-radius:8px;padding:10px 12px;margin-bottom:10px;font-family:ui-monospace,monospace;font-size:13px}}small{{color:#71717a;font-size:12px}}.links{{margin-top:16px;display:flex;gap:14px;font-size:13px}}a{{color:#60a5fa;text-decoration:none}}a:hover{{text-decoration:underline}}</style></head><body><main class="card"><span class="badge">Gateway Online · v{version}</span><h1>Operon Local API Gateway (:8765)</h1><p>This port hosts the background API engine. To open the visual interface, run one of these commands in your terminal:</p><div class="cmd"><code>opn web</code><small>Open Web Console (:5320)</small></div><div class="cmd"><code>opn desk</code><small>Open Desktop App</small></div><div class="links"><a href="/swagger-ui/">API Docs (Swagger)</a><a href="/api/v1/health">Health JSON</a></div></main></body></html>"#

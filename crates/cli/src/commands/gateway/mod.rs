@@ -1,5 +1,7 @@
 #[allow(clippy::module_inception)]
 pub mod logs;
+mod monitors;
+mod pid;
 pub mod supervisor;
 pub mod tools;
 

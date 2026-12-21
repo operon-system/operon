@@ -45,6 +45,19 @@ abstract class BaseOperonTreeProvider<T>
 
   getChildren(element?: ProviderItem<T>): ProviderItem<T>[] {
     if (element) return [];
+    if (this.loadError) {
+      const errorItem = new vscode.TreeItem(
+        `Failed to load: ${this.loadError}`,
+        vscode.TreeItemCollapsibleState.None,
+      ) as ProviderItem<T>;
+      errorItem.contextValue = 'error';
+      errorItem.tooltip = this.loadError;
+      errorItem.iconPath = new vscode.ThemeIcon(
+        'error',
+        new vscode.ThemeColor('errorForeground'),
+      );
+      return [errorItem];
+    }
     return this.items.map((item) => this.toTreeItem(item));
   }
 

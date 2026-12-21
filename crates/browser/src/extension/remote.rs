@@ -1,11 +1,54 @@
 use anyhow::{Result, anyhow};
+use futures::StreamExt;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::path::PathBuf;
 use std::sync::OnceLock;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use super::models::Extension;
 use super::registry::ExtensionRegistry;
+
+const MAX_EXTENSION_ARCHIVE_BYTES: usize = 64 * 1024 * 1024;
+
+fn next_ext_tmp_seq() -> u64 {
+    static SEQ: AtomicU64 = AtomicU64::new(0);
+    SEQ.fetch_add(1, Ordering::Relaxed)
+}
+
+fn validate_extension_id(id: &str) -> Result<()> {
+    let valid = !id.is_empty()
+        && id.len() <= 64
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_');
+    if !valid {
+        return Err(anyhow!(
+            "Invalid extension id '{}': only ASCII letters, digits, '-' and '_' (max 64 chars) are allowed.",
+            id
+        ));
+    }
+    Ok(())
+}
+
+struct TempPathGuard {
+    path: PathBuf,
+    is_dir: bool,
+    armed: bool,
+}
+
+impl Drop for TempPathGuard {
+    fn drop(&mut self) {
+        if !self.armed {
+            return;
+        }
+        if self.is_dir {
+            let _ = std::fs::remove_dir_all(&self.path);
+        } else {
+            let _ = std::fs::remove_file(&self.path);
+        }
+    }
+}
 
 fn extension_http_client() -> &'static reqwest::Client {
     static CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
@@ -199,11 +242,13 @@ fn verify_sha256_hash(bytes: &[u8], expected_hash: Option<&str>) -> Result<()> {
 
 /// Downloads, unpacks, and installs an extension from the scoop catalog
 pub async fn install_remote_extension(id: &str, force: bool) -> Result<Extension> {
+    validate_extension_id(id)?;
     let available = fetch_available_extensions().await?;
     let manifest = available
         .into_iter()
         .find(|m| m.id.eq_ignore_ascii_case(id))
         .ok_or_else(|| anyhow!("Extension '{}' not found in scoop catalog. Run 'opn browser ext catalog' to see available packages.", id))?;
+    validate_extension_id(&manifest.id)?;
 
     let ext_dir = ExtensionRegistry::resolve_extensions_dir().join(&manifest.id);
 
@@ -261,29 +306,92 @@ pub async fn install_remote_extension(id: &str, force: bool) -> Result<Extension
         ));
     }
 
-    let bytes = response.bytes().await?;
+    if let Some(len) = response.content_length()
+        && len > MAX_EXTENSION_ARCHIVE_BYTES as u64
+    {
+        return Err(anyhow!(
+            "Extension archive exceeds maximum allowed size ({} bytes).",
+            MAX_EXTENSION_ARCHIVE_BYTES
+        ));
+    }
+
+    let mut bytes = Vec::new();
+    let mut stream = response.bytes_stream();
+    while let Some(chunk_res) = stream.next().await {
+        let chunk = chunk_res?;
+        if bytes.len().saturating_add(chunk.len()) > MAX_EXTENSION_ARCHIVE_BYTES {
+            return Err(anyhow!(
+                "Extension archive exceeds maximum allowed size ({} bytes).",
+                MAX_EXTENSION_ARCHIVE_BYTES
+            ));
+        }
+        bytes.extend_from_slice(&chunk);
+    }
+
     verify_sha256_hash(&bytes, manifest.hash.as_deref())?;
-    let temp_zip =
-        std::env::temp_dir().join(format!("ext_{}_{}.zip", manifest.id, std::process::id()));
+    let seq = next_ext_tmp_seq();
+    let temp_zip = std::env::temp_dir().join(format!(
+        "ext_{}_{}_{}.zip",
+        manifest.id,
+        std::process::id(),
+        seq
+    ));
+    let _zip_guard = TempPathGuard {
+        path: temp_zip.clone(),
+        is_dir: false,
+        armed: true,
+    };
     tokio::fs::write(&temp_zip, &bytes).await?;
 
     let zip_path = temp_zip.clone();
     let target_dir = ext_dir.clone();
+    let parent_dir = ExtensionRegistry::resolve_extensions_dir();
+    let staging_dir = parent_dir.join(format!(
+        ".{}.{}.{}.staging",
+        manifest.id,
+        std::process::id(),
+        seq
+    ));
+    let backup_dir = parent_dir.join(format!(
+        ".{}.{}.{}.bak",
+        manifest.id,
+        std::process::id(),
+        seq
+    ));
 
     tokio::task::spawn_blocking(move || -> Result<()> {
         use std::fs::File;
-        if target_dir.exists() {
-            let _ = std::fs::remove_dir_all(&target_dir);
-        }
-        std::fs::create_dir_all(&target_dir)?;
+        std::fs::create_dir_all(&parent_dir)?;
+        let mut staging_guard = TempPathGuard {
+            path: staging_dir.clone(),
+            is_dir: true,
+            armed: true,
+        };
+        std::fs::create_dir_all(&staging_dir)?;
         let archive_file = File::open(&zip_path)?;
         let mut archive = zip::ZipArchive::new(archive_file)?;
-        archive.extract(&target_dir)?;
+        archive.extract(&staging_dir)?;
+
+        let had_existing = target_dir.exists();
+        if had_existing {
+            if backup_dir.exists() {
+                let _ = std::fs::remove_dir_all(&backup_dir);
+            }
+            std::fs::rename(&target_dir, &backup_dir)?;
+        }
+        if let Err(err) = std::fs::rename(&staging_dir, &target_dir) {
+            if had_existing && backup_dir.exists() {
+                let _ = std::fs::rename(&backup_dir, &target_dir);
+            }
+            return Err(err.into());
+        }
+        staging_guard.armed = false;
+        if had_existing && backup_dir.exists() {
+            let _ = std::fs::remove_dir_all(&backup_dir);
+        }
         Ok(())
     })
     .await??;
-
-    let _ = tokio::fs::remove_file(&temp_zip).await;
 
     // Check if archive extracted into a nested directory (e.g. dist/ or uBlock0.chromium/)
     let final_dir = if !ext_dir.join("manifest.json").exists() {
@@ -344,6 +452,18 @@ mod tests {
             )
             .is_ok()
         );
+    }
+
+    #[test]
+    fn validate_extension_id_blocks_path_traversal_and_special_chars() {
+        assert!(validate_extension_id("ublock").is_ok());
+        assert!(validate_extension_id("cookie-injector_2").is_ok());
+        assert!(validate_extension_id("").is_err());
+        assert!(validate_extension_id("../evil").is_err());
+        assert!(validate_extension_id("a/b").is_err());
+        assert!(validate_extension_id("a\\b").is_err());
+        assert!(validate_extension_id("..").is_err());
+        assert!(validate_extension_id(&"a".repeat(65)).is_err());
     }
 
     #[test]

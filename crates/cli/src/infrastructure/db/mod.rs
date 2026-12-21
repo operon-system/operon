@@ -86,9 +86,11 @@ pub fn open_persistent_db(config_data_dir: &str) -> Result<OperonDb> {
 /// Recover orphaned `prf_*` browser profile folders on disk that are absent from SQLite.
 pub fn reconcile_orphan_browser_dirs(db: &OperonDb, data_dir: &str, browsers_rel: &str) -> usize {
     let mut scan_roots = vec![PathBuf::from(data_dir).join(browsers_rel)];
-    let ssot_profiles_dir = browser::BrowserProfile::default_profiles_dir();
-    if !scan_roots.contains(&ssot_profiles_dir) {
-        scan_roots.push(ssot_profiles_dir);
+    if crate::core::browser::lifecycle::is_canonical_data_dir(data_dir) {
+        let ssot_profiles_dir = browser::BrowserProfile::default_profiles_dir();
+        if !scan_roots.contains(&ssot_profiles_dir) {
+            scan_roots.push(ssot_profiles_dir);
+        }
     }
 
     let mut existing_ids = db

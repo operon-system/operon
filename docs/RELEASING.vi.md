@@ -4,7 +4,7 @@ Operon phát hành **2 stream độc lập**, mỗi stream tự host release tro
 
 | Bạn vừa sửa gì? | Repo | Tag | Release công bố tại | Đầu ra cho người dùng |
 | :--- | :--- | :--- | :--- | :--- |
-| **Rust / CLI / Gateway** (`crates/`, `opn.exe`) | `operon-system/operon` | `cli-vX.Y.Z` | `operon/releases` | `operon-windows-x64.exe`, `install.ps1`, `install.sh`, `SHA256SUMS.txt` |
+| **Rust / CLI / Gateway** (`crates/`, `opn.exe`) | `operon-system/operon` | `cli-vX.Y.Z` | `operon/releases` | `operon-windows-x64.exe`, `install.ps1`, `SHA256SUMS.txt` |
 | **Web / Desktop Console / Quiz** (`console/`) | `operon-system/console` | `console-vX.Y.Z` | `console/releases` + nhánh `release-state` | `Operon-*-setup.exe`, `portable.zip`, `web.zip`, `release-manifest.json` |
 
 Version bắt đầu lại từ `0.1.0` cho cả hai stream; chỉ cắt `1.0.0` khi ra mắt chính thức.

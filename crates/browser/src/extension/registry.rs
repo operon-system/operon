@@ -2,8 +2,20 @@ use anyhow::Result;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Mutex, OnceLock};
 
 use super::models::Extension;
+
+fn registry_write_lock() -> &'static Mutex<()> {
+    static LOCK: OnceLock<Mutex<()>> = OnceLock::new();
+    LOCK.get_or_init(|| Mutex::new(()))
+}
+
+fn next_registry_tmp_seq() -> u64 {
+    static SEQ: AtomicU64 = AtomicU64::new(0);
+    SEQ.fetch_add(1, Ordering::Relaxed)
+}
 
 /// Persistent registry of browser extensions managed by Operon
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -35,15 +47,30 @@ impl ExtensionRegistry {
         Self::default()
     }
 
-    /// Persists registry to ~/.operon/browser/extensions/registry.json
+    /// Persists registry to ~/.operon/browser/extensions/registry.json atomically under a process lock.
     pub fn save(&self) -> Result<()> {
+        let _guard = registry_write_lock()
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         let dir = Self::resolve_extensions_dir();
         if !dir.exists() {
             std::fs::create_dir_all(&dir)?;
         }
         let file_path = Self::registry_file_path();
         let json = serde_json::to_string_pretty(self)?;
-        std::fs::write(&file_path, json)?;
+        let tmp_path = dir.join(format!(
+            "registry.{}.{}.tmp",
+            std::process::id(),
+            next_registry_tmp_seq()
+        ));
+        if let Err(err) = std::fs::write(&tmp_path, json) {
+            let _ = std::fs::remove_file(&tmp_path);
+            return Err(err.into());
+        }
+        if let Err(err) = std::fs::rename(&tmp_path, &file_path) {
+            let _ = std::fs::remove_file(&tmp_path);
+            return Err(err.into());
+        }
         Ok(())
     }
 

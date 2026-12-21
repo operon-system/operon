@@ -1,29 +1,40 @@
 use anyhow::{Result, anyhow};
 use std::fs::File;
 use std::io::BufReader;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+
+struct TempFileGuard(PathBuf);
+
+impl Drop for TempFileGuard {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
+}
+
+fn unpack_tar_xz(archive_path: &Path, extract_to: &Path, context_label: &str) -> Result<()> {
+    let temp_tar_path = extract_to.join("_temp_decompressed.tar");
+    let _guard = TempFileGuard(temp_tar_path.clone());
+    {
+        let f = File::open(archive_path)?;
+        let mut reader = BufReader::new(f);
+        let out_f = File::create(&temp_tar_path)?;
+        let mut writer = std::io::BufWriter::new(out_f);
+        lzma_rs::xz_decompress(&mut reader, &mut writer)
+            .map_err(|e| anyhow!("Failed to decompress {context_label}: {e}"))?;
+    }
+    let tar_f = File::open(&temp_tar_path)?;
+    let mut tar_archive = tar::Archive::new(tar_f);
+    tar_archive
+        .unpack(extract_to)
+        .map_err(|e| anyhow!("Failed to unpack tar archive: {e}"))?;
+    Ok(())
+}
 
 /// Helper to unpack archive files (.zip, .tar.xz, .tar.gz) into destination directory
 pub fn unpack_archive_file(archive_path: &Path, extract_to: &Path) -> Result<()> {
     let path_str = archive_path.to_string_lossy();
     if path_str.ends_with(".tar.xz") || path_str.ends_with(".txz") {
-        let temp_tar_path = extract_to.join("_temp_decompressed.tar");
-        {
-            let f = File::open(archive_path)?;
-            let mut reader = BufReader::new(f);
-            let out_f = File::create(&temp_tar_path)?;
-            let mut writer = std::io::BufWriter::new(out_f);
-            lzma_rs::xz_decompress(&mut reader, &mut writer)
-                .map_err(|e| anyhow!("Failed to decompress .tar.xz archive: {}", e))?;
-        }
-        {
-            let tar_f = File::open(&temp_tar_path)?;
-            let mut tar_archive = tar::Archive::new(tar_f);
-            tar_archive
-                .unpack(extract_to)
-                .map_err(|e| anyhow!("Failed to unpack tar archive: {}", e))?;
-        }
-        let _ = std::fs::remove_file(&temp_tar_path);
+        unpack_tar_xz(archive_path, extract_to, ".tar.xz archive")?;
     } else if path_str.ends_with(".zip") {
         let archive_file = File::open(archive_path)?;
         let mut archive = zip::ZipArchive::new(archive_file)?;
@@ -34,23 +45,7 @@ pub fn unpack_archive_file(archive_path: &Path, extract_to: &Path) -> Result<()>
         if let Ok(mut archive) = zip::ZipArchive::new(archive_file) {
             archive.extract(extract_to)?;
         } else {
-            let temp_tar_path = extract_to.join("_temp_decompressed.tar");
-            {
-                let f = File::open(archive_path)?;
-                let mut reader = BufReader::new(f);
-                let out_f = File::create(&temp_tar_path)?;
-                let mut writer = std::io::BufWriter::new(out_f);
-                lzma_rs::xz_decompress(&mut reader, &mut writer)
-                    .map_err(|e| anyhow!("Failed to decompress archive as zip or xz: {}", e))?;
-            }
-            {
-                let tar_f = File::open(&temp_tar_path)?;
-                let mut tar_archive = tar::Archive::new(tar_f);
-                tar_archive
-                    .unpack(extract_to)
-                    .map_err(|e| anyhow!("Failed to unpack tar archive: {}", e))?;
-            }
-            let _ = std::fs::remove_file(&temp_tar_path);
+            unpack_tar_xz(archive_path, extract_to, "archive as zip or xz")?;
         }
     }
     Ok(())

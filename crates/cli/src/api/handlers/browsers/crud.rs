@@ -289,7 +289,7 @@ pub async fn create_browser(
     let tags = normalize_tags(req.tags.as_deref().unwrap_or(&[]));
     let extensions = normalize_extensions(req.extensions.as_deref().unwrap_or(&[]));
     let startup_flags = sanitize_startup_flags(req.startup_flags.as_deref().unwrap_or(&[]))?;
-    let startup_urls = normalize_startup_urls(req.startup_urls).unwrap_or_default();
+    let startup_urls = normalize_startup_urls(req.startup_urls)?.unwrap_or_default();
     let runtime_version = trim_opt_str(req.runtime_version.as_deref());
     let proxy_id = validate_optional_proxy_id(req.proxy_id.as_deref())?;
     let has_proxy = proxy.is_some() || proxy_id.is_some();
@@ -413,7 +413,7 @@ pub async fn update_browser(
         Some(f) => Some(sanitize_startup_flags(f)?),
         None => None,
     };
-    let urls_opt = normalize_startup_urls(req.startup_urls);
+    let urls_opt = normalize_startup_urls(req.startup_urls)?;
     let runtime_version = trim_opt_str(req.runtime_version.as_deref());
     let proxy_id = validate_optional_proxy_id(req.proxy_id.as_deref())?;
     let (ua, fp_opt) = apply_preset_config(req.preset.as_deref(), ua, req.fingerprint_config)?;

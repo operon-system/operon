@@ -6,36 +6,20 @@ use super::types::{
     normalize_tag,
 };
 
-async fn detect_proxy_url() -> Option<String> {
-    if let Ok(proxy_url) = std::env::var("ALL_PROXY")
+fn detect_env_proxy_url() -> Option<String> {
+    std::env::var("ALL_PROXY")
         .or_else(|_| std::env::var("HTTPS_PROXY"))
         .or_else(|_| std::env::var("HTTP_PROXY"))
         .or_else(|_| std::env::var("all_proxy"))
         .or_else(|_| std::env::var("https_proxy"))
         .or_else(|_| std::env::var("http_proxy"))
-    {
-        let trimmed = proxy_url.trim();
-        if !trimmed.is_empty() {
-            return Some(trimmed.to_string());
-        }
-    }
-
-    let addr = std::net::SocketAddr::from(([127, 0, 0, 1], 1080));
-    if matches!(
-        tokio::time::timeout(
-            Duration::from_millis(80),
-            tokio::net::TcpStream::connect(addr)
-        )
-        .await,
-        Ok(Ok(_))
-    ) {
-        return Some("socks5://127.0.0.1:1080".to_string());
-    }
-    None
+        .ok()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
 }
 
 /// Constructs a proxy-aware HTTP client with standard timeouts and User-Agent.
-pub async fn create_http_client(timeout_secs: u64) -> Result<reqwest::Client, reqwest::Error> {
+pub fn create_http_client(timeout_secs: u64) -> Result<reqwest::Client, reqwest::Error> {
     let mut builder = reqwest::Client::builder()
         .timeout(Duration::from_secs(timeout_secs))
         .user_agent(format!(
@@ -45,11 +29,13 @@ pub async fn create_http_client(timeout_secs: u64) -> Result<reqwest::Client, re
             std::env::consts::ARCH
         ));
 
-    if let Some(proxy_url) = detect_proxy_url().await
+    // Honor only explicit environment proxy variables (never probe unrelated local ports).
+    if let Some(proxy_url) = detect_env_proxy_url()
         && let Ok(p) = reqwest::Proxy::all(&proxy_url)
     {
         builder = builder.proxy(p);
     }
+
     builder.build()
 }
 
@@ -65,8 +51,8 @@ where
 {
     use futures::StreamExt;
 
-    let proxy_url = detect_proxy_url().await;
-    let reqwest_err: Option<String> = match create_http_client(timeout_secs).await {
+    let proxy_url = detect_env_proxy_url();
+    let reqwest_err: Option<String> = match create_http_client(timeout_secs) {
         Ok(client) => match client.get(url).send().await {
             Ok(resp) if resp.status().is_success() => {
                 let total = resp.content_length();
@@ -137,18 +123,24 @@ where
         .args(&args)
         .output()
         .await
-        .map_err(|e| format!("Failed to spawn {}: {}", curl_bin, e))?;
+        .map_err(|e| {
+            format!(
+                "reqwest failed ({}); curl fallback unavailable ({})",
+                reqwest_err.as_deref().unwrap_or_default(),
+                e
+            )
+        })?;
 
     if !output.status.success() {
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        let req_note = reqwest_err
-            .map(|e| format!(" (reqwest: {e})"))
-            .unwrap_or_default();
+        let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
         return Err(format!(
-            "Failed to fetch {}: {}{}",
-            url,
-            stderr.trim(),
-            req_note
+            "reqwest failed ({}); curl failed ({})",
+            reqwest_err.unwrap_or_default(),
+            if stderr.is_empty() {
+                format!("exit {}", output.status)
+            } else {
+                stderr
+            }
         ));
     }
 
@@ -162,7 +154,6 @@ where
     Ok(output.stdout)
 }
 
-/// Fetch URL bytes using `reqwest` first, falling back to OS-native `curl`.
 pub async fn fetch_bytes_with_fallback(url: &str, timeout_secs: u64) -> Result<Vec<u8>, String> {
     fetch_bytes_with_progress(url, timeout_secs, |_, _| {}).await
 }

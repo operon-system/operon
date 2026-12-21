@@ -226,8 +226,19 @@ impl ProxyForwarder {
                     accept_res = listener.accept() => {
                         match accept_res {
                             Ok((stream, _)) => {
-                                let Ok(permit) = Arc::clone(&conn_semaphore).acquire_owned().await else {
-                                    break;
+                                let permit = tokio::select! {
+                                    changed = shutdown_rx.changed() => {
+                                        if changed.is_err() || *shutdown_rx.borrow() {
+                                            break;
+                                        }
+                                        continue;
+                                    }
+                                    res = Arc::clone(&conn_semaphore).acquire_owned() => {
+                                        let Ok(permit) = res else {
+                                            break;
+                                        };
+                                        permit
+                                    }
                                 };
                                 let up = Arc::clone(&upstream);
                                 let mut conn_rx = shutdown_rx.clone();
@@ -290,28 +301,41 @@ impl Drop for ProxyForwarder {
 }
 
 async fn handle_socks5_client(mut client: TcpStream, upstream: Arc<ProxyEndpoint>) -> Result<()> {
-    // 1. Read client greeting (Chromium speaks NO AUTH)
-    let mut head = [0u8; 2];
-    client.read_exact(&mut head).await?;
-    if head[0] != 0x05 {
-        return Err(anyhow!("Invalid SOCKS version from local client"));
-    }
-    let nmethods = head[1] as usize;
-    let mut methods = [0u8; 255];
-    client.read_exact(&mut methods[..nmethods]).await?;
+    // 1. Read client greeting (Chromium speaks NO AUTH) with timeout
+    let (full_req, full_req_len) =
+        tokio::time::timeout(std::time::Duration::from_secs(15), async {
+            let mut head = [0u8; 2];
+            client.read_exact(&mut head).await?;
+            if head[0] != 0x05 {
+                return Err(anyhow!("Invalid SOCKS version from local client"));
+            }
+            let nmethods = head[1] as usize;
+            let mut methods = [0u8; 255];
+            client.read_exact(&mut methods[..nmethods]).await?;
 
-    // Reply NO AUTH (0x00) to Chromium
-    client.write_all(&[0x05, 0x00]).await?;
+            // Reply NO AUTH (0x00) to Chromium
+            client.write_all(&[0x05, 0x00]).await?;
 
-    // 2. Read Chromium's CONNECT request into stack buffer
-    let mut req_head = [0u8; 4];
-    client.read_exact(&mut req_head).await?;
-    if req_head[0] != 0x05 {
-        return Err(anyhow!("Invalid SOCKS5 request version"));
-    }
-    let mut full_req = [0u8; SOCKS5_MAX_PKT_LEN];
-    let full_req_len =
-        read_socks5_addr_packet(&mut client, req_head, &mut full_req, "request").await?;
+            // 2. Read Chromium's CONNECT request into stack buffer
+            let mut req_head = [0u8; 4];
+            client.read_exact(&mut req_head).await?;
+            if req_head[0] != 0x05 {
+                return Err(anyhow!("Invalid SOCKS5 request version"));
+            }
+            if req_head[1] != 0x01 {
+                let _ = client
+                    .write_all(&[0x05, 0x07, 0x00, 0x01, 0, 0, 0, 0, 0, 0])
+                    .await;
+                let _ = client.shutdown().await;
+                return Err(anyhow!("Unsupported SOCKS5 command ({})", req_head[1]));
+            }
+            let mut full_req = [0u8; SOCKS5_MAX_PKT_LEN];
+            let full_req_len =
+                read_socks5_addr_packet(&mut client, req_head, &mut full_req, "request").await?;
+            Ok::<_, anyhow::Error>((full_req, full_req_len))
+        })
+        .await
+        .map_err(|_| anyhow!("Local SOCKS5 client handshake timed out after 15s"))??;
 
     // 3. Connect upstream and perform RFC 1928 + RFC 1929 auth
     let mut up = tokio::time::timeout(std::time::Duration::from_secs(15), async {
@@ -380,21 +404,26 @@ async fn handle_socks5_client(mut client: TcpStream, upstream: Arc<ProxyEndpoint
 async fn handle_http_client(mut client: TcpStream, upstream: Arc<ProxyEndpoint>) -> Result<()> {
     let mut buf = Vec::with_capacity(2048);
     let mut tmp = [0u8; 1024];
-    let header_end;
-    loop {
-        let n = client.read(&mut tmp).await?;
-        if n == 0 {
-            return Ok(());
+    let header_end = tokio::time::timeout(std::time::Duration::from_secs(15), async {
+        loop {
+            let n = client.read(&mut tmp).await?;
+            if n == 0 {
+                return Ok::<Option<usize>, anyhow::Error>(None);
+            }
+            buf.extend_from_slice(&tmp[..n]);
+            if let Some(pos) = find_header_end(&buf) {
+                return Ok(Some(pos));
+            }
+            if buf.len() > 65536 {
+                return Err(anyhow!("HTTP proxy request header too large"));
+            }
         }
-        buf.extend_from_slice(&tmp[..n]);
-        if let Some(pos) = find_header_end(&buf) {
-            header_end = pos;
-            break;
-        }
-        if buf.len() > 65536 {
-            return Err(anyhow!("HTTP proxy request header too large"));
-        }
-    }
+    })
+    .await
+    .map_err(|_| anyhow!("Local HTTP proxy header read timed out after 15s"))??;
+    let Some(header_end) = header_end else {
+        return Ok(());
+    };
 
     let raw_headers = String::from_utf8_lossy(&buf[..header_end]);
     let trailing = &buf[header_end + 4..];
@@ -672,5 +701,29 @@ mod tests {
 
         fwd.shutdown();
         server_task.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn socks5_forwarder_rejects_non_connect_commands() {
+        let fwd = ProxyForwarder::start("socks5://user:pass@127.0.0.1:1080")
+            .await
+            .unwrap();
+        let mut client = TcpStream::connect(format!("127.0.0.1:{}", fwd.local_port()))
+            .await
+            .unwrap();
+        client.write_all(&[0x05, 0x01, 0x00]).await.unwrap();
+        let mut greeting = [0u8; 2];
+        client.read_exact(&mut greeting).await.unwrap();
+        assert_eq!(greeting, [0x05, 0x00]);
+
+        // BIND (0x02) must be rejected with command-not-supported (0x07).
+        client
+            .write_all(&[0x05, 0x02, 0x00, 0x01, 127, 0, 0, 1, 0, 80])
+            .await
+            .unwrap();
+        let mut rep = [0u8; 10];
+        client.read_exact(&mut rep).await.unwrap();
+        assert_eq!(rep[1], 0x07);
+        fwd.shutdown();
     }
 }

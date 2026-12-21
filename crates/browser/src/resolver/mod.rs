@@ -15,10 +15,10 @@ pub use detector::{
 };
 pub use downloader::{
     DownloadProgressEvent, cancel_driver_download, classify_driver_error_code,
-    download_chromium_runtime, download_stealth_runtime, download_stealth_runtime_with_progress,
-    ensure_stealth_runtime_single_flight, get_download_url, get_download_urls,
-    list_active_driver_downloads, resolve_installed_runtime_executable_path,
-    resolve_runtime_executable_path, subscribe_driver_downloads,
+    download_stealth_runtime, download_stealth_runtime_with_progress,
+    ensure_stealth_runtime_single_flight, list_active_driver_downloads,
+    resolve_installed_runtime_executable_path, resolve_runtime_executable_path,
+    subscribe_driver_downloads,
 };
 pub use extractor::unpack_archive_file;
 pub use paths::{

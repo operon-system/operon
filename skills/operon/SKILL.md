@@ -26,10 +26,6 @@ If `opn` is not installed (`~/.operon/bin/opn`), install from official GitHub Re
   ```powershell
   irm https://github.com/operon-system/operon/releases/latest/download/install.ps1 | iex
   ```
-- **macOS / Linux (`sh`):**
-  ```bash
-  curl -fsSL https://github.com/operon-system/operon/releases/latest/download/install.sh | sh
-  ```
 
 Ensure the Gateway and isolated Chromium driver are ready before running workflows or browser tools:
 

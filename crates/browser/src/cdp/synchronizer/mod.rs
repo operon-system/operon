@@ -1,65 +1,19 @@
+mod dispatch;
+
 use crate::cdp::connection::CdpConnection;
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::sync::{Arc, OnceLock};
-use tokio::sync::{RwLock, broadcast};
-use tracing::{debug, warn};
+use tokio::sync::RwLock;
+
+use dispatch::{
+    attach_leader_hooks, cleanup_leader_hooks, fetch_viewport_dimensions, run_sync_loop,
+};
 
 const DEFAULT_SYNC_GROUP_ID: &str = "default";
-
 const ISOLATED_WORLD_NAME: &str = "operon_sync_isolated";
 const SYNC_BINDING_NAME: &str = "__operonSyncEmit";
-
-const LEADER_HOOK_SCRIPT: &str = r#"
-(() => {
-  if (globalThis.__operonSyncHookInstalled) return;
-  globalThis.__operonSyncHookInstalled = true;
-  const emit = (payload) => {
-    try {
-      if (typeof globalThis.__operonSyncEmit === 'function') {
-        globalThis.__operonSyncEmit(JSON.stringify(payload));
-      }
-    } catch (_) {}
-  };
-  const ratio = (x, y) => {
-    const w = Math.max(1, window.innerWidth || 1);
-    const h = Math.max(1, window.innerHeight || 1);
-    return {
-      rx: Math.min(1, Math.max(0, x / w)),
-      ry: Math.min(1, Math.max(0, y / h)),
-    };
-  };
-  const mouseBtn = (b) => (b === 2 ? 'right' : b === 1 ? 'middle' : 'left');
-  document.addEventListener('mousedown', (e) => {
-    const p = ratio(e.clientX, e.clientY);
-    emit({ kind: 'mouse', phase: 'down', rx: p.rx, ry: p.ry, button: mouseBtn(e.button) });
-  }, { capture: true, passive: true });
-  document.addEventListener('mouseup', (e) => {
-    const p = ratio(e.clientX, e.clientY);
-    emit({ kind: 'mouse', phase: 'up', rx: p.rx, ry: p.ry, button: mouseBtn(e.button) });
-  }, { capture: true, passive: true });
-  document.addEventListener('wheel', (e) => {
-    const p = ratio(e.clientX, e.clientY);
-    emit({ kind: 'wheel', rx: p.rx, ry: p.ry, deltaX: e.deltaX || 0, deltaY: e.deltaY || 0 });
-  }, { capture: true, passive: true });
-  document.addEventListener('keydown', (e) => {
-    if (e.repeat) return;
-    const isMod = e.ctrlKey || e.metaKey || e.altKey;
-    const text = (!isMod && e.key && e.key.length === 1) ? e.key : null;
-    emit({
-      kind: 'key',
-      key: e.key || '',
-      code: e.code || '',
-      text,
-      ctrlKey: Boolean(e.ctrlKey),
-      altKey: Boolean(e.altKey),
-      shiftKey: Boolean(e.shiftKey),
-      metaKey: Boolean(e.metaKey),
-    });
-  }, { capture: true, passive: true });
-})();
-"#;
+const LEADER_HOOK_SCRIPT: &str = include_str!("leader_hook.js");
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -122,39 +76,6 @@ pub struct InputSyncTarget {
     pub target_id: Option<String>,
 }
 
-#[derive(Clone, Debug, Deserialize)]
-#[serde(tag = "kind", rename_all = "lowercase")]
-enum SyncCaptureEvent {
-    Mouse {
-        phase: String,
-        rx: f64,
-        ry: f64,
-        button: String,
-    },
-    Wheel {
-        rx: f64,
-        ry: f64,
-        #[serde(rename = "deltaX")]
-        delta_x: f64,
-        #[serde(rename = "deltaY")]
-        delta_y: f64,
-    },
-    Key {
-        key: String,
-        #[serde(default)]
-        code: String,
-        text: Option<String>,
-        #[serde(rename = "ctrlKey", default)]
-        ctrl_key: bool,
-        #[serde(rename = "altKey", default)]
-        alt_key: bool,
-        #[serde(rename = "shiftKey", default)]
-        shift_key: bool,
-        #[serde(rename = "metaKey", default)]
-        meta_key: bool,
-    },
-}
-
 pub type SyncStopCallback = Arc<dyn Fn(InputSyncStateSnapshot) + Send + Sync>;
 
 struct FollowerHandle {
@@ -175,26 +96,6 @@ struct ActiveSyncSession {
 pub struct InputSyncManager {
     state: Arc<RwLock<HashMap<String, ActiveSyncSession>>>,
     lifecycle_lock: tokio::sync::Mutex<()>,
-}
-
-async fn cleanup_leader_hooks(conn: &CdpConnection, script_id: Option<&str>) {
-    let cleanup = async {
-        if let Some(id) = script_id {
-            let _ = conn
-                .send_command(
-                    "Page.removeScriptToEvaluateOnNewDocument",
-                    json!({ "identifier": id }),
-                )
-                .await;
-        }
-        let _ = conn
-            .send_command(
-                "Runtime.removeBinding",
-                json!({ "name": SYNC_BINDING_NAME }),
-            )
-            .await;
-    };
-    let _ = tokio::time::timeout(std::time::Duration::from_millis(400), cleanup).await;
 }
 
 impl InputSyncManager {
@@ -365,80 +266,13 @@ impl InputSyncManager {
         let (_, leader_page_ws) =
             CdpConnection::resolve_page_ws_url(leader.port, leader.target_id.as_deref()).await?;
         let leader_conn = CdpConnection::connect(&leader_page_ws).await?;
-        leader_conn.send_command("Page.enable", json!({})).await?;
-        leader_conn
-            .send_command("Runtime.enable", json!({}))
-            .await?;
-
-        let main_frame_id = leader_conn
-            .send_command("Page.getFrameTree", json!({}))
-            .await?
-            .pointer("/frameTree/frame/id")
-            .and_then(|v| v.as_str())
-            .map(ToString::to_string);
-
-        leader_conn
-            .send_command(
-                "Runtime.addBinding",
-                json!({
-                    "name": SYNC_BINDING_NAME,
-                    "executionContextName": ISOLATED_WORLD_NAME,
-                }),
-            )
-            .await?;
-
-        let new_doc_res = leader_conn
-            .send_command(
-                "Page.addScriptToEvaluateOnNewDocument",
-                json!({
-                    "source": LEADER_HOOK_SCRIPT,
-                    "worldName": ISOLATED_WORLD_NAME,
-                }),
-            )
-            .await;
-        let new_doc_script_id = match new_doc_res {
-            Ok(val) => val
-                .get("identifier")
-                .and_then(|v| v.as_str())
-                .map(ToString::to_string),
+        let new_doc_script_id = match attach_leader_hooks(&leader_conn).await {
+            Ok(id) => id,
             Err(err) => {
-                cleanup_leader_hooks(&leader_conn, None).await;
                 leader_conn.close();
                 return Err(err);
             }
         };
-
-        if let Some(frame_id) = main_frame_id {
-            let world = match leader_conn
-                .send_command(
-                    "Page.createIsolatedWorld",
-                    json!({
-                        "frameId": frame_id,
-                        "worldName": ISOLATED_WORLD_NAME,
-                        "grantUniveralAccess": true,
-                    }),
-                )
-                .await
-            {
-                Ok(w) => w,
-                Err(err) => {
-                    cleanup_leader_hooks(&leader_conn, new_doc_script_id.as_deref()).await;
-                    leader_conn.close();
-                    return Err(err);
-                }
-            };
-            if let Some(ctx_id) = world.get("executionContextId").and_then(|v| v.as_u64()) {
-                let _ = leader_conn
-                    .send_command(
-                        "Runtime.evaluate",
-                        json!({
-                            "expression": LEADER_HOOK_SCRIPT,
-                            "contextId": ctx_id,
-                        }),
-                    )
-                    .await;
-            }
-        }
 
         let mut follower_handles = Vec::new();
         let mut active_slave_ids = Vec::new();
@@ -449,7 +283,9 @@ impl InputSyncManager {
             if let Ok((_, ws)) = CdpConnection::resolve_page_ws_url(f.port, None).await
                 && let Ok(conn) = CdpConnection::connect(&ws).await
             {
-                let _ = conn.send_command("Page.enable", json!({})).await;
+                let _ = conn
+                    .send_command("Page.enable", serde_json::json!({}))
+                    .await;
                 let dims = fetch_viewport_dimensions(&conn).await;
                 active_slave_ids.push(f.browser_id.clone());
                 follower_handles.push(FollowerHandle {
@@ -517,301 +353,18 @@ impl InputSyncManager {
                 },
             );
         }
-        // Release the sync loop only after session insertion so an immediate leader close
-        // cannot miss removal and leave a zombie `active: true` entry behind.
+        // Release sync loop only after insertion so immediate leader close cannot leave a zombie entry.
         let _ = ready_tx.send(());
 
         Ok(snapshot)
     }
 }
 
-pub(crate) fn normalized_to_pixel(ratio: f64, span: f64) -> f64 {
-    let clamped = if ratio.is_finite() {
-        ratio.clamp(0.0, 1.0)
-    } else {
-        0.0
-    };
-    let safe_span = if span.is_finite() && span > 1.0 {
-        span
-    } else {
-        1.0
-    };
-    (clamped * safe_span).round()
-}
-
-async fn fetch_viewport_dimensions(conn: &CdpConnection) -> (f64, f64) {
-    if let Ok(res) = conn
-        .send_command(
-            "Runtime.evaluate",
-            json!({
-                "expression": "[window.innerWidth || 1280, window.innerHeight || 800]",
-                "returnByValue": true,
-            }),
-        )
-        .await
-        && let Some(arr) = res.pointer("/result/value").and_then(|v| v.as_array())
-        && arr.len() >= 2
-    {
-        let w = arr[0].as_f64().unwrap_or(1280.0).max(1.0);
-        let h = arr[1].as_f64().unwrap_or(800.0).max(1.0);
-        return (w, h);
-    }
-    (1280.0, 800.0)
-}
-
-const SYNC_FOLLOWER_QUEUE_CAPACITY: usize = 64;
-const SYNC_FOLLOWER_CMD_TIMEOUT: std::time::Duration = std::time::Duration::from_millis(750);
-
-enum FollowerWork {
-    Input {
-        event: SyncCaptureEvent,
-        options: InputSyncOptions,
-    },
-    Navigate {
-        url: String,
-    },
-}
-
-struct FollowerWorkerGuard {
-    handles: Vec<tokio::task::AbortHandle>,
-}
-
-impl Drop for FollowerWorkerGuard {
-    fn drop(&mut self) {
-        for handle in &self.handles {
-            handle.abort();
-        }
-    }
-}
-
-fn spawn_follower_worker(
-    follower: FollowerHandle,
-) -> (
-    tokio::sync::mpsc::Sender<FollowerWork>,
-    tokio::task::AbortHandle,
-) {
-    let (tx, mut rx) = tokio::sync::mpsc::channel::<FollowerWork>(SYNC_FOLLOWER_QUEUE_CAPACITY);
-    let handle = tokio::spawn(async move {
-        while let Some(work) = rx.recv().await {
-            match work {
-                FollowerWork::Input { event, options } => {
-                    dispatch_to_follower(&follower, &event, &options).await;
-                }
-                FollowerWork::Navigate { url } => {
-                    let _ = tokio::time::timeout(
-                        SYNC_FOLLOWER_CMD_TIMEOUT,
-                        follower
-                            .conn
-                            .send_command("Page.navigate", json!({ "url": url })),
-                    )
-                    .await;
-                    if let Ok(next_vp) = tokio::time::timeout(
-                        SYNC_FOLLOWER_CMD_TIMEOUT,
-                        fetch_viewport_dimensions(&follower.conn),
-                    )
-                    .await
-                    {
-                        *follower.viewport.write().await = next_vp;
-                    }
-                }
-            }
-        }
-    });
-    (tx, handle.abort_handle())
-}
-
-async fn run_sync_loop(
-    group_id: String,
-    mut events_rx: broadcast::Receiver<(String, Value)>,
-    options: InputSyncOptions,
-    followers: Vec<FollowerHandle>,
-    state_ref: Arc<RwLock<HashMap<String, ActiveSyncSession>>>,
-) {
-    let mut follower_queues = Vec::with_capacity(followers.len());
-    let mut follower_aborts = Vec::with_capacity(followers.len());
-    for follower in followers {
-        let (tx, abort) = spawn_follower_worker(follower);
-        follower_queues.push(tx);
-        follower_aborts.push(abort);
-    }
-    let _worker_guard = FollowerWorkerGuard {
-        handles: follower_aborts,
-    };
-
-    loop {
-        match events_rx.recv().await {
-            Ok((method, params)) => {
-                if method == "Runtime.bindingCalled"
-                    && params.get("name").and_then(|v| v.as_str()) == Some(SYNC_BINDING_NAME)
-                    && let Some(raw_payload) = params.get("payload").and_then(|v| v.as_str())
-                    && let Ok(event) = serde_json::from_str::<SyncCaptureEvent>(raw_payload)
-                {
-                    for tx in &follower_queues {
-                        let _ = tx.try_send(FollowerWork::Input {
-                            event: event.clone(),
-                            options: options.clone(),
-                        });
-                    }
-                } else if method == "Page.frameNavigated"
-                    && options.mirror_navigation
-                    && params.pointer("/frame/parentId").is_none()
-                    && let Some(url) = params.pointer("/frame/url").and_then(|v| v.as_str())
-                    && (url.starts_with("http://") || url.starts_with("https://"))
-                {
-                    let target_url = url.to_string();
-                    for tx in &follower_queues {
-                        let _ = tx.try_send(FollowerWork::Navigate {
-                            url: target_url.clone(),
-                        });
-                    }
-                }
-            }
-            Err(broadcast::error::RecvError::Lagged(skipped)) => {
-                debug!("Input sync receiver lagged, skipped {} event(s)", skipped);
-            }
-            Err(broadcast::error::RecvError::Closed) => {
-                warn!("Leader CDP session closed; stopping input sync");
-                break;
-            }
-        }
-    }
-
-    drop(follower_queues);
-
-    let unexpected_cb = {
-        let mut guard = state_ref.write().await;
-        if let Some(sess) = guard.remove(&group_id) {
-            for f in sess.followers {
-                f.conn.close();
-            }
-            sess.on_unexpected_stop
-        } else {
-            None
-        }
-    };
-    if let Some(cb) = unexpected_cb {
-        cb(InputSyncStateSnapshot::default());
-    }
-}
-
-async fn dispatch_to_follower(
-    follower: &FollowerHandle,
-    event: &SyncCaptureEvent,
-    options: &InputSyncOptions,
-) {
-    match event {
-        SyncCaptureEvent::Mouse {
-            phase,
-            rx,
-            ry,
-            button,
-        } if options.mirror_mouse => {
-            let event_type = if phase == "up" {
-                "mouseReleased"
-            } else {
-                "mousePressed"
-            };
-            let (w, h) = *follower.viewport.read().await;
-            let x = normalized_to_pixel(*rx, w);
-            let y = normalized_to_pixel(*ry, h);
-            let _ = tokio::time::timeout(
-                SYNC_FOLLOWER_CMD_TIMEOUT,
-                follower.conn.send_command(
-                    "Input.dispatchMouseEvent",
-                    json!({
-                        "type": event_type,
-                        "x": x,
-                        "y": y,
-                        "button": button,
-                        "clickCount": 1,
-                    }),
-                ),
-            )
-            .await;
-        }
-        SyncCaptureEvent::Wheel {
-            rx,
-            ry,
-            delta_x,
-            delta_y,
-        } if options.mirror_scroll => {
-            let (w, h) = *follower.viewport.read().await;
-            let x = normalized_to_pixel(*rx, w);
-            let y = normalized_to_pixel(*ry, h);
-            let _ = tokio::time::timeout(
-                SYNC_FOLLOWER_CMD_TIMEOUT,
-                follower.conn.send_command(
-                    "Input.dispatchMouseEvent",
-                    json!({
-                        "type": "mouseWheel",
-                        "x": x,
-                        "y": y,
-                        "deltaX": delta_x,
-                        "deltaY": delta_y,
-                    }),
-                ),
-            )
-            .await;
-        }
-        SyncCaptureEvent::Key {
-            key,
-            code,
-            text,
-            ctrl_key,
-            alt_key,
-            shift_key,
-            meta_key,
-        } if options.mirror_keyboard => {
-            let modifiers = (i32::from(*alt_key))
-                | (i32::from(*ctrl_key) << 1)
-                | (i32::from(*meta_key) << 2)
-                | (i32::from(*shift_key) << 3);
-            if let Some(txt) = text
-                && modifiers & 0b0111 == 0
-            {
-                let _ = tokio::time::timeout(
-                    SYNC_FOLLOWER_CMD_TIMEOUT,
-                    follower
-                        .conn
-                        .send_command("Input.insertText", json!({ "text": txt })),
-                )
-                .await;
-            } else {
-                let _ = tokio::time::timeout(
-                    SYNC_FOLLOWER_CMD_TIMEOUT,
-                    follower.conn.send_command(
-                        "Input.dispatchKeyEvent",
-                        json!({
-                            "type": "keyDown",
-                            "key": key,
-                            "code": code,
-                            "modifiers": modifiers,
-                        }),
-                    ),
-                )
-                .await;
-                let _ = tokio::time::timeout(
-                    SYNC_FOLLOWER_CMD_TIMEOUT,
-                    follower.conn.send_command(
-                        "Input.dispatchKeyEvent",
-                        json!({
-                            "type": "keyUp",
-                            "key": key,
-                            "code": code,
-                            "modifiers": modifiers,
-                        }),
-                    ),
-                )
-                .await;
-            }
-        }
-        _ => {}
-    }
-}
-
 #[cfg(test)]
 mod tests {
+    use super::dispatch::{SyncCaptureEvent, normalized_to_pixel};
     use super::*;
+    use tokio::sync::broadcast;
 
     #[test]
     fn normalized_ratio_maps_cleanly_to_follower_pixels() {

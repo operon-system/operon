@@ -366,7 +366,8 @@ async fn test_browser_proxy_credentials_encrypted_in_db_and_redacted_in_api() {
     assert!(!stored_proxy.contains("s3cr3t"));
 
     let unsealed = crate::core::secrets::SecretStore::for_data_dir(&state.config.data_dir)
-        .unseal_proxy_uri(&stored_proxy);
+        .unseal_proxy_uri(&stored_proxy)
+        .unwrap();
     assert_eq!(unsealed, "socks5://alice:s3cr3t@1.2.3.4:1080");
 
     let _ = std::fs::remove_dir_all(&tmp_root);

@@ -94,12 +94,17 @@ pub fn pack_portable_bundle(
 ) -> Result<ExportedBundleBytes, ApiError> {
     let secret_store = SecretStore::for_data_dir(data_dir);
     let exported_proxy = if include_proxy {
-        profile
+        match profile
             .proxy
             .as_deref()
             .map(str::trim)
             .filter(|s| !s.is_empty())
-            .map(|raw| secret_store.unseal_proxy_uri(raw))
+        {
+            Some(raw) => Some(secret_store.unseal_proxy_uri(raw).map_err(|e| {
+                ApiError::Internal(format!("Failed to decrypt profile proxy: {e}"))
+            })?),
+            None => None,
+        }
     } else {
         None
     };
@@ -182,13 +187,16 @@ pub fn pack_portable_bundle(
                         dirs.push(path);
                         let _ = zip.add_directory(format!("{archive_name}/"), options);
                     } else if ft.is_file() {
+                        // Open before starting the ZIP entry so locked files never leave empty/corrupt entries.
+                        let Ok(mut f) = std::fs::File::open(&path) else {
+                            continue;
+                        };
                         zip.start_file(&archive_name, options).map_err(|e| {
                             ApiError::Internal(format!("ZIP write error ({archive_name}): {e}"))
                         })?;
-                        // Ignore files transiently locked by an open Chromium process rather than aborting bundle creation.
-                        if let Ok(mut f) = std::fs::File::open(&path) {
-                            let _ = std::io::copy(&mut f, &mut zip);
-                        }
+                        std::io::copy(&mut f, &mut zip).map_err(|e| {
+                            ApiError::Internal(format!("ZIP copy error ({archive_name}): {e}"))
+                        })?;
                     }
                 }
             }
@@ -270,16 +278,25 @@ pub fn unpack_portable_bundle(
         ));
     }
 
+    const MAX_MANIFEST_BYTES: u64 = 4 * 1024 * 1024;
+    const MAX_COOKIES_BYTES: u64 = 32 * 1024 * 1024;
+
     let manifest: PortableBundleManifest = {
-        let mut entry = archive.by_name("manifest.json").map_err(|_| {
+        let entry = archive.by_name("manifest.json").map_err(|_| {
             ApiError::BadRequest(
                 "Missing 'manifest.json' (expected an Operon portable profile ZIP)".to_string(),
             )
         })?;
         let mut raw = String::new();
-        entry
+        let read = entry
+            .take(MAX_MANIFEST_BYTES + 1)
             .read_to_string(&mut raw)
             .map_err(|e| ApiError::BadRequest(format!("Failed reading manifest.json: {e}")))?;
+        if (read as u64) > MAX_MANIFEST_BYTES {
+            return Err(ApiError::BadRequest(
+                "manifest.json exceeds 4 MiB limit".to_string(),
+            ));
+        }
         serde_json::from_str(&raw)
             .map_err(|e| ApiError::BadRequest(format!("Malformed manifest.json: {e}")))?
     };
@@ -293,11 +310,19 @@ pub fn unpack_portable_bundle(
     let _ = validate_name(&manifest.profile.name)?;
 
     let cookies: Vec<browser::PortableCookie> = match archive.by_name("portable_cookies.json") {
-        Ok(mut entry) => {
+        Ok(entry) => {
             let mut raw = String::new();
-            entry.read_to_string(&mut raw).map_err(|e| {
-                ApiError::BadRequest(format!("Failed reading portable_cookies.json: {e}"))
-            })?;
+            let read = entry
+                .take(MAX_COOKIES_BYTES + 1)
+                .read_to_string(&mut raw)
+                .map_err(|e| {
+                    ApiError::BadRequest(format!("Failed reading portable_cookies.json: {e}"))
+                })?;
+            if (read as u64) > MAX_COOKIES_BYTES {
+                return Err(ApiError::BadRequest(
+                    "portable_cookies.json exceeds 32 MiB limit".to_string(),
+                ));
+            }
             serde_json::from_str(&raw).map_err(|e| {
                 ApiError::BadRequest(format!("Malformed portable_cookies.json: {e}"))
             })?
@@ -305,10 +330,27 @@ pub fn unpack_portable_bundle(
         Err(_) => Vec::new(),
     };
 
+    struct TargetDirGuard<'a> {
+        path: &'a Path,
+        armed: bool,
+    }
+    impl Drop for TargetDirGuard<'_> {
+        fn drop(&mut self) {
+            if self.armed {
+                let _ = std::fs::remove_dir_all(self.path);
+            }
+        }
+    }
+
+    let created_target = !target_dir.exists();
     std::fs::create_dir_all(target_dir)
         .map_err(|e| ApiError::Internal(format!("Failed creating target directory: {e}")))?;
+    let mut target_guard = TargetDirGuard {
+        path: target_dir,
+        armed: created_target,
+    };
 
-    let mut total_uncompressed: u64 = 0;
+    let mut remaining_bytes: u64 = MAX_IMPORT_UNCOMPRESSED_BYTES;
     let mut storage_restored = false;
 
     for i in 0..archive.len() {
@@ -329,14 +371,6 @@ pub fn unpack_portable_bundle(
             continue;
         }
 
-        total_uncompressed = total_uncompressed.saturating_add(file.size());
-        if total_uncompressed > MAX_IMPORT_UNCOMPRESSED_BYTES {
-            let _ = std::fs::remove_dir_all(target_dir);
-            return Err(ApiError::BadRequest(
-                "Uncompressed bundle exceeds 512 MiB limit".to_string(),
-            ));
-        }
-
         let out_path = target_dir.join(rel_in_profile);
         if file.is_dir() {
             std::fs::create_dir_all(&out_path)
@@ -350,11 +384,18 @@ pub fn unpack_portable_bundle(
             }
             let mut out = std::fs::File::create(&out_path)
                 .map_err(|e| ApiError::Internal(format!("Failed writing restored file: {e}")))?;
-            std::io::copy(&mut file, &mut out)
+            let copied = std::io::copy(&mut (&mut file).take(remaining_bytes + 1), &mut out)
                 .map_err(|e| ApiError::Internal(format!("Failed copying zip payload: {e}")))?;
+            if copied > remaining_bytes {
+                return Err(ApiError::BadRequest(
+                    "Uncompressed bundle exceeds 512 MiB limit".to_string(),
+                ));
+            }
+            remaining_bytes -= copied;
             storage_restored = true;
         }
     }
+    target_guard.armed = false;
 
     let mut warnings = Vec::new();
     let cross_host_or_portable =

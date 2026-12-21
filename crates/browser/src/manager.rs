@@ -127,8 +127,8 @@ impl Default for BrowserManagerOptions {
 
 pub struct BrowserManager {
     options: BrowserManagerOptions,
-    launcher: Option<BrowserLauncher>,
     resolved_user_data_dir: Option<String>,
+    is_ephemeral: bool,
     pid: Option<u32>,
 }
 
@@ -136,8 +136,8 @@ impl BrowserManager {
     pub fn new(options: BrowserManagerOptions) -> Self {
         Self {
             options,
-            launcher: None,
             resolved_user_data_dir: None,
+            is_ephemeral: false,
             pid: None,
         }
     }
@@ -152,20 +152,25 @@ impl BrowserManager {
         let debugging_port = listener.local_addr()?.port();
         drop(listener); // Free the port
 
-        let user_data_dir = self.options.user_data_dir.clone().unwrap_or_else(|| {
-            get_temp_dir()
-                .join(format!(
-                    "operon_browser_{}_{}",
-                    self.options.browser_id,
-                    std::time::SystemTime::now()
-                        .duration_since(std::time::UNIX_EPOCH)
-                        .unwrap_or_default()
-                        .as_millis()
-                ))
-                .to_string_lossy()
-                .to_string()
-        });
+        let (user_data_dir, is_ephemeral) = match self.options.user_data_dir.clone() {
+            Some(dir) => (dir, false),
+            None => (
+                get_temp_dir()
+                    .join(format!(
+                        "operon_browser_{}_{}",
+                        self.options.browser_id,
+                        std::time::SystemTime::now()
+                            .duration_since(std::time::UNIX_EPOCH)
+                            .unwrap_or_default()
+                            .as_millis()
+                    ))
+                    .to_string_lossy()
+                    .to_string(),
+                true,
+            ),
+        };
         self.resolved_user_data_dir = Some(user_data_dir.clone());
+        self.is_ephemeral = is_ephemeral;
 
         let mut custom_args = self.options.custom_args.clone();
         custom_args.push("--enable-logging".to_string());
@@ -286,15 +291,13 @@ impl BrowserManager {
 
     pub fn get_pid(&self) -> Option<u32> {
         self.pid
-            .or_else(|| self.launcher.as_ref().and_then(|l| l.get_pid()))
     }
 
     pub async fn cleanup(&mut self) -> Result<()> {
         let launcher = {
             let mut launchers = browser_launchers().write().await;
             launchers.remove(&self.options.browser_id)
-        }
-        .or_else(|| self.launcher.take());
+        };
 
         if let Some(mut launcher) = launcher {
             launcher.close().await?;
@@ -318,9 +321,9 @@ impl BrowserManager {
 
         self.pid = None;
 
-        // If user_data_dir was ephemeral (created in Temp with operon_browser_), clean it up
-        if let Some(ref dir) = self.resolved_user_data_dir
-            && dir.contains("operon_browser_")
+        // Clean up only ephemeral temp directories created by BrowserManager::launch
+        if self.is_ephemeral
+            && let Some(ref dir) = self.resolved_user_data_dir
         {
             let p = std::path::Path::new(dir);
             if p.exists() {
@@ -328,6 +331,7 @@ impl BrowserManager {
             }
         }
         self.resolved_user_data_dir = None;
+        self.is_ephemeral = false;
 
         Ok(())
     }
@@ -549,5 +553,48 @@ pub async fn sanitize_browser_profile(user_data_dir: &std::path::Path, is_force:
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn cleanup_preserves_persistent_dir_containing_operon_browser_marker() {
+        let root = std::env::temp_dir().join(format!(
+            "operon_browser_persistent_test_{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_nanos()
+        ));
+        let persistent = root.join("p1");
+        std::fs::create_dir_all(&persistent).unwrap();
+
+        let mut mgr = BrowserManager::new(BrowserManagerOptions {
+            browser_id: "persistent-test".to_string(),
+            user_data_dir: Some(persistent.to_string_lossy().to_string()),
+            ..Default::default()
+        });
+        mgr.resolved_user_data_dir = Some(persistent.to_string_lossy().to_string());
+        mgr.is_ephemeral = false;
+        mgr.cleanup().await.unwrap();
+        assert!(
+            persistent.exists(),
+            "persistent profile dir must survive cleanup"
+        );
+
+        let ephemeral = root.join("eph");
+        std::fs::create_dir_all(&ephemeral).unwrap();
+        mgr.resolved_user_data_dir = Some(ephemeral.to_string_lossy().to_string());
+        mgr.is_ephemeral = true;
+        mgr.cleanup().await.unwrap();
+        assert!(
+            !ephemeral.exists(),
+            "ephemeral temp dir must be deleted on cleanup"
+        );
+
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

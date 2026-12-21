@@ -152,6 +152,7 @@ function createSuites(scannedWorkflows, { fast = false } = {}) {
       ['check:circular', 'pnpm check:circular'],
       ['lint', 'pnpm lint'],
       ['check:i18n', 'pnpm check:i18n'],
+      ['check:cspell', 'pnpm check:cspell'],
       ['check:dep', 'pnpm check:dep'],
       ['check:type', 'pnpm check:type'],
       ['test:unit', 'pnpm test:unit'],
@@ -214,7 +215,7 @@ function createSuites(scannedWorkflows, { fast = false } = {}) {
     vscode: {
       cwd: path.join(ROOT, 'extensions', 'vscode'),
       steps: [
-        ['vscode:sync', 'pnpm install --offline'],
+        ['vscode:sync', 'pnpm install --frozen-lockfile --offline'],
         ['vscode:typecheck', 'pnpm typecheck'],
         ['vscode:build', 'pnpm build'],
         ['vscode:test', 'pnpm test'],
@@ -415,8 +416,8 @@ async function runSuite({
   }
   await new Promise((r) => logStream.end(r));
 
-  if (failedCode === 0) store.writeCache(name, fp);
-  else store.clearCache(name);
+  if (failedCode === 0) await store.writeCache(name, fp);
+  else await store.clearCache(name);
   return { name, code: failedCode, seconds: wallSeconds, cached: false, logPath };
 }
 

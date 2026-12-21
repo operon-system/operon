@@ -247,6 +247,14 @@ pub async fn import_browser_bundle(
         None => None,
     };
 
+    let mut validated_startup_urls =
+        Vec::with_capacity(unpacked.manifest.profile.startup_urls.len());
+    for raw_url in &unpacked.manifest.profile.startup_urls {
+        if let Some(clean) = crate::core::browser::launch::validate_startup_url(raw_url)? {
+            validated_startup_urls.push(clean);
+        }
+    }
+
     let final_name = name_override.unwrap_or(unpacked.manifest.profile.name.clone());
     let runtime_version = unpacked.manifest.profile.runtime_version.clone();
     let id_for_db = new_id.clone();
@@ -269,7 +277,7 @@ pub async fn import_browser_bundle(
                     extensions: Some(&unpacked.manifest.profile.extensions),
                     fingerprint_config: Some(&unpacked.manifest.profile.fingerprint_config),
                     startup_flags: Some(&unpacked.manifest.profile.startup_flags),
-                    startup_urls: Some(&unpacked.manifest.profile.startup_urls),
+                    startup_urls: Some(&validated_startup_urls),
                     runtime_version: runtime_version.as_deref(),
                 })
                 .map_err(|e| ApiError::DatabaseError(e.to_string()))?;

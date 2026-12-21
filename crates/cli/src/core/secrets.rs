@@ -7,9 +7,9 @@
 //! Workflows reference values as `{{secrets.<name>}}` — the value never lives in the
 //! workflow graph, the job payload, or (optionally) the logs (see `SecretMasker`).
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
 use std::path::PathBuf;
-use std::sync::{LazyLock, Mutex, RwLock};
+use std::sync::{LazyLock, Mutex};
 
 use aes_gcm::aead::{Aead, KeyInit};
 use aes_gcm::{Aes256Gcm, Key, Nonce};
@@ -18,8 +18,6 @@ use base64::engine::general_purpose::STANDARD as B64;
 use rand::RngCore;
 
 static SECRET_STORE_WRITE_LOCK: LazyLock<Mutex<()>> = LazyLock::new(|| Mutex::new(()));
-static SECRET_KEY_CACHE: LazyLock<RwLock<HashMap<PathBuf, [u8; KEY_LEN]>>> =
-    LazyLock::new(|| RwLock::new(HashMap::new()));
 
 pub const FILE_SECRETS_JSON: &str = "secrets.json";
 pub const FILE_SECRET_KEY: &str = ".secret_key";
@@ -92,7 +90,7 @@ impl SecretStore {
         self.dir.join(FILE_SECRET_KEY)
     }
 
-    /// Resolves the 32-byte key: `SECRET_KEY` env, else the cached/disk key file.
+    /// Resolves the 32-byte key from `SECRET_KEY` env or disk (never stale across rotations).
     fn load_key(&self) -> Result<[u8; KEY_LEN], String> {
         if let Ok(raw) = std::env::var(ENV_SECRET_KEY) {
             let raw = raw.trim().to_string();
@@ -101,17 +99,8 @@ impl SecretStore {
             }
         }
         let kp = self.key_path();
-        if let Ok(guard) = SECRET_KEY_CACHE.read()
-            && let Some(cached) = guard.get(&kp)
-        {
-            return Ok(*cached);
-        }
         if let Ok(content) = std::fs::read_to_string(&kp) {
-            let key = decode_key(content.trim())?;
-            if let Ok(mut guard) = SECRET_KEY_CACHE.write() {
-                guard.insert(kp, key);
-            }
-            return Ok(key);
+            return decode_key(content.trim());
         }
         Err(format!(
             "No Secret Store key found. Set {} env or run `opn secret init`.",
@@ -119,15 +108,25 @@ impl SecretStore {
         ))
     }
 
+    fn with_process_lock<T>(&self, f: impl FnOnce() -> Result<T, String>) -> Result<T, String> {
+        let _guard = SECRET_STORE_WRITE_LOCK
+            .lock()
+            .map_err(|_| "Secret store write lock poisoned".to_string())?;
+        std::fs::create_dir_all(&self.dir).map_err(|e| e.to_string())?;
+        let lock_path = self.dir.join(".secrets.lock");
+        let lock_file = open_private_rw(&lock_path).map_err(|e| e.to_string())?;
+        lock_file.lock().map_err(|e| e.to_string())?;
+        let result = f();
+        let _ = lock_file.unlock();
+        result
+    }
+
     /// Generates a fresh key file (0600) if none exists. Returns the key.
     pub fn ensure_key(&self) -> Result<[u8; KEY_LEN], String> {
         if let Ok(k) = self.load_key() {
             return Ok(k);
         }
-        let _guard = SECRET_STORE_WRITE_LOCK
-            .lock()
-            .map_err(|_| "Secret store write lock poisoned".to_string())?;
-        self.ensure_key_unlocked()
+        self.with_process_lock(|| self.ensure_key_unlocked())
     }
 
     fn ensure_key_unlocked(&self) -> Result<[u8; KEY_LEN], String> {
@@ -140,22 +139,17 @@ impl SecretStore {
         let hex_key: String = key.iter().map(|b| format!("{:02x}", b)).collect();
         let kp = self.key_path();
         use std::io::Write;
-        match std::fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&kp)
+        let mut opts = std::fs::OpenOptions::new();
+        opts.write(true).create_new(true);
+        #[cfg(unix)]
         {
+            use std::os::unix::fs::OpenOptionsExt;
+            opts.mode(0o600);
+        }
+        match opts.open(&kp) {
             Ok(mut file) => {
                 file.write_all(hex_key.as_bytes())
                     .map_err(|e| e.to_string())?;
-                #[cfg(unix)]
-                {
-                    use std::os::unix::fs::PermissionsExt;
-                    let _ = std::fs::set_permissions(&kp, std::fs::Permissions::from_mode(0o600));
-                }
-                if let Ok(mut guard) = SECRET_KEY_CACHE.write() {
-                    guard.insert(kp, key);
-                }
                 Ok(key)
             }
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => self.load_key(),
@@ -199,10 +193,7 @@ impl SecretStore {
     }
 
     pub fn save_all(&self, map: &BTreeMap<String, String>) -> Result<(), String> {
-        let _guard = SECRET_STORE_WRITE_LOCK
-            .lock()
-            .map_err(|_| "Secret store write lock poisoned".to_string())?;
-        self.save_all_unlocked(map)
+        self.with_process_lock(|| self.save_all_unlocked(map))
     }
 
     fn save_all_unlocked(&self, map: &BTreeMap<String, String>) -> Result<(), String> {
@@ -220,16 +211,13 @@ impl SecretStore {
         let tmp_path = self
             .dir
             .join(format!("{}.tmp.{}", FILE_SECRETS_JSON, std::process::id()));
-        std::fs::write(
+        write_private_file(
             &tmp_path,
-            serde_json::to_string_pretty(&wire).map_err(|e| e.to_string())?,
+            serde_json::to_string_pretty(&wire)
+                .map_err(|e| e.to_string())?
+                .as_bytes(),
         )
         .map_err(|e| e.to_string())?;
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            let _ = std::fs::set_permissions(&tmp_path, std::fs::Permissions::from_mode(0o600));
-        }
         std::fs::rename(&tmp_path, &path).map_err(|e| {
             let _ = std::fs::remove_file(&tmp_path);
             e.to_string()
@@ -241,24 +229,22 @@ impl SecretStore {
         if name.trim().is_empty() {
             return Err("Secret name must not be empty".to_string());
         }
-        let _guard = SECRET_STORE_WRITE_LOCK
-            .lock()
-            .map_err(|_| "Secret store write lock poisoned".to_string())?;
-        let mut map = self.load_all()?;
-        map.insert(name.trim().to_string(), value.to_string());
-        self.save_all_unlocked(&map)
+        self.with_process_lock(|| {
+            let mut map = self.load_all()?;
+            map.insert(name.trim().to_string(), value.to_string());
+            self.save_all_unlocked(&map)
+        })
     }
 
     pub fn remove(&self, name: &str) -> Result<bool, String> {
-        let _guard = SECRET_STORE_WRITE_LOCK
-            .lock()
-            .map_err(|_| "Secret store write lock poisoned".to_string())?;
-        let mut map = self.load_all()?;
-        let existed = map.remove(name).is_some();
-        if existed {
-            self.save_all_unlocked(&map)?;
-        }
-        Ok(existed)
+        self.with_process_lock(|| {
+            let mut map = self.load_all()?;
+            let existed = map.remove(name).is_some();
+            if existed {
+                self.save_all_unlocked(&map)?;
+            }
+            Ok(existed)
+        })
     }
 
     pub fn get(&self, name: &str) -> Result<Option<String>, String> {
@@ -304,9 +290,8 @@ impl SecretStore {
     }
 
     /// Unseals a stored proxy URI for runtime upstream use (passing through plain URIs).
-    pub fn unseal_proxy_uri(&self, stored: &str) -> String {
+    pub fn unseal_proxy_uri(&self, stored: &str) -> Result<String, String> {
         self.unseal_value(stored)
-            .unwrap_or_else(|_| stored.to_string())
     }
 
     /// Returns a credential-masked display URI without exposing plaintext credentials or ciphertext.
@@ -320,6 +305,31 @@ impl SecretStore {
             browser::redact_proxy_url(stored)
         }
     }
+}
+
+fn open_private_rw(path: &std::path::Path) -> std::io::Result<std::fs::File> {
+    let mut opts = std::fs::OpenOptions::new();
+    opts.read(true).write(true).create(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.mode(0o600);
+    }
+    opts.open(path)
+}
+
+pub(crate) fn write_private_file(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
+    use std::io::Write;
+    let mut opts = std::fs::OpenOptions::new();
+    opts.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.mode(0o600);
+    }
+    let mut file = opts.open(path)?;
+    file.write_all(bytes)?;
+    Ok(())
 }
 
 fn decode_key(raw: &str) -> Result<[u8; KEY_LEN], String> {

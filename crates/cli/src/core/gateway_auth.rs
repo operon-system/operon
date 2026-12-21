@@ -66,12 +66,7 @@ pub fn write_gateway_token_file(data_dir: &str, token: &str) -> std::io::Result<
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
     }
-    std::fs::write(&path, format!("{token}\n"))?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600));
-    }
+    crate::core::secrets::write_private_file(&path, format!("{token}\n").as_bytes())?;
     Ok(path)
 }
 

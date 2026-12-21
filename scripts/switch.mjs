@@ -187,7 +187,7 @@ async function switchToDev(shouldBuild, paths) {
 
 async function switchToRelease(paths) {
   if (!fs.existsSync(paths.backupBin)) {
-    throw new Error('No backed-up release binary found. Reinstall via install.ps1 / install.sh.');
+    throw new Error('No backed-up release binary found. Reinstall via install.ps1.');
   }
   await stopRunningGateway(paths);
   await withSpinner(`Restoring RELEASE binary -> ${paths.primaryBin}…`, () => installBinary(paths.backupBin, paths), {

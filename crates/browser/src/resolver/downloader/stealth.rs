@@ -69,6 +69,18 @@ pub async fn ensure_stealth_runtime_single_flight(
     query: Option<&str>,
     update_active: bool,
 ) -> Result<String> {
+    ensure_stealth_runtime_single_flight_with_progress(force, query, update_active, |_| {}).await
+}
+
+async fn ensure_stealth_runtime_single_flight_with_progress<F>(
+    force: bool,
+    query: Option<&str>,
+    update_active: bool,
+    mut on_progress: F,
+) -> Result<String>
+where
+    F: FnMut(DownloadProgressEvent) + Send,
+{
     let raw_target = query
         .map(str::trim)
         .filter(|s| !s.is_empty())
@@ -89,10 +101,12 @@ pub async fn ensure_stealth_runtime_single_flight(
     };
 
     let mut existing_rx = None;
+    let mut progress_rx = None;
     let entry_arc = {
         let mut guard = in_flight_downloads().lock().await;
         if let Some(existing) = guard.get(&canonical_key) {
             existing_rx = Some(existing.result_tx.subscribe());
+            progress_rx = Some(progress_broadcaster().subscribe());
             Arc::clone(existing)
         } else {
             let (tx, _) = broadcast::channel(4);
@@ -120,13 +134,30 @@ pub async fn ensure_stealth_runtime_single_flight(
     };
 
     if let Some(mut rx) = existing_rx {
-        return match rx.recv().await {
-            Ok(Ok(path)) => Ok(path),
-            Ok(Err(err_msg)) => Err(anyhow!("{}", err_msg)),
-            Err(_) => Err(anyhow!(
-                "DRIVER_NETWORK_ERROR: Active download channel closed unexpectedly"
-            )),
-        };
+        if let Ok(snap) = entry_arc.progress.lock() {
+            on_progress(snap.clone());
+        }
+        let mut prog_rx = progress_rx.unwrap_or_else(|| progress_broadcaster().subscribe());
+        loop {
+            tokio::select! {
+                res = rx.recv() => {
+                    return match res {
+                        Ok(Ok(path)) => Ok(path),
+                        Ok(Err(err_msg)) => Err(anyhow!("{}", err_msg)),
+                        Err(_) => Err(anyhow!(
+                            "DRIVER_NETWORK_ERROR: Active download channel closed unexpectedly"
+                        )),
+                    };
+                }
+                prog = prog_rx.recv() => {
+                    if let Ok(ev) = prog
+                        && ev.version == canonical_key
+                    {
+                        on_progress(ev);
+                    }
+                }
+            }
+        }
     }
 
     let cancel_flag = Arc::clone(&entry_arc.cancel);
@@ -138,8 +169,9 @@ pub async fn ensure_stealth_runtime_single_flight(
         cancel_flag,
         move |ev| {
             if let Ok(mut snap) = progress_ref.progress.lock() {
-                *snap = ev;
+                *snap = ev.clone();
             }
+            on_progress(ev);
         },
     )
     .await;
@@ -191,14 +223,7 @@ pub async fn download_stealth_runtime_with_progress<F>(
 where
     F: FnMut(DownloadProgressEvent) + Send,
 {
-    download_stealth_runtime_internal(
-        force,
-        query,
-        true,
-        Arc::new(AtomicBool::new(false)),
-        on_progress,
-    )
-    .await
+    ensure_stealth_runtime_single_flight_with_progress(force, query, true, on_progress).await
 }
 
 struct ResolvedStealthPlan {

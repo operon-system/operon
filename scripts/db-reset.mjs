@@ -75,7 +75,6 @@ async function main() {
   const res = spawnSync('cargo', cargoArgs, {
     cwd: ROOT,
     stdio: 'inherit',
-    shell: process.platform === 'win32',
   });
 
   const code = res.status ?? 1;

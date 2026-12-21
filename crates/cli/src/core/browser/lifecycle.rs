@@ -70,6 +70,44 @@ pub async fn finalize_stopped_browser_profile(
     is_force: bool,
     skip_zip: bool,
 ) {
+    finalize_stopped_browser_profile_inner(
+        state,
+        browser_id,
+        stop_detail,
+        is_force,
+        skip_zip,
+        false,
+    )
+    .await;
+}
+
+/// Exit-monitor variant that skips cleanup if a restart registered a new PID before locking.
+pub async fn finalize_exited_browser_profile(
+    state: &AppState,
+    browser_id: &str,
+    stop_detail: &str,
+) {
+    finalize_stopped_browser_profile_inner(state, browser_id, stop_detail, false, false, true)
+        .await;
+}
+
+async fn finalize_stopped_browser_profile_inner(
+    state: &AppState,
+    browser_id: &str,
+    stop_detail: &str,
+    is_force: bool,
+    skip_zip: bool,
+    skip_if_registered: bool,
+) {
+    let _launcher_guard =
+        crate::core::browser::worker_coordinator::get_browser_launcher_lock(browser_id)
+            .await
+            .lock_owned()
+            .await;
+    if skip_if_registered && browser_registry().read().await.contains_key(browser_id) {
+        return;
+    }
+
     let browsers_base_path = get_browsers_base_path(&state.config.data_dir).await;
     let target_dir = std::path::Path::new(&state.config.data_dir)
         .join(&browsers_base_path)
@@ -173,10 +211,24 @@ pub async fn cleanup_profile_disk_with_base(
     }
 }
 
+pub fn is_canonical_data_dir(data_dir: &str) -> bool {
+    let candidate = std::path::PathBuf::from(data_dir)
+        .join("browser")
+        .join("profiles");
+    let canonical = browser::BrowserProfile::default_profiles_dir();
+    let norm = |p: &std::path::Path| std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+    norm(&candidate) == norm(&canonical)
+}
+
 pub async fn cleanup_profile_disk(id: &str, data_dir: &str) {
     let base_rel = get_browsers_base_path(data_dir).await;
-    let ssot_root = browser::BrowserProfile::default_profiles_dir();
-    cleanup_profile_disk_with_base(id, data_dir, &base_rel, &ssot_root).await;
+    if is_canonical_data_dir(data_dir) {
+        let ssot_root = browser::BrowserProfile::default_profiles_dir();
+        cleanup_profile_disk_with_base(id, data_dir, &base_rel, &ssot_root).await;
+    } else {
+        let fallback_root = std::path::PathBuf::from(data_dir).join(&base_rel);
+        cleanup_profile_disk_with_base(id, data_dir, &base_rel, &fallback_root).await;
+    }
 }
 
 pub async fn stop_browser_session(

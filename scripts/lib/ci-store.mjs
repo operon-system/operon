@@ -53,6 +53,7 @@ export function createCiStore({ logsDir = path.join(resolveOperonHome(), 'logs',
   const historyPath = path.join(runsDir, 'history.json');
   const historyLockPath = path.join(runsDir, '.history.lock');
   const cachePath = path.join(logsDir, '.ci-cache.json');
+  const cacheLockPath = path.join(logsDir, '.cache.lock');
 
   function readHistory() {
     try {
@@ -66,27 +67,27 @@ export function createCiStore({ logsDir = path.join(resolveOperonHome(), 'logs',
     }
   }
 
-  async function withHistoryLock(fn) {
-    fs.mkdirSync(runsDir, { recursive: true });
+  async function withLock(lockPath, dir, fn) {
+    fs.mkdirSync(dir, { recursive: true });
     const deadline = Date.now() + 5000;
     let fd;
     while (true) {
       try {
-        fd = fs.openSync(historyLockPath, 'wx');
+        fd = fs.openSync(lockPath, 'wx');
         break;
       } catch (err) {
         if (err?.code !== 'EEXIST') throw err;
         try {
-          const stat = fs.statSync(historyLockPath);
+          const stat = fs.statSync(lockPath);
           if (Date.now() - stat.mtimeMs > 30000) {
-            fs.rmSync(historyLockPath, { force: true });
+            fs.rmSync(lockPath, { force: true });
             continue;
           }
         } catch {
           continue;
         }
         if (Date.now() >= deadline) {
-          throw new Error('Timed out waiting for CI history lock');
+          throw new Error(`Timed out waiting for CI lock: ${path.basename(lockPath)}`);
         }
         await delay(25);
       }
@@ -95,8 +96,30 @@ export function createCiStore({ logsDir = path.join(resolveOperonHome(), 'logs',
       fs.closeSync(fd);
       return await fn();
     } finally {
-      fs.rmSync(historyLockPath, { force: true });
+      fs.rmSync(lockPath, { force: true });
     }
+  }
+
+  function withHistoryLock(fn) {
+    return withLock(historyLockPath, runsDir, fn);
+  }
+
+  async function atomicWriteJson(targetPath, data) {
+    fs.mkdirSync(path.dirname(targetPath), { recursive: true });
+    const serialized = `${JSON.stringify(data, null, 2)}\n`;
+    const tmpPath = `${targetPath}.tmp.${process.pid}.${crypto.randomUUID().slice(0, 8)}`;
+    fs.writeFileSync(tmpPath, serialized);
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      try {
+        fs.renameSync(tmpPath, targetPath);
+        return;
+      } catch (err) {
+        if (err?.code !== 'EPERM' && err?.code !== 'EBUSY') throw err;
+        await delay(25);
+      }
+    }
+    fs.writeFileSync(targetPath, serialized);
+    fs.rmSync(tmpPath, { force: true });
   }
 
   async function writeHistory(state) {
@@ -107,20 +130,7 @@ export function createCiStore({ logsDir = path.join(resolveOperonHome(), 'logs',
         fs.rmSync(path.join(runsDir, dropped.logFile), { force: true });
       }
     }
-    const serialized = `${JSON.stringify(state, null, 2)}\n`;
-    const tmpPath = `${historyPath}.tmp.${process.pid}`;
-    fs.writeFileSync(tmpPath, serialized);
-    for (let attempt = 0; attempt < 5; attempt += 1) {
-      try {
-        fs.renameSync(tmpPath, historyPath);
-        return;
-      } catch (err) {
-        if (err?.code !== 'EPERM' && err?.code !== 'EBUSY') throw err;
-        await delay(25);
-      }
-    }
-    fs.writeFileSync(historyPath, serialized);
-    fs.rmSync(tmpPath, { force: true });
+    await atomicWriteJson(historyPath, state);
   }
 
   function createHistoryEntry(meta, gitRef) {
@@ -175,18 +185,21 @@ export function createCiStore({ logsDir = path.join(resolveOperonHome(), 'logs',
   }
 
   function writeCache(name, fp) {
-    if (!fp) return;
-    fs.mkdirSync(logsDir, { recursive: true });
-    const cache = readCache();
-    cache[name] = { hash: fp, at: new Date().toISOString() };
-    fs.writeFileSync(cachePath, `${JSON.stringify(cache, null, 2)}\n`);
+    if (!fp) return Promise.resolve();
+    return withLock(cacheLockPath, logsDir, async () => {
+      const cache = readCache();
+      cache[name] = { hash: fp, at: new Date().toISOString() };
+      await atomicWriteJson(cachePath, cache);
+    });
   }
 
   function clearCache(name) {
-    const cache = readCache();
-    if (!(name in cache)) return;
-    delete cache[name];
-    fs.writeFileSync(cachePath, `${JSON.stringify(cache, null, 2)}\n`);
+    return withLock(cacheLockPath, logsDir, async () => {
+      const cache = readCache();
+      if (!(name in cache)) return;
+      delete cache[name];
+      await atomicWriteJson(cachePath, cache);
+    });
   }
 
   function listLogFiles() {

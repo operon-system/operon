@@ -80,14 +80,21 @@ pub struct ChatCheckpointsResponse {
 pub async fn get_chat_workspace(
     State(state): State<AppState>,
 ) -> Result<Json<ChatWorkspaceStateResponse>, ApiError> {
+    let secret_store = crate::core::secrets::SecretStore::for_data_dir(&state.config.data_dir);
     let data = state
         .db
-        .read(|db| {
+        .read(move |db| {
             let repo = db.chat();
+            let mut settings = repo.get_engine_settings()?;
+            if !settings.api_key.is_empty() {
+                settings.api_key = secret_store.unseal_value(&settings.api_key).map_err(|e| {
+                    ApiError::Internal(format!("Failed to decrypt chat API key: {e}"))
+                })?;
+            }
             Ok(ChatWorkspaceStateResponse {
                 active_thread_id: repo.get_active_thread_id()?,
                 checkpoints_by_thread: repo.list_checkpoints()?,
-                settings: repo.get_engine_settings()?,
+                settings,
                 threads: repo.list_threads()?,
             })
         })
@@ -111,6 +118,7 @@ pub async fn update_chat_workspace(
     State(state): State<AppState>,
     Json(req): Json<UpdateChatWorkspaceRequest>,
 ) -> Result<Json<SystemResponse>, ApiError> {
+    let secret_store = crate::core::secrets::SecretStore::for_data_dir(&state.config.data_dir);
     state
         .db
         .write(move |db| {
@@ -118,7 +126,12 @@ pub async fn update_chat_workspace(
             if let Some(active) = req.active_thread_id {
                 repo.set_active_thread_id(&active)?;
             }
-            if let Some(settings) = req.settings {
+            if let Some(mut settings) = req.settings {
+                if !settings.api_key.is_empty() {
+                    settings.api_key = secret_store.seal_value(&settings.api_key).map_err(|e| {
+                        ApiError::Internal(format!("Failed to encrypt chat API key: {e}"))
+                    })?;
+                }
                 repo.set_engine_settings(&settings)?;
             }
             Ok(())

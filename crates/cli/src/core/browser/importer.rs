@@ -255,11 +255,37 @@ pub fn import_csv_into_db_with_store(
             ..Default::default()
         };
 
-        let stored_proxy = proxy.as_deref().map(|raw| {
-            secret_store
-                .and_then(|s| s.seal_proxy_uri(raw).ok())
-                .unwrap_or_else(|| raw.to_string())
-        });
+        let stored_proxy = match proxy.as_deref() {
+            Some(raw) => {
+                let has_creds = browser::ProxyEndpoint::parse(raw)
+                    .is_ok_and(|ep| ep.username.is_some() || ep.password.is_some());
+                if !has_creds {
+                    Some(raw.trim().to_string())
+                } else {
+                    let Some(store) = secret_store else {
+                        skipped += 1;
+                        errors.push(CsvImportError {
+                            row: row_num,
+                            reason: "Secret store unavailable to encrypt proxy credentials"
+                                .to_string(),
+                        });
+                        continue;
+                    };
+                    match store.seal_proxy_uri(raw) {
+                        Ok(sealed) => Some(sealed),
+                        Err(err) => {
+                            skipped += 1;
+                            errors.push(CsvImportError {
+                                row: row_num,
+                                reason: format!("Failed to encrypt proxy credentials: {err}"),
+                            });
+                            continue;
+                        }
+                    }
+                }
+            }
+            None => None,
+        };
         match db.browsers().create_browser_record(&CreateBrowserRecord {
             id: &final_id,
             workspace_id: &workspace_id,

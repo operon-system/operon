@@ -144,11 +144,13 @@
       "properties": {
         "operon.gatewayUrl": {
           "type": "string",
+          "scope": "application",
           "default": "http://127.0.0.1:8765",
           "description": "Local Operon gateway base URL."
         },
         "operon.consoleUrl": {
           "type": "string",
+          "scope": "application",
           "default": "http://localhost:5320",
           "description": "Operon host shell URL."
         }

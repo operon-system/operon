@@ -32,5 +32,5 @@ Give power users and automation scripts one fast terminal tool (`operon` / `opn`
 
 ## 5. Technical Anchors
 
-- **CLI & Scripts:** `crates/cli/src/`, `crates/cli/schema/`, `crates/cli/install.ps1`, `crates/cli/install.sh`.
+- **CLI & Scripts:** `crates/cli/src/`, `crates/cli/schema/`, `crates/cli/install.ps1`.
 - **Verification:** `node scripts/local-ci.mjs core`.

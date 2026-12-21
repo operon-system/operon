@@ -157,6 +157,19 @@ pub async fn batch_delete_browsers(
         }
     };
 
+    let mut sorted_ids = valid_ids.clone();
+    sorted_ids.sort();
+    sorted_ids.dedup();
+    let mut _launcher_guards = Vec::with_capacity(sorted_ids.len());
+    for id in &sorted_ids {
+        _launcher_guards.push(
+            crate::core::browser::worker_coordinator::get_browser_launcher_lock(id)
+                .await
+                .lock_owned()
+                .await,
+        );
+    }
+
     let connected_snapshot = connected_browsers().read().await.clone();
     let registry_snapshot = browser_registry().read().await.clone();
     let candidate_pids: Vec<sysinfo::Pid> = profiles
@@ -326,7 +339,10 @@ pub async fn batch_delete_browsers(
         .collect();
     if !permanent_ids.is_empty() {
         let base_rel = std::sync::Arc::new(get_browsers_base_path(&state.config.data_dir).await);
-        let ssot_root = std::sync::Arc::new(browser::BrowserProfile::default_profiles_dir());
+        let ssot_root = std::sync::Arc::new(
+            crate::core::browser::lifecycle::is_canonical_data_dir(&state.config.data_dir)
+                .then(browser::BrowserProfile::default_profiles_dir),
+        );
         let data_dir = std::sync::Arc::new(state.config.data_dir.clone());
         let mut cleanup_join = tokio::task::JoinSet::new();
         for id in permanent_ids {
@@ -334,7 +350,12 @@ pub async fn batch_delete_browsers(
             let ssot_c = std::sync::Arc::clone(&ssot_root);
             let data_c = std::sync::Arc::clone(&data_dir);
             cleanup_join.spawn(async move {
-                cleanup_profile_disk_with_base(&id, &data_c, &base_c, &ssot_c).await;
+                if let Some(ref root) = *ssot_c {
+                    cleanup_profile_disk_with_base(&id, &data_c, &base_c, root).await;
+                } else {
+                    let empty_root = std::path::PathBuf::from(&*data_c).join(&*base_c);
+                    cleanup_profile_disk_with_base(&id, &data_c, &base_c, &empty_root).await;
+                }
             });
         }
         while cleanup_join.join_next().await.is_some() {}
@@ -537,7 +558,7 @@ pub async fn batch_create_browsers(
         trim_opt_str(req.name_prefix.as_deref()).unwrap_or_else(|| "Profile".to_string());
     let tags = normalize_tags(req.tags.as_deref().unwrap_or(&[]));
     let extensions = normalize_extensions(req.extensions.as_deref().unwrap_or(&[]));
-    let startup_urls = normalize_startup_urls(req.startup_urls).unwrap_or_default();
+    let startup_urls = normalize_startup_urls(req.startup_urls)?.unwrap_or_default();
     let runtime_version = trim_opt_str(req.runtime_version.as_deref());
     let requested_lang = trim_opt_str(req.lang.as_deref()).filter(|s| s != "__auto__");
     let requested_tz = trim_opt_str(req.timezone.as_deref()).filter(|s| s != "__auto__");
