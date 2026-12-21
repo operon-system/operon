@@ -103,7 +103,13 @@ pub fn scan_github_workflows(repo_root: &Path) -> Vec<WorkflowSchema> {
         let rel_file = path
             .file_name()
             .and_then(|n| n.to_str())
-            .map(|n| format!(".github/workflows/{n}"))
+            .map(|n| {
+                if is_console {
+                    format!("console/.github/workflows/{n}")
+                } else {
+                    format!(".github/workflows/{n}")
+                }
+            })
             .unwrap_or_else(|| id.to_string());
         let mut schema = parse_workflow_yaml(id, &rel_file, &content);
         if is_console {
@@ -356,22 +362,8 @@ fn parse_step_block(
             break;
         }
         if indent == 8 {
-            if let Some(val) = t.strip_prefix("name:") {
-                name = Some(unquote(val.trim()));
-            } else if let Some(val) = t.strip_prefix("uses:") {
-                uses = Some(unquote(val.trim()));
-            } else if let Some(val) = t.strip_prefix("working-directory:") {
-                working_directory = Some(unquote(val.trim()));
-            } else if let Some(val) = t.strip_prefix("run:") {
-                let v = val.trim();
-                if v == "|" || v == ">" || v == "|-" || v == ">-" {
-                    let (block, end_idx) = read_multiline_block(lines, i + 1, indent);
-                    run = Some(block);
-                    i = end_idx;
-                    continue;
-                }
-                run = Some(unquote(v));
-            }
+            i = parse_kv(t, i);
+            continue;
         }
         i += 1;
     }

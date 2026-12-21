@@ -8,6 +8,7 @@ pub use super::console_apps::{
     read_installed_app_meta, write_installed_app_meta,
 };
 use super::installer::atomic_swap_binary;
+use super::types::MAX_EXTRACT_BYTES;
 
 pub fn desktop_app_dir() -> PathBuf {
     crate::config::canonical_dir().join("apps").join("desk")
@@ -60,7 +61,7 @@ pub fn extract_portable_binary(zip_bytes: &[u8]) -> Result<Vec<u8>, String> {
         zip::ZipArchive::new(cursor).map_err(|e| format!("Invalid portable zip: {e}"))?;
 
     for i in 0..archive.len() {
-        let mut entry = archive
+        let entry = archive
             .by_index(i)
             .map_err(|e| format!("Failed reading zip entry: {e}"))?;
         let entry_name = entry
@@ -76,8 +77,14 @@ pub fn extract_portable_binary(zip_bytes: &[u8]) -> Result<Vec<u8>, String> {
         {
             let mut buf = Vec::new();
             entry
+                .take(MAX_EXTRACT_BYTES + 1)
                 .read_to_end(&mut buf)
                 .map_err(|e| format!("Failed extracting '{base_name}': {e}"))?;
+            if buf.len() as u64 > MAX_EXTRACT_BYTES {
+                return Err(format!(
+                    "Extracted binary '{base_name}' exceeds size limit ({MAX_EXTRACT_BYTES} bytes)"
+                ));
+            }
             return Ok(buf);
         }
     }
@@ -107,11 +114,18 @@ pub async fn install_or_update_desktop(
 
     let artifact = find_portable_artifact(&manifest, platform)?;
     let zip_bytes = download_verified_artifact(artifact).await?;
-    let binary_bytes = extract_portable_binary(&zip_bytes)?;
-
-    std::fs::create_dir_all(desktop_app_dir())?;
-    atomic_swap_binary(&target_bin, &binary_bytes)?;
-    write_installed_app_meta(&desktop_meta_path(), &latest_version, channel)?;
+    let target_bin_swap = target_bin.clone();
+    let channel_owned = channel.to_string();
+    let version_owned = latest_version.clone();
+    tokio::task::spawn_blocking(move || -> Result<(), String> {
+        let binary_bytes = extract_portable_binary(&zip_bytes)?;
+        std::fs::create_dir_all(desktop_app_dir()).map_err(|e| e.to_string())?;
+        atomic_swap_binary(&target_bin_swap, &binary_bytes).map_err(|e| e.to_string())?;
+        write_installed_app_meta(&desktop_meta_path(), &version_owned, &channel_owned)
+            .map_err(|e| e.to_string())?;
+        Ok(())
+    })
+    .await??;
 
     Ok(AppInstallOutcome::Installed {
         version: latest_version,

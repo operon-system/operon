@@ -490,7 +490,9 @@ impl InputSyncManager {
             })
             .collect::<Vec<_>>();
 
+        let (ready_tx, ready_rx) = tokio::sync::oneshot::channel::<()>();
         let worker_handle = tokio::spawn(async move {
+            let _ = ready_rx.await;
             run_sync_loop(
                 loop_group_id,
                 events_rx,
@@ -501,18 +503,23 @@ impl InputSyncManager {
             .await;
         });
 
-        let mut guard = self.state.write().await;
-        guard.insert(
-            clean_group.to_string(),
-            ActiveSyncSession {
-                snapshot: snapshot.clone(),
-                worker_abort: worker_handle.abort_handle(),
-                leader_conn,
-                new_doc_script_id,
-                followers: follower_handles,
-                on_unexpected_stop,
-            },
-        );
+        {
+            let mut guard = self.state.write().await;
+            guard.insert(
+                clean_group.to_string(),
+                ActiveSyncSession {
+                    snapshot: snapshot.clone(),
+                    worker_abort: worker_handle.abort_handle(),
+                    leader_conn,
+                    new_doc_script_id,
+                    followers: follower_handles,
+                    on_unexpected_stop,
+                },
+            );
+        }
+        // Release the sync loop only after session insertion so an immediate leader close
+        // cannot miss removal and leave a zombie `active: true` entry behind.
+        let _ = ready_tx.send(());
 
         Ok(snapshot)
     }
@@ -565,9 +572,26 @@ enum FollowerWork {
     },
 }
 
-fn spawn_follower_worker(follower: FollowerHandle) -> tokio::sync::mpsc::Sender<FollowerWork> {
+struct FollowerWorkerGuard {
+    handles: Vec<tokio::task::AbortHandle>,
+}
+
+impl Drop for FollowerWorkerGuard {
+    fn drop(&mut self) {
+        for handle in &self.handles {
+            handle.abort();
+        }
+    }
+}
+
+fn spawn_follower_worker(
+    follower: FollowerHandle,
+) -> (
+    tokio::sync::mpsc::Sender<FollowerWork>,
+    tokio::task::AbortHandle,
+) {
     let (tx, mut rx) = tokio::sync::mpsc::channel::<FollowerWork>(SYNC_FOLLOWER_QUEUE_CAPACITY);
-    tokio::spawn(async move {
+    let handle = tokio::spawn(async move {
         while let Some(work) = rx.recv().await {
             match work {
                 FollowerWork::Input { event, options } => {
@@ -593,7 +617,7 @@ fn spawn_follower_worker(follower: FollowerHandle) -> tokio::sync::mpsc::Sender<
             }
         }
     });
-    tx
+    (tx, handle.abort_handle())
 }
 
 async fn run_sync_loop(
@@ -603,8 +627,16 @@ async fn run_sync_loop(
     followers: Vec<FollowerHandle>,
     state_ref: Arc<RwLock<HashMap<String, ActiveSyncSession>>>,
 ) {
-    let follower_queues: Vec<tokio::sync::mpsc::Sender<FollowerWork>> =
-        followers.into_iter().map(spawn_follower_worker).collect();
+    let mut follower_queues = Vec::with_capacity(followers.len());
+    let mut follower_aborts = Vec::with_capacity(followers.len());
+    for follower in followers {
+        let (tx, abort) = spawn_follower_worker(follower);
+        follower_queues.push(tx);
+        follower_aborts.push(abort);
+    }
+    let _worker_guard = FollowerWorkerGuard {
+        handles: follower_aborts,
+    };
 
     loop {
         match events_rx.recv().await {
@@ -646,14 +678,19 @@ async fn run_sync_loop(
 
     drop(follower_queues);
 
-    let mut guard = state_ref.write().await;
-    if let Some(sess) = guard.remove(&group_id) {
-        for f in sess.followers {
-            f.conn.close();
+    let unexpected_cb = {
+        let mut guard = state_ref.write().await;
+        if let Some(sess) = guard.remove(&group_id) {
+            for f in sess.followers {
+                f.conn.close();
+            }
+            sess.on_unexpected_stop
+        } else {
+            None
         }
-        if let Some(cb) = sess.on_unexpected_stop {
-            cb(InputSyncStateSnapshot::default());
-        }
+    };
+    if let Some(cb) = unexpected_cb {
+        cb(InputSyncStateSnapshot::default());
     }
 }
 

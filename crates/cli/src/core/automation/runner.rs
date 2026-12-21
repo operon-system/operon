@@ -195,24 +195,53 @@ pub async fn poll_recording(
     workspace_id: &str,
     browser_id: &str,
 ) -> Result<RecordingSessionResponse, ApiError> {
+    const MAX_RECORDED_EVENTS: usize = 500;
+
+    let (session_id, debugging_port, user_data_dir) = {
+        let guard = AutomationCoordinator::global().recordings.read().await;
+        let rec = guard.get(browser_id).ok_or_else(|| {
+            ApiError::NotFound(format!("No active recording on browser '{browser_id}'"))
+        })?;
+        if rec.workspace_id != workspace_id {
+            return Err(ApiError::Conflict(format!(
+                "WORKSPACE_MISMATCH: Recording on '{browser_id}' belongs to another workspace."
+            )));
+        }
+        (
+            rec.session_id.clone(),
+            rec.debugging_port,
+            rec.user_data_dir.clone(),
+        )
+    };
+
+    // Perform CDP network I/O without holding the global recordings write lock.
+    let mut drained = if let Ok(cdp) = CdpSession::connect_auto(
+        debugging_port,
+        user_data_dir.as_deref().map(std::path::Path::new),
+    )
+    .await
+        && let Ok(events) = cdp.recorder_engine().poll_recorded_events().await
+    {
+        events
+    } else {
+        Vec::new()
+    };
+
     let mut guard = AutomationCoordinator::global().recordings.write().await;
     let rec = guard.get_mut(browser_id).ok_or_else(|| {
         ApiError::NotFound(format!("No active recording on browser '{browser_id}'"))
     })?;
-    if rec.workspace_id != workspace_id {
+    if rec.session_id != session_id {
         return Err(ApiError::Conflict(format!(
-            "WORKSPACE_MISMATCH: Recording on '{browser_id}' belongs to another workspace."
+            "Recording session changed on browser '{browser_id}'."
         )));
     }
-
-    if let Ok(cdp) = CdpSession::connect_auto(
-        rec.debugging_port,
-        rec.user_data_dir.as_deref().map(std::path::Path::new),
-    )
-    .await
-        && let Ok(mut drained) = cdp.recorder_engine().poll_recorded_events().await
-    {
-        rec.events.append(&mut drained);
+    if !drained.is_empty() {
+        let remaining = MAX_RECORDED_EVENTS.saturating_sub(rec.events.len());
+        if remaining > 0 {
+            drained.truncate(remaining);
+            rec.events.append(&mut drained);
+        }
     }
 
     Ok(RecordingSessionResponse {
@@ -253,7 +282,12 @@ pub async fn stop_recording_and_save(
                 req.browser_id
             )));
         }
-        guard.remove(&req.browser_id).unwrap()
+        guard.remove(&req.browser_id).ok_or_else(|| {
+            ApiError::NotFound(format!(
+                "No active recording on browser '{}'",
+                req.browser_id
+            ))
+        })?
     };
 
     if let Ok(cdp) = CdpSession::connect_auto(
@@ -381,31 +415,30 @@ pub async fn start_workflow_runs(
     let concurrency = (wf_dto.max_concurrency.max(1) as usize).min(host_max_sessions.max(1));
 
     let mut run_ids = Vec::with_capacity(browser_ids.len());
-    for bid in &browser_ids {
-        let run_id = format!("run_{}", uuid::Uuid::new_v4().simple());
-        let name = format!("{} · {}", wf_dto.name, bid);
-        let r_id = run_id.clone();
-        let r_ws = ws_id.clone();
-        let r_wf = wf_dto.id.clone();
-        let r_bid = bid.clone();
-        state
-            .db
-            .write(move |db| {
-                Ok(db.jobs().create_automation_run(
-                    &r_id,
-                    &r_ws,
-                    &r_wf,
-                    Some(&r_bid),
-                    None,
-                    &name,
-                    &json!({ "workflowId": r_wf }),
-                    &json!({}),
-                    "queued",
-                )?)
-            })
-            .await?;
-        run_ids.push(run_id);
-    }
+    let queued_entries: Vec<(String, String, String)> = browser_ids
+        .iter()
+        .map(|bid| {
+            let run_id = format!("run_{}", uuid::Uuid::new_v4().simple());
+            let name = format!("{} · {}", wf_dto.name, bid);
+            run_ids.push(run_id.clone());
+            (run_id, bid.clone(), name)
+        })
+        .collect();
+    let r_ws = ws_id.clone();
+    let r_wf = wf_dto.id.clone();
+    state
+        .db
+        .write(move |db| {
+            Ok(db.jobs().create_automation_runs_batch(
+                &r_ws,
+                &r_wf,
+                &queued_entries,
+                &json!({ "workflowId": &r_wf }),
+                &json!({}),
+                "queued",
+            )?)
+        })
+        .await?;
 
     let state_bg = state.clone();
     let params_bg = req.params;
@@ -587,15 +620,33 @@ async fn run_single_profile_workflow(
 
     let mut extracted = json!({});
 
-    for stage in &workflow.pipeline {
+    // Preload all unique stage action blocks once to avoid N+1 DB reads in the pipeline loop.
+    let preloaded_blocks = {
         let ws = workflow.workspace_id.clone();
-        let blk_id = stage.block_id.clone();
-        let blk_res = state
+        let block_ids: Vec<String> = workflow
+            .pipeline
+            .iter()
+            .map(|s| s.block_id.clone())
+            .collect();
+        state
             .db
-            .read(move |db| Ok(db.automation().get_action_block(&ws, &blk_id)?))
-            .await;
+            .read(move |db| {
+                let mut map = std::collections::HashMap::with_capacity(block_ids.len());
+                for bid in block_ids {
+                    if let std::collections::hash_map::Entry::Vacant(e) = map.entry(bid)
+                        && let Some(rec) = db.automation().get_action_block(&ws, e.key())?
+                    {
+                        e.insert(rec);
+                    }
+                }
+                Ok(map)
+            })
+            .await
+            .unwrap_or_default()
+    };
 
-        let Ok(Some(block_rec)) = blk_res else {
+    for stage in &workflow.pipeline {
+        let Some(block_rec) = preloaded_blocks.get(&stage.block_id).cloned() else {
             log_buf
                 .push(
                     state,
@@ -968,16 +1019,24 @@ async fn run_single_step(
                     {
                         let ws = block.workspace_id.clone();
                         let bid = block.id.clone();
-                        let cand_json = serde_json::to_string(&cand_steps).unwrap_or_default();
+                        let cand_json = serde_json::to_string(&cand_steps)
+                            .map_err(|e| format!("Failed serializing self-heal candidate: {e}"))?;
                         let now = chrono::Utc::now().to_rfc3339();
-                        let _ = state
+                        if let Err(err) = state
                             .db
                             .write(move |db| {
                                 Ok(db
                                     .automation()
                                     .stage_self_heal_candidate(&ws, &bid, &cand_json, &now)?)
                             })
-                            .await;
+                            .await
+                        {
+                            tracing::warn!(
+                                "Failed staging self-heal candidate for block '{}': {}",
+                                block.id,
+                                err
+                            );
+                        }
                         log_buf
                             .push(
                                 state,
@@ -1036,10 +1095,12 @@ async fn run_single_step(
                         )
                         .await;
                     cdp.interaction_engine().click_at(cx, cy).await?;
-                    let _ = cdp
-                        .element_engine()
+                    cdp.element_engine()
                         .manipulate_form_element(&matched_sel, 0, "text", "", true, None)
-                        .await;
+                        .await
+                        .map_err(|e| {
+                            format!("Failed clearing input '{}' before typing: {e}", step.label)
+                        })?;
                     cdp.interaction_engine().type_text(&plaintext).await?;
                 }
                 ActionStepKind::Extract => {

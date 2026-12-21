@@ -168,6 +168,40 @@ impl<'a> SqliteJobRepository<'a> {
         Ok(())
     }
 
+    pub fn create_automation_runs_batch(
+        &self,
+        workspace_id: &str,
+        workflow_id: &str,
+        entries: &[(String, String, String)],
+        data: &Value,
+        options: &Value,
+        status: &str,
+    ) -> Result<()> {
+        let data_str = serde_json::to_string(data).unwrap_or_else(|_| "{}".to_string());
+        let options_str = serde_json::to_string(options).unwrap_or_else(|_| "{}".to_string());
+        let tx = self.conn.unchecked_transaction()?;
+        {
+            let mut stmt = tx.prepare(
+                "INSERT INTO jobs (id, workspace_id, workflow_id, browser_id, task_id, name, data, options, status)
+                 VALUES (?1, ?2, ?3, ?4, NULL, ?5, ?6, ?7, ?8)",
+            )?;
+            for (job_id, browser_id, name) in entries {
+                stmt.execute(params![
+                    job_id,
+                    workspace_id,
+                    workflow_id,
+                    browser_id,
+                    name,
+                    &data_str,
+                    &options_str,
+                    status,
+                ])?;
+            }
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
     pub fn set_pending_gate(&self, job_id: &str, gate: Option<&Value>, status: &str) -> Result<()> {
         let gate_str = gate.and_then(|v| serde_json::to_string(v).ok());
         self.conn.execute(

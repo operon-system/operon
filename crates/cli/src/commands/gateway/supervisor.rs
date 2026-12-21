@@ -89,7 +89,7 @@ pub async fn check_status(
                 "code": 200,
                 "endpoint": url,
                 "health_route": target,
-                "driver": "mv3_extension_worker"
+                "driver": "chromium_cdp"
             });
             respond_with(format, &out, |_| {
                 let rows = vec![
@@ -137,7 +137,7 @@ pub async fn check_status(
                     crate::ui::TabularRow::new(
                         "Worker Gateway",
                         url,
-                        "CDP Extension Worker",
+                        "CDP Browser Gateway",
                         crate::ui::badge_error(&format!("HTTP {}", res.status())),
                     ),
                     crate::ui::TabularRow::new(
@@ -171,7 +171,7 @@ pub async fn check_status(
                     crate::ui::TabularRow::new(
                         "Worker Gateway",
                         url,
-                        "CDP Extension Worker",
+                        "CDP Browser Gateway",
                         crate::ui::badge_unreachable("UNREACHABLE"),
                     ),
                     crate::ui::TabularRow::new(
@@ -209,21 +209,25 @@ fn is_port_free(host: &str, port: u16) -> bool {
 async fn wait_for_gateway_stopped(pids: &[u32], host: &str, port: u16) {
     let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(5);
     loop {
-        let any_alive = if pids.is_empty() {
-            false
-        } else {
-            let mut sys = sysinfo::System::new();
-            let sys_pids: Vec<sysinfo::Pid> = pids
-                .iter()
-                .map(|&p| sysinfo::Pid::from(p as usize))
-                .collect();
-            sys.refresh_processes(sysinfo::ProcessesToUpdate::Some(&sys_pids), false);
-            sys_pids.iter().any(|sp| sys.process(*sp).is_some())
-        };
-        if !any_alive && is_port_free(host, port) {
-            return;
-        }
-        if tokio::time::Instant::now() >= deadline {
+        let pids_owned = pids.to_vec();
+        let host_owned = host.to_string();
+        let stopped = tokio::task::spawn_blocking(move || {
+            let any_alive = if pids_owned.is_empty() {
+                false
+            } else {
+                let mut sys = sysinfo::System::new();
+                let sys_pids: Vec<sysinfo::Pid> = pids_owned
+                    .iter()
+                    .map(|&p| sysinfo::Pid::from(p as usize))
+                    .collect();
+                sys.refresh_processes(sysinfo::ProcessesToUpdate::Some(&sys_pids), false);
+                sys_pids.iter().any(|sp| sys.process(*sp).is_some())
+            };
+            !any_alive && is_port_free(&host_owned, port)
+        })
+        .await
+        .unwrap_or(false);
+        if stopped || tokio::time::Instant::now() >= deadline {
             return;
         }
         tokio::time::sleep(std::time::Duration::from_millis(50)).await;
@@ -455,7 +459,10 @@ pub async fn run_server(
             if let Some(parent) = pid_file_path.parent() {
                 std::fs::create_dir_all(parent)?;
             }
-            let _ = std::fs::write(&pid_file_path, child_pid.to_string());
+            let tmp = pid_file_path.with_extension("pid.tmp");
+            if std::fs::write(&tmp, child_pid.to_string()).is_ok() {
+                let _ = std::fs::rename(&tmp, &pid_file_path);
+            }
         }
 
         tokio::time::sleep(std::time::Duration::from_millis(600)).await;
@@ -522,7 +529,9 @@ pub async fn run_server(
         std::fs::create_dir_all(parent)?;
     }
     let pid = std::process::id();
-    std::fs::write(&pid_file_path, pid.to_string())?;
+    let pid_tmp = pid_file_path.with_extension("pid.tmp");
+    std::fs::write(&pid_tmp, pid.to_string())?;
+    std::fs::rename(&pid_tmp, &pid_file_path)?;
 
     let gateway_token = crate::core::gateway_auth::generate_gateway_token();
     let token_file_path =
@@ -640,11 +649,23 @@ pub async fn run_server(
     });
 
     info!("Server listening on http://{}", listener.local_addr()?);
-    let panic_log_path = PathBuf::from(&config.data_dir).join("panic.log");
+    let panic_log_path = PathBuf::from(&config.data_dir)
+        .join("logs")
+        .join("panic.log");
     std::panic::set_hook(Box::new(move |info| {
-        let msg = format!("[TQ-PANIC] {:?}\n", info);
+        let msg = format!("[OPERON-PANIC] {:?}\n", info);
         eprintln!("{}", msg);
-        let _ = std::fs::write(&panic_log_path, &msg);
+        if let Some(parent) = panic_log_path.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        if let Ok(mut file) = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&panic_log_path)
+        {
+            use std::io::Write;
+            let _ = file.write_all(msg.as_bytes());
+        }
     }));
 
     let pid_file_clone = pid_file_path.clone();

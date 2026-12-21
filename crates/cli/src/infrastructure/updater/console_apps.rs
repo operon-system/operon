@@ -73,7 +73,9 @@ pub fn write_installed_app_meta(
         channel: channel.to_string(),
     };
     let bytes = serde_json::to_vec_pretty(&meta).map_err(std::io::Error::other)?;
-    std::fs::write(meta_path, bytes)
+    let tmp_path = meta_path.with_extension("json.tmp");
+    std::fs::write(&tmp_path, bytes)?;
+    std::fs::rename(&tmp_path, meta_path)
 }
 
 pub fn validate_release_channel(channel: &str) -> Result<(), Box<dyn std::error::Error>> {

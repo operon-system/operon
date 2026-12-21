@@ -60,7 +60,7 @@ pub type PendingRequestMap = Arc<Mutex<HashMap<u64, oneshot::Sender<Result<Value
 
 pub struct CdpConnection {
     next_id: AtomicU64,
-    outbound_tx: mpsc::UnboundedSender<Message>,
+    outbound_tx: mpsc::Sender<Message>,
     pending_requests: PendingRequestMap,
     event_tx: broadcast::Sender<(String, Value)>,
 }
@@ -474,19 +474,27 @@ impl CdpConnection {
             .map_err(|e| format!("Failed to connect to CDP WebSocket {}: {}", ws_url, e))?;
 
         let (mut write, mut read) = ws_stream.split();
-        let (outbound_tx, mut outbound_rx) = mpsc::unbounded_channel::<Message>();
+        let (outbound_tx, mut outbound_rx) = mpsc::channel::<Message>(256);
+        let close_notify = Arc::new(tokio::sync::Notify::new());
         let (event_tx, _) = broadcast::channel::<(String, Value)>(256);
         let pending = Arc::new(Mutex::new(HashMap::<
             u64,
             oneshot::Sender<Result<Value, String>>,
         >::new()));
 
-        // Outbound pump
+        // Outbound pump (stops promptly when inbound pump exits or channel closes)
+        let close_wait = Arc::clone(&close_notify);
         tokio::spawn(async move {
-            while let Some(msg) = outbound_rx.recv().await {
-                if let Err(e) = write.send(msg).await {
-                    warn!("CDP WebSocket outbound send error: {}", e);
-                    break;
+            loop {
+                tokio::select! {
+                    _ = close_wait.notified() => break,
+                    maybe_msg = outbound_rx.recv() => {
+                        let Some(msg) = maybe_msg else { break };
+                        if let Err(e) = write.send(msg).await {
+                            warn!("CDP WebSocket outbound send error: {}", e);
+                            break;
+                        }
+                    }
                 }
             }
         });
@@ -494,6 +502,7 @@ impl CdpConnection {
         // Inbound pump
         let pending_reader = Arc::clone(&pending);
         let event_tx_reader = event_tx.clone();
+        let close_signal = Arc::clone(&close_notify);
         tokio::spawn(async move {
             while let Some(msg_res) = read.next().await {
                 match msg_res {
@@ -535,6 +544,7 @@ impl CdpConnection {
                     _ => {}
                 }
             }
+            close_signal.notify_waiters();
             pending_reader.lock().await.clear();
         });
 
@@ -548,12 +558,12 @@ impl CdpConnection {
 
     /// Sends a graceful WebSocket Close frame to the remote Chromium target.
     pub fn close(&self) {
-        let _ = self.outbound_tx.send(Message::Close(None));
+        let _ = self.outbound_tx.try_send(Message::Close(None));
     }
 
     #[cfg(test)]
     pub(crate) fn dummy_for_test() -> Arc<Self> {
-        let (outbound_tx, _outbound_rx) = mpsc::unbounded_channel();
+        let (outbound_tx, _outbound_rx) = mpsc::channel(256);
         let (event_tx, _) = broadcast::channel(8);
         Arc::new(Self {
             next_id: AtomicU64::new(1),
@@ -577,12 +587,6 @@ impl CdpConnection {
                 }
                 if let Ok(mut map) = self.map.try_lock() {
                     map.remove(&self.id);
-                } else {
-                    let map = Arc::clone(self.map);
-                    let id = self.id;
-                    tokio::spawn(async move {
-                        map.lock().await.remove(&id);
-                    });
                 }
             }
         }
@@ -607,7 +611,7 @@ impl CdpConnection {
             armed: true,
         };
 
-        if let Err(e) = self.outbound_tx.send(Message::Text(req_json.into())) {
+        if let Err(e) = self.outbound_tx.send(Message::Text(req_json.into())).await {
             cleanup.armed = false;
             self.pending_requests.lock().await.remove(&id);
             return Err(format!("Failed to enqueue CDP message: {}", e));

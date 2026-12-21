@@ -1,4 +1,4 @@
-use std::io::Cursor;
+use std::io::{Cursor, Read};
 use std::path::{Path, PathBuf};
 
 use super::console_apps::{
@@ -6,6 +6,7 @@ use super::console_apps::{
     download_verified_artifact, fetch_console_manifest, read_installed_app_meta,
     write_installed_app_meta,
 };
+use super::types::MAX_EXTRACT_BYTES;
 
 pub fn web_app_dir() -> PathBuf {
     crate::config::canonical_dir().join("apps").join("web")
@@ -55,8 +56,9 @@ pub fn extract_web_bundle(zip_bytes: &[u8], target_dir: &Path) -> Result<(), Str
         let mut archive =
             zip::ZipArchive::new(cursor).map_err(|e| format!("Invalid web zip: {e}"))?;
 
+        let mut total_written: u64 = 0;
         for i in 0..archive.len() {
-            let mut entry = archive
+            let entry = archive
                 .by_index(i)
                 .map_err(|e| format!("Failed reading web zip entry: {e}"))?;
             let Some(rel_path) = entry.enclosed_name().map(|p| p.to_path_buf()) else {
@@ -78,8 +80,16 @@ pub fn extract_web_bundle(zip_bytes: &[u8], target_dir: &Path) -> Result<(), Str
                 }
                 let mut out_file = std::fs::File::create(&out_path)
                     .map_err(|e| format!("Failed writing '{}': {e}", rel_path.display()))?;
-                std::io::copy(&mut entry, &mut out_file)
-                    .map_err(|e| format!("Failed copying '{}': {e}", rel_path.display()))?;
+                let remaining = MAX_EXTRACT_BYTES.saturating_sub(total_written);
+                let copied =
+                    std::io::copy(&mut entry.take(remaining.saturating_add(1)), &mut out_file)
+                        .map_err(|e| format!("Failed copying '{}': {e}", rel_path.display()))?;
+                total_written = total_written.saturating_add(copied);
+                if total_written > MAX_EXTRACT_BYTES {
+                    return Err(format!(
+                        "Web bundle exceeds decompressed size limit ({MAX_EXTRACT_BYTES} bytes)"
+                    ));
+                }
             }
         }
 
@@ -130,8 +140,16 @@ pub async fn install_or_update_web(
 
     let artifact = find_web_artifact(&manifest)?;
     let zip_bytes = download_verified_artifact(artifact).await?;
-    extract_web_bundle(&zip_bytes, &dist)?;
-    write_installed_app_meta(&web_meta_path(), &latest_version, channel)?;
+    let dist_target = dist.clone();
+    let version_owned = latest_version.clone();
+    let channel_owned = channel.to_string();
+    tokio::task::spawn_blocking(move || -> Result<(), String> {
+        extract_web_bundle(&zip_bytes, &dist_target)?;
+        write_installed_app_meta(&web_meta_path(), &version_owned, &channel_owned)
+            .map_err(|e| e.to_string())?;
+        Ok(())
+    })
+    .await??;
 
     Ok(AppInstallOutcome::Installed {
         version: latest_version,

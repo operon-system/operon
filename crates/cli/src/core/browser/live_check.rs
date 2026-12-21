@@ -530,34 +530,63 @@ async fn inspect_url_via_cdp(
     let inspect_res = async {
         let (_, page_ws_url) =
             CdpConnection::resolve_page_ws_url(debugging_port, Some(&target_id)).await?;
+        let conn = CdpConnection::connect(&page_ws_url).await?;
 
-        // Wait up to 12 seconds for redirects and DOM readiness.
-        for _ in 0..40 {
-            let ready = CdpConnection::evaluate_page_isolated(
-                &page_ws_url,
-                "({ ready: document.readyState, href: location.href })",
-                2_000,
-            )
-            .await;
-            if let Ok(val) = ready {
-                let state = val.get("ready").and_then(|v| v.as_str()).unwrap_or("");
-                let href = val.get("href").and_then(|v| v.as_str()).unwrap_or("");
-                if (state == "interactive" || state == "complete")
-                    && !href.is_empty()
-                    && href != "about:blank"
+        let eval_res = async {
+            // Reuse a single WebSocket for readiness polling and final DOM inspection.
+            for _ in 0..40 {
+                let ready = tokio::time::timeout(
+                    std::time::Duration::from_millis(2_000),
+                    conn.send_command(
+                        "Runtime.evaluate",
+                        json!({
+                            "expression": "({ ready: document.readyState, href: location.href })",
+                            "returnByValue": true,
+                        }),
+                    ),
+                )
+                .await;
+                if let Ok(Ok(res)) = ready
+                    && let Some(val) = res.pointer("/result/value")
                 {
-                    break;
+                    let state = val.get("ready").and_then(|v| v.as_str()).unwrap_or("");
+                    let href = val.get("href").and_then(|v| v.as_str()).unwrap_or("");
+                    if (state == "interactive" || state == "complete")
+                        && !href.is_empty()
+                        && href != "about:blank"
+                    {
+                        break;
+                    }
                 }
+                tokio::time::sleep(std::time::Duration::from_millis(300)).await;
             }
-            tokio::time::sleep(std::time::Duration::from_millis(300)).await;
-        }
-        // Small settle window for JS redirects (e.g., checkpoint/login).
-        tokio::time::sleep(std::time::Duration::from_millis(900)).await;
+            // Small settle window for JS redirects (e.g., checkpoint/login).
+            tokio::time::sleep(std::time::Duration::from_millis(900)).await;
 
-        let raw =
-            CdpConnection::evaluate_page_isolated(&page_ws_url, DOM_INSPECT_SCRIPT, 6_000).await?;
-        serde_json::from_value::<DomCheckSnapshot>(raw)
-            .map_err(|e| format!("Failed to parse DOM inspection payload: {e}"))
+            let res = tokio::time::timeout(
+                std::time::Duration::from_millis(6_000),
+                conn.send_command(
+                    "Runtime.evaluate",
+                    json!({
+                        "expression": DOM_INSPECT_SCRIPT,
+                        "returnByValue": true,
+                        "awaitPromise": true,
+                    }),
+                ),
+            )
+            .await
+            .map_err(|_| "DOM inspection timed out after 6s".to_string())??;
+            let raw = res
+                .pointer("/result/value")
+                .cloned()
+                .ok_or_else(|| "DOM inspection returned empty value".to_string())?;
+            serde_json::from_value::<DomCheckSnapshot>(raw)
+                .map_err(|e| format!("Failed to parse DOM inspection payload: {e}"))
+        }
+        .await;
+
+        conn.close();
+        eval_res
     }
     .await;
 
@@ -610,14 +639,14 @@ fn resolve_requested_targets(req: &LiveCheckRequest) -> Vec<ResolvedTarget> {
     out
 }
 
-fn persist_and_emit(
+async fn save_and_emit_check(
     state: &AppState,
     browser_id: &str,
     workspace_id: &str,
     domain: &str,
     classified: &ClassifiedSession,
     checked_at: &str,
-) -> BrowserSessionCheckRecord {
+) -> Result<BrowserSessionCheckRecord, ApiError> {
     let record = BrowserSessionCheckRecord {
         browser_id: browser_id.to_string(),
         domain: domain.to_string(),
@@ -630,11 +659,8 @@ fn persist_and_emit(
         checked_at: checked_at.to_string(),
     };
 
-    let rec_clone = record.clone();
-    let db = state.db.clone();
-    // Synchronous best-effort persistence via blocking task is handled by caller;
-    // return record here and persist in async wrapper.
-    let _ = (db, rec_clone);
+    // Persist to SQLite before broadcasting SSE so clients never see unpersisted state.
+    save_record(state, &record).await?;
     emit_browser_event(
         state,
         "browser_session_checked",
@@ -645,7 +671,7 @@ fn persist_and_emit(
             "check": record,
         })),
     );
-    record
+    Ok(record)
 }
 
 async fn save_record(state: &AppState, record: &BrowserSessionCheckRecord) -> Result<(), ApiError> {
@@ -718,15 +744,15 @@ pub async fn run_profile_live_check(
                     account_hint: None,
                     detail: "Profile has no cookie database on disk".to_string(),
                 };
-                let rec = persist_and_emit(
+                let rec = save_and_emit_check(
                     state,
                     browser_id,
                     &profile.workspace_id,
                     &target.domain,
                     &classified,
                     &checked_at,
-                );
-                save_record(state, &rec).await?;
+                )
+                .await?;
                 checks.push(rec);
             }
             return Ok(ProfileLiveCheckResult {
@@ -783,15 +809,15 @@ pub async fn run_profile_live_check(
                     detail: "Cookies present on disk (server check not run)".to_string(),
                 },
             };
-            let rec = persist_and_emit(
+            let rec = save_and_emit_check(
                 state,
                 browser_id,
                 &profile.workspace_id,
                 &target.domain,
                 &classified,
                 &checked_at,
-            );
-            save_record(state, &rec).await?;
+            )
+            .await?;
             checks.push(rec);
         }
         return Ok(ProfileLiveCheckResult {
@@ -883,15 +909,15 @@ pub async fn run_profile_live_check(
                 }
             };
 
-            let rec = persist_and_emit(
+            let rec = save_and_emit_check(
                 state,
                 browser_id,
                 &profile.workspace_id,
                 &target.domain,
                 &classified,
                 &checked_at,
-            );
-            save_record(state, &rec).await?;
+            )
+            .await?;
             checks.push(rec);
         }
 
@@ -939,10 +965,50 @@ pub async fn run_batch_live_check(
         }));
     }
 
-    let mut results = Vec::new();
-    for handle in handles {
-        if let Ok(Ok(res)) = handle.await {
-            results.push(res);
+    let mut results = Vec::with_capacity(handles.len());
+    for (id, handle) in req.ids.iter().zip(handles) {
+        match handle.await {
+            Ok(Ok(res)) => results.push(res),
+            Ok(Err(err)) => {
+                tracing::warn!("Batch live-check failed for profile '{}': {}", id, err);
+                results.push(ProfileLiveCheckResult {
+                    browser_id: id.clone(),
+                    browser_name: id.clone(),
+                    checks: vec![BrowserSessionCheckRecord {
+                        browser_id: id.clone(),
+                        domain: "batch".to_string(),
+                        status_code: STATUS_CHECK_ERROR,
+                        status: "check_error".to_string(),
+                        platform_code: "BATCH_ERROR".to_string(),
+                        checkpoint_id: None,
+                        account_hint: None,
+                        detail: Some(err.to_string()),
+                        checked_at: chrono::Utc::now().to_rfc3339(),
+                    }],
+                });
+            }
+            Err(join_err) => {
+                tracing::warn!(
+                    "Batch live-check task panicked for profile '{}': {}",
+                    id,
+                    join_err
+                );
+                results.push(ProfileLiveCheckResult {
+                    browser_id: id.clone(),
+                    browser_name: id.clone(),
+                    checks: vec![BrowserSessionCheckRecord {
+                        browser_id: id.clone(),
+                        domain: "batch".to_string(),
+                        status_code: STATUS_CHECK_ERROR,
+                        status: "check_error".to_string(),
+                        platform_code: "BATCH_PANIC".to_string(),
+                        checkpoint_id: None,
+                        account_hint: None,
+                        detail: Some(join_err.to_string()),
+                        checked_at: chrono::Utc::now().to_rfc3339(),
+                    }],
+                });
+            }
         }
     }
     Ok(results)

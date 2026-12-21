@@ -3,10 +3,8 @@ use std::io::{Cursor, Read};
 use std::path::Path;
 
 use super::cache::get_cached_update;
-use super::client::{
-    check_and_save_latest_version, fetch_bytes_with_fallback, fetch_bytes_with_progress,
-};
-use super::types::{GITHUB_REPO, UpdateInfo};
+use super::client::fetch_latest_cli_release;
+use super::types::{GITHUB_REPO, MAX_EXTRACT_BYTES, UpdateInfo};
 
 /// Update Operon CLI, Operon Desktop, and/or standalone Web Console from GitHub Releases.
 pub async fn run_update(
@@ -100,13 +98,13 @@ async fn run_cli_update(yes: bool) -> Result<(), Box<dyn std::error::Error>> {
     ));
 
     let current = env!("CARGO_PKG_VERSION");
-    let info = match check_and_save_latest_version().await {
-        Ok(info) => {
+    let (info, prefetched_release) = match fetch_latest_cli_release().await {
+        Ok((info, rel)) => {
             sp.finish(format!(
                 "Checked GitHub release channel (latest: v{})",
                 info.latest_version
             ));
-            info
+            (info, Some(rel))
         }
         Err(e) => {
             sp.clear();
@@ -115,7 +113,7 @@ async fn run_cli_update(yes: bool) -> Result<(), Box<dyn std::error::Error>> {
                 e
             ));
             if let Some(cached) = get_cached_update() {
-                cached
+                (cached, None)
             } else {
                 return Err(format!("Unable to determine latest version: {}", e).into());
             }
@@ -185,8 +183,8 @@ async fn run_cli_update(yes: bool) -> Result<(), Box<dyn std::error::Error>> {
         }
     }
 
-    // 2. Perform native in-place self-update
-    perform_in_place_self_update(&info, &current_exe).await?;
+    // 2. Perform native in-place self-update (reusing already fetched release JSON)
+    perform_in_place_self_update(&info, &current_exe, prefetched_release).await?;
 
     if gateway_was_reachable {
         let should_restart = if yes {
@@ -212,7 +210,10 @@ async fn run_cli_update(yes: bool) -> Result<(), Box<dyn std::error::Error>> {
 async fn perform_in_place_self_update(
     info: &UpdateInfo,
     current_exe: &Path,
+    prefetched_release: Option<serde_json::Value>,
 ) -> Result<(), Box<dyn std::error::Error>> {
+    use super::client::{fetch_bytes_with_fallback, fetch_bytes_with_progress};
+
     println!();
     println!("Initiating in-place self-update...");
     println!("  Current version   : v{}", info.current_version);
@@ -220,17 +221,14 @@ async fn perform_in_place_self_update(
     println!("  Target executable : {}", current_exe.display());
     println!();
 
-    let url = format!(
-        "https://api.github.com/repos/{}/releases/latest",
-        GITHUB_REPO
-    );
-    let release_bytes = fetch_bytes_with_fallback(&url, 30).await?;
-
-    let release_json: serde_json::Value = serde_json::from_slice(&release_bytes)?;
+    let release_json = match prefetched_release {
+        Some(rel) => rel,
+        None => fetch_latest_cli_release().await?.1,
+    };
     let assets = release_json
         .get("assets")
         .and_then(|v| v.as_array())
-        .ok_or("No assets found in latest GitHub release")?;
+        .ok_or("No assets found in selected CLI GitHub release")?;
 
     // Determine target platform asset patterns
     let os = std::env::consts::OS;
@@ -340,61 +338,64 @@ async fn perform_in_place_self_update(
     )?;
     crate::ui::prompt::clack_step_ok("Verified SHA256 checksum: \x1b[38;2;34;197;94mMATCH\x1b[0m");
 
-    // Extract binary in-memory from archive if needed
-    let binary_bytes = if asset_name.ends_with(".zip") {
-        println!(
-            "{} Extracting binary from ZIP archive in-memory...",
-            crate::ui::badge_step("EXTRACT")
-        );
-        let cursor = Cursor::new(&downloaded_bytes);
-        let mut archive = zip::ZipArchive::new(cursor)?;
-        let mut extracted: Option<Vec<u8>> = None;
-
-        for i in 0..archive.len() {
-            let mut file = archive.by_index(i)?;
-            let file_name = file.name()?.to_string();
-            if file_name.ends_with("opn.exe")
-                || file_name.ends_with("opn")
-                || file_name.ends_with("operon.exe")
-                || file_name.ends_with("operon")
-            {
-                let mut buf = Vec::new();
-                file.read_to_end(&mut buf)?;
-                extracted = Some(buf);
-                break;
+    // Extract binary in-memory from archive with size caps inside spawn_blocking
+    let asset_name_owned = asset_name.clone();
+    let binary_bytes = tokio::task::spawn_blocking(move || -> Result<Vec<u8>, String> {
+        if asset_name_owned.ends_with(".zip") {
+            let cursor = Cursor::new(&downloaded_bytes);
+            let mut archive = zip::ZipArchive::new(cursor).map_err(|e| e.to_string())?;
+            for i in 0..archive.len() {
+                let file = archive.by_index(i).map_err(|e| e.to_string())?;
+                let raw_name = file.name().map_err(|e| e.to_string())?.to_string();
+                let base_name = Path::new(&raw_name)
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .unwrap_or("");
+                if matches!(base_name, "opn.exe" | "opn" | "operon.exe" | "operon") {
+                    let mut buf = Vec::new();
+                    file.take(MAX_EXTRACT_BYTES + 1)
+                        .read_to_end(&mut buf)
+                        .map_err(|e| e.to_string())?;
+                    if buf.len() as u64 > MAX_EXTRACT_BYTES {
+                        return Err(format!(
+                            "Extracted binary exceeds size limit ({MAX_EXTRACT_BYTES} bytes)"
+                        ));
+                    }
+                    return Ok(buf);
+                }
             }
-        }
-        extracted.ok_or("Failed to locate 'opn' executable inside the downloaded ZIP archive")?
-    } else if asset_name.ends_with(".tar.gz") {
-        println!(
-            "{} Extracting binary from Tarball archive in-memory...",
-            crate::ui::badge_step("EXTRACT")
-        );
-        let cursor = Cursor::new(&downloaded_bytes);
-        let gz_decoder = flate2::read::GzDecoder::new(cursor);
-        let mut tar_archive = tar::Archive::new(gz_decoder);
-        let mut extracted: Option<Vec<u8>> = None;
-
-        for entry in tar_archive.entries()? {
-            let mut entry = entry?;
-            let path = entry.path()?.to_string_lossy().to_string();
-            if path.ends_with("opn")
-                || path.ends_with("opn.exe")
-                || path.ends_with("operon")
-                || path.ends_with("operon.exe")
-            {
-                let mut buf = Vec::new();
-                entry.read_to_end(&mut buf)?;
-                extracted = Some(buf);
-                break;
+            Err("Failed to locate 'opn' executable inside the downloaded ZIP archive".to_string())
+        } else if asset_name_owned.ends_with(".tar.gz") {
+            let cursor = Cursor::new(&downloaded_bytes);
+            let gz_decoder = flate2::read::GzDecoder::new(cursor);
+            let mut tar_archive = tar::Archive::new(gz_decoder);
+            for entry_res in tar_archive.entries().map_err(|e| e.to_string())? {
+                let entry = entry_res.map_err(|e| e.to_string())?;
+                let path = entry.path().map_err(|e| e.to_string())?;
+                let base_name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
+                if matches!(base_name, "opn" | "opn.exe" | "operon" | "operon.exe") {
+                    let mut buf = Vec::new();
+                    entry
+                        .take(MAX_EXTRACT_BYTES + 1)
+                        .read_to_end(&mut buf)
+                        .map_err(|e| e.to_string())?;
+                    if buf.len() as u64 > MAX_EXTRACT_BYTES {
+                        return Err(format!(
+                            "Extracted binary exceeds size limit ({MAX_EXTRACT_BYTES} bytes)"
+                        ));
+                    }
+                    return Ok(buf);
+                }
             }
+            Err(
+                "Failed to locate 'opn' executable inside the downloaded tarball archive"
+                    .to_string(),
+            )
+        } else {
+            Ok(downloaded_bytes)
         }
-        extracted
-            .ok_or("Failed to locate 'opn' executable inside the downloaded tarball archive")?
-    } else {
-        // Direct raw binary
-        downloaded_bytes.to_vec()
-    };
+    })
+    .await??;
 
     // Swap primary binary (`opn`) in-place
     println!(
@@ -407,18 +408,22 @@ async fn perform_in_place_self_update(
         .parent()
         .map(|p| p.join(bin_name))
         .unwrap_or_else(|| current_exe.to_path_buf());
+    let target_swap = target_primary.clone();
+    tokio::task::spawn_blocking(move || -> Result<(), String> {
+        atomic_swap_binary(&target_swap, &binary_bytes).map_err(|e| e.to_string())?;
+        remove_legacy_operon_binary(target_swap.parent());
 
-    atomic_swap_binary(&target_primary, &binary_bytes)?;
-    remove_legacy_operon_binary(target_primary.parent());
-
-    let ssot_bin = crate::config::canonical_dir().join("bin");
-    if ssot_bin.exists() {
-        let candidate = ssot_bin.join(bin_name);
-        if candidate != target_primary {
-            let _ = atomic_swap_binary(&candidate, &binary_bytes);
-            remove_legacy_operon_binary(Some(&ssot_bin));
+        let ssot_bin = crate::config::canonical_dir().join("bin");
+        if ssot_bin.exists() {
+            let candidate = ssot_bin.join(bin_name);
+            if candidate != target_swap {
+                let _ = atomic_swap_binary(&candidate, &binary_bytes);
+                remove_legacy_operon_binary(Some(&ssot_bin));
+            }
         }
-    }
+        Ok(())
+    })
+    .await??;
 
     println!();
     println!("CLI update completed successfully.");
@@ -522,9 +527,16 @@ pub(super) fn verify_binary_sha256(
     if let Some(text) = checksum_text {
         for line in text.lines() {
             let parts: Vec<&str> = line.split_whitespace().collect();
-            if parts.len() >= 2 && parts[1].contains(asset_name) {
-                expected_hash = Some(parts[0].trim());
-                break;
+            if parts.len() >= 2 {
+                let candidate = parts[1].trim_start_matches('*');
+                let base_name = Path::new(candidate)
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .unwrap_or(candidate);
+                if base_name == asset_name {
+                    expected_hash = Some(parts[0].trim());
+                    break;
+                }
             }
         }
     }
@@ -587,6 +599,24 @@ mod tests {
                 "operon-linux-x64",
                 payload,
                 Some(&format!("{valid_digest}  operon-linux-x64\n")),
+                None
+            )
+            .is_ok()
+        );
+        assert!(
+            verify_binary_sha256(
+                "operon-linux-x64",
+                payload,
+                Some(&format!("{valid_digest}  operon-linux-x64.sig\n")),
+                None
+            )
+            .is_err()
+        );
+        assert!(
+            verify_binary_sha256(
+                "operon-linux-x64",
+                payload,
+                Some(&format!("{valid_digest}  *operon-linux-x64\n")),
                 None
             )
             .is_ok()
