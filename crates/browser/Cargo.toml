@@ -27,7 +27,7 @@ serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.151"
 anyhow = "1.0"
 tracing = "0.1.44"
-sysinfo = "0.39.6"
+sysinfo = "0.40.5"
 utoipa = { version = "6.0.0", optional = true }
 command-group = { version = "5.0", features = ["with-tokio"] }
 sha2 = "0.10"

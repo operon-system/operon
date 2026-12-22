@@ -361,7 +361,10 @@ impl BrowserManager {
 
         // 2. Sysinfo sweeps orphaned leftover processes at startup or after crash on the blocking pool
         let _ = tokio::task::spawn_blocking(move || {
-            let mut sys = System::new();
+            let Ok(mut sys) = System::new() else {
+                tracing::warn!("Failed to initialize sysinfo::System for orphan process sweep");
+                return;
+            };
             sys.refresh_processes(sysinfo::ProcessesToUpdate::All, true);
             for (pid, process) in sys.processes() {
                 let p_name = process.name().to_string_lossy().to_lowercase();

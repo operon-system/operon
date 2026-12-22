@@ -32,7 +32,9 @@ async fn check_live_pids(candidate_pids: Vec<sysinfo::Pid>) -> std::collections:
         return std::collections::HashSet::new();
     }
     tokio::task::spawn_blocking(move || {
-        let mut sys = sysinfo::System::new();
+        let Ok(mut sys) = sysinfo::System::new() else {
+            return std::collections::HashSet::new();
+        };
         sys.refresh_processes(sysinfo::ProcessesToUpdate::Some(&candidate_pids), false);
         candidate_pids
             .into_iter()

@@ -156,29 +156,33 @@ async fn stop_gateway_inner(force: bool) -> Result<Vec<u32>, Box<dyn std::error:
     let pid_file = get_pid_file_path(&config.data_dir);
     let pid_to_kill = read_pid_file(&pid_file);
 
-    let mut sys = sysinfo::System::new_all();
-    sys.refresh_all();
-
-    let current_pid = std::process::id();
     let mut found_pids = Vec::new();
     if let Some(p) = pid_to_kill {
         found_pids.push(p);
     }
 
-    for (p, proc) in sys.processes() {
-        let p_u32 = p.as_u32();
-        if p_u32 == current_pid {
-            continue;
-        }
-        let name = proc.name().to_string_lossy();
-        if is_valid_gateway_name(&name) {
-            let args: Vec<String> = proc
-                .cmd()
-                .iter()
-                .map(|s| s.to_string_lossy().to_string())
-                .collect();
-            if is_gateway_start_cmd(&args) && !found_pids.contains(&p_u32) {
-                found_pids.push(p_u32);
+    let sys = sysinfo::System::new_all().ok().map(|mut s| {
+        s.refresh_all();
+        s
+    });
+
+    if let Some(ref sys) = sys {
+        let current_pid = std::process::id();
+        for (p, proc) in sys.processes() {
+            let p_u32 = p.as_u32();
+            if p_u32 == current_pid {
+                continue;
+            }
+            let name = proc.name().to_string_lossy();
+            if is_valid_gateway_name(&name) {
+                let args: Vec<String> = proc
+                    .cmd()
+                    .iter()
+                    .map(|s| s.to_string_lossy().to_string())
+                    .collect();
+                if is_gateway_start_cmd(&args) && !found_pids.contains(&p_u32) {
+                    found_pids.push(p_u32);
+                }
             }
         }
     }
@@ -214,7 +218,7 @@ async fn stop_gateway_inner(force: bool) -> Result<Vec<u32>, Box<dyn std::error:
     let mut terminated_pids = Vec::new();
     for &pid in &found_pids {
         let sys_pid = sysinfo::Pid::from(pid as usize);
-        let Some(proc) = sys.process(sys_pid) else {
+        let Some(proc) = sys.as_ref().and_then(|s| s.process(sys_pid)) else {
             tracing::warn!(
                 "Stale PID {} detected (process not found in system table). Skipping kill.",
                 pid

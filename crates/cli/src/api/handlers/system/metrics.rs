@@ -7,15 +7,19 @@ use super::types::{
 };
 
 fn sample_cpu_and_memory() -> (f32, u64, u64) {
-    static METRICS_SYSTEM: OnceLock<Mutex<System>> = OnceLock::new();
+    static METRICS_SYSTEM: OnceLock<Mutex<Option<System>>> = OnceLock::new();
     let lock = METRICS_SYSTEM.get_or_init(|| {
-        let mut sys = System::new();
-        sys.refresh_cpu_all();
-        sys.refresh_memory();
+        let sys = System::new().ok().map(|mut s| {
+            s.refresh_cpu_all();
+            s.refresh_memory();
+            s
+        });
         Mutex::new(sys)
     });
 
-    if let Ok(mut sys) = lock.lock() {
+    if let Ok(mut guard) = lock.lock()
+        && let Some(sys) = guard.as_mut()
+    {
         sys.refresh_cpu_all();
         sys.refresh_memory();
         return (
@@ -62,14 +66,18 @@ pub async fn get_metrics() -> impl IntoResponse {
 }
 
 pub(crate) fn collect_machine_info() -> MachineInfo {
-    let mut sys = System::new();
-    sys.refresh_cpu_all();
-    sys.refresh_memory();
+    let (total_memory, cpu_threads) = if let Ok(mut sys) = System::new() {
+        sys.refresh_cpu_all();
+        sys.refresh_memory();
+        (sys.total_memory(), sys.cpus().len().max(1))
+    } else {
+        (0, 1)
+    };
 
     let hostname = std::env::var("COMPUTERNAME")
         .or_else(|_| std::env::var("HOSTNAME"))
         .unwrap_or_else(|_| "unknown".to_string());
-    let os = System::name().unwrap_or_else(|| std::env::consts::OS.to_string());
+    let os = System::name().unwrap_or_else(|_| std::env::consts::OS.to_string());
     let os_version = System::os_version().unwrap_or_default();
     let cpu_arch = {
         let arch = System::cpu_arch();
@@ -79,8 +87,6 @@ pub(crate) fn collect_machine_info() -> MachineInfo {
             arch
         }
     };
-    let total_memory = sys.total_memory();
-    let cpu_threads = sys.cpus().len().max(1);
     let cpu_cores = sysinfo::System::physical_core_count()
         .unwrap_or(cpu_threads)
         .max(1);
@@ -157,7 +163,7 @@ mod tests {
     fn collect_machine_info_populates_logical_cpu_threads() {
         let info = collect_machine_info();
         assert!(info.cpu_threads >= 1);
-        if let Some(physical) = sysinfo::System::physical_core_count() {
+        if let Ok(physical) = sysinfo::System::physical_core_count() {
             assert!(
                 info.cpu_threads >= physical,
                 "expected logical threads ({}) >= physical cores ({physical})",

@@ -107,7 +107,7 @@ pub fn is_pid_alive_and_browser(sys: &System, pid: u32) -> bool {
 /// Checks a single OS PID on Tokio's blocking pool without scanning unrelated processes.
 pub async fn lookup_live_process_name_async(pid: u32) -> Option<String> {
     tokio::task::spawn_blocking(move || {
-        let mut sys = System::new();
+        let mut sys = System::new().ok()?;
         let sys_pid = sysinfo::Pid::from_u32(pid);
         sys.refresh_processes(sysinfo::ProcessesToUpdate::Some(&[sys_pid]), false);
         sys.process(sys_pid)
@@ -126,7 +126,9 @@ pub fn list_sessions(base_dir: &Path, auto_prune: bool) -> Vec<BrowserSession> {
         return Vec::new();
     }
 
-    let mut sys = System::new();
+    let Ok(mut sys) = System::new() else {
+        return Vec::new();
+    };
     sys.refresh_processes(sysinfo::ProcessesToUpdate::All, true);
 
     let mut active = Vec::new();
@@ -282,7 +284,7 @@ mod tests {
 
     #[test]
     fn test_is_pid_alive_current_process() {
-        let mut sys = System::new_all();
+        let mut sys = System::new_all().expect("sysinfo::System::new_all");
         sys.refresh_all();
         sys.refresh_processes(sysinfo::ProcessesToUpdate::All, true);
         let current_pid = std::process::id();

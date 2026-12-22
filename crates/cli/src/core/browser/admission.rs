@@ -13,14 +13,16 @@ pub struct AdmissionState {
     queue_gate: Mutex<()>,
     last_launch: Mutex<Option<Instant>>,
     pending_launches: Arc<AtomicU32>,
-    sys: Arc<std::sync::Mutex<sysinfo::System>>,
+    sys: Arc<std::sync::Mutex<Option<sysinfo::System>>>,
 }
 
 impl AdmissionState {
     pub fn new() -> Self {
-        let mut sys = sysinfo::System::new();
-        sys.refresh_memory();
-        sys.refresh_cpu_all();
+        let sys = sysinfo::System::new().ok().map(|mut s| {
+            s.refresh_memory();
+            s.refresh_cpu_all();
+            s
+        });
         Self {
             queue_gate: Mutex::new(()),
             last_launch: Mutex::new(None),
@@ -39,7 +41,9 @@ impl AdmissionState {
         }
         let sys_arc = Arc::clone(&self.sys);
         tokio::task::spawn_blocking(move || {
-            if let Ok(mut sys) = sys_arc.lock() {
+            if let Ok(mut guard) = sys_arc.lock()
+                && let Some(sys) = guard.as_mut()
+            {
                 sys.refresh_memory();
                 sys.refresh_cpu_all();
                 let host_threads = sys.cpus().len().max(1);

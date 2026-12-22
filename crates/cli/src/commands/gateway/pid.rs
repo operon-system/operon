@@ -30,7 +30,7 @@ pub fn is_gateway_start_cmd(args: &[String]) -> bool {
 }
 
 fn lookup_process_name(pid: u32) -> Option<String> {
-    let mut sys = sysinfo::System::new();
+    let mut sys = sysinfo::System::new().ok()?;
     let sys_pid = sysinfo::Pid::from(pid as usize);
     sys.refresh_processes(sysinfo::ProcessesToUpdate::Some(&[sys_pid]), true);
     sys.process(sys_pid)
@@ -87,14 +87,15 @@ pub(super) async fn wait_for_gateway_stopped(pids: &[u32], host: &str, port: u16
         let stopped = tokio::task::spawn_blocking(move || {
             let any_alive = if pids_owned.is_empty() {
                 false
-            } else {
-                let mut sys = sysinfo::System::new();
+            } else if let Ok(mut sys) = sysinfo::System::new() {
                 let sys_pids: Vec<sysinfo::Pid> = pids_owned
                     .iter()
                     .map(|&p| sysinfo::Pid::from(p as usize))
                     .collect();
                 sys.refresh_processes(sysinfo::ProcessesToUpdate::Some(&sys_pids), false);
                 sys_pids.iter().any(|sp| sys.process(*sp).is_some())
+            } else {
+                false
             };
             !any_alive && is_port_free(&host_owned, port)
         })
