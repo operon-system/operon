@@ -495,8 +495,11 @@ pub async fn run_server(
     std::fs::rename(&pid_tmp, &pid_file_path)?;
 
     let gateway_token = crate::core::gateway_auth::generate_gateway_token();
-    let token_file_path =
-        crate::core::gateway_auth::write_gateway_token_file(&config.data_dir, &gateway_token)?;
+    let token_root = crate::core::gateway_auth::resolve_token_file_root(&config.data_dir);
+    let token_file_path = crate::core::gateway_auth::write_gateway_token_file(
+        &token_root.to_string_lossy(),
+        &gateway_token,
+    )?;
     info!(
         "Loopback auth token written to {}",
         token_file_path.display()

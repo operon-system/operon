@@ -59,6 +59,17 @@ pub fn generate_gateway_token() -> String {
     )
 }
 
+/// Resolves the root directory where `gateway/gateway.token` should be stored.
+/// Uses `$DATA_DIR` or explicit non-default `--data-dir`, otherwise `~/.operon` (SSOT).
+pub fn resolve_token_file_root(data_dir: &str) -> PathBuf {
+    let default_data_dir = crate::config::canonical_ssot_dir().join(crate::constants::DIR_DATA);
+    if Path::new(data_dir) == default_data_dir {
+        canonical_token_file_root()
+    } else {
+        PathBuf::from(data_dir)
+    }
+}
+
 /// Writes the ephemeral gateway token file under `<data_dir>/gateway/gateway.token`,
 /// enforcing `0600` permissions on Unix.
 pub fn write_gateway_token_file(data_dir: &str, token: &str) -> std::io::Result<PathBuf> {
@@ -165,5 +176,18 @@ mod tests {
         assert_eq!(written_path, expected_path);
         assert!(expected_path.is_file());
         assert_eq!(read_gateway_token_from_root(&tmp.0).as_deref(), Some(token));
+    }
+
+    #[test]
+    fn resolve_token_file_root_uses_ssot_for_default_data_dir_and_keeps_custom_dir() {
+        let ssot = crate::config::canonical_ssot_dir();
+        let default_data_dir = ssot.join(crate::constants::DIR_DATA);
+        assert_eq!(
+            resolve_token_file_root(&default_data_dir.to_string_lossy()),
+            canonical_token_file_root()
+        );
+
+        let custom = std::env::temp_dir().join("operon-custom-instance");
+        assert_eq!(resolve_token_file_root(&custom.to_string_lossy()), custom);
     }
 }
