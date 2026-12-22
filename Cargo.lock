@@ -233,7 +233,7 @@ name = "browser"
 version = "0.1.0"
 dependencies = [
  "anyhow",
- "base64 0.22.1",
+ "base64 0.23.1",
  "command-group",
  "futures",
  "hex",
@@ -1491,7 +1491,7 @@ version = "0.1.0"
 dependencies = [
  "aes-gcm",
  "axum",
- "base64 0.22.1",
+ "base64 0.23.1",
  "browser",
  "chrono",
  "clap",
