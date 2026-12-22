@@ -44,6 +44,7 @@ pub mod endpoints {
     pub const DEFAULT_HOST: &str = "127.0.0.1";
     pub const DEFAULT_UPDATE_CHANNEL: &str = "stable";
     pub const GITHUB_REPO: &str = "operon-system/operon";
+    pub const CONSOLE_GITHUB_REPO: &str = "operon-system/console";
 }
 
 pub mod paths {

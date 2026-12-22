@@ -3,10 +3,11 @@ use sha2::Digest;
 use std::path::{Path, PathBuf};
 
 use super::client::fetch_bytes_with_fallback;
-use super::types::{GITHUB_REPO, is_newer_version};
+use super::types::is_newer_version;
+use crate::constants::endpoints::CONSOLE_GITHUB_REPO;
 
 const CONSOLE_LATEST_BASE: &str =
-    "https://raw.githubusercontent.com/operon-system/operon/release-state/updates";
+    "https://raw.githubusercontent.com/operon-system/console/release-state/updates";
 
 #[derive(Debug, Deserialize)]
 struct LatestConsoleManifest {
@@ -128,7 +129,7 @@ pub async fn fetch_console_manifest(
         Err(raw_err) => {
             // Fallback to GitHub Releases API when raw.githubusercontent.com is blocked by ISP or firewall.
             let releases_url =
-                format!("https://api.github.com/repos/{GITHUB_REPO}/releases?per_page=15");
+                format!("https://api.github.com/repos/{CONSOLE_GITHUB_REPO}/releases?per_page=15");
             let releases_bytes =
                 fetch_bytes_with_fallback(&releases_url, 20)
                     .await
@@ -149,7 +150,7 @@ pub async fn fetch_console_manifest(
     }
 
     let manifest_url = format!(
-        "https://github.com/{GITHUB_REPO}/releases/download/console-v{latest_version}/release-manifest.json"
+        "https://github.com/{CONSOLE_GITHUB_REPO}/releases/download/console-v{latest_version}/release-manifest.json"
     );
     let manifest_bytes = fetch_bytes_with_fallback(&manifest_url, 30).await?;
     let manifest: ReleaseManifest = serde_json::from_slice(&manifest_bytes)?;
@@ -177,6 +178,12 @@ pub async fn download_verified_artifact(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn console_feed_targets_console_repository() {
+        assert_eq!(CONSOLE_GITHUB_REPO, "operon-system/console");
+        assert!(CONSOLE_LATEST_BASE.contains(CONSOLE_GITHUB_REPO));
+    }
 
     #[test]
     fn parses_console_release_fallback_by_channel() {
