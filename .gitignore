@@ -20,9 +20,10 @@ node_modules/
 .env.*
 !.env.example
 
-# Antigravity agent skills (track skills.json pointer only)
+# Antigravity agent config (track skills.json & environment.json pointers only)
 .agents/*
 !.agents/skills.json
+!.agents/environment.json
 
 # Standalone Excavator Distribution Bucket (Automated CI/CD)
 scoop-bucket/
