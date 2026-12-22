@@ -33,15 +33,35 @@ pub fn get_token_file_path(data_dir: &str) -> PathBuf {
         .join(crate::constants::FILE_WORKER_TOKEN)
 }
 
-/// Returns `DATA_DIR` when set and non-empty, otherwise `canonical_ssot_dir()` (`~/.operon`).
+/// Returns `DATA_DIR` when set and non-empty, otherwise `~/.operon` (SSOT).
 pub fn canonical_token_file_root() -> PathBuf {
-    if let Ok(data_dir) = std::env::var(crate::constants::ENV_DATA_DIR) {
-        let trimmed = data_dir.trim();
-        if !trimmed.is_empty() {
-            return PathBuf::from(trimmed);
+    crate::config::canonical_ssot_dir()
+}
+
+fn normalize_lexical_path(path: &Path) -> PathBuf {
+    use std::path::Component;
+    let mut normalized = PathBuf::new();
+    for component in path.components() {
+        match component {
+            Component::CurDir => {}
+            Component::ParentDir => {
+                if let Some(Component::Normal(_)) = normalized.components().next_back() {
+                    normalized.pop();
+                } else if !matches!(
+                    normalized.components().next_back(),
+                    Some(Component::RootDir | Component::Prefix(_))
+                ) {
+                    normalized.push(component);
+                }
+            }
+            other => normalized.push(other),
         }
     }
-    crate::config::canonical_ssot_dir()
+    normalized
+}
+
+fn normalize_path_for_compare(path: &Path) -> PathBuf {
+    std::fs::canonicalize(path).unwrap_or_else(|_| normalize_lexical_path(path))
 }
 
 /// Returns `OPERON_GATEWAY_TOKEN` if explicitly configured, or a 256-bit random hex token.
@@ -63,7 +83,9 @@ pub fn generate_gateway_token() -> String {
 /// Uses `$DATA_DIR` or explicit non-default `--data-dir`, otherwise `~/.operon` (SSOT).
 pub fn resolve_token_file_root(data_dir: &str) -> PathBuf {
     let default_data_dir = crate::config::canonical_ssot_dir().join(crate::constants::DIR_DATA);
-    if Path::new(data_dir) == default_data_dir {
+    if normalize_path_for_compare(Path::new(data_dir))
+        == normalize_path_for_compare(&default_data_dir)
+    {
         canonical_token_file_root()
     } else {
         PathBuf::from(data_dir)
@@ -79,12 +101,6 @@ pub fn write_gateway_token_file(data_dir: &str, token: &str) -> std::io::Result<
     }
     crate::core::secrets::write_private_file(&path, format!("{token}\n").as_bytes())?;
     Ok(path)
-}
-
-/// Writes the ephemeral gateway token file under `canonical_token_file_root()`.
-pub fn write_canonical_gateway_token_file(token: &str) -> std::io::Result<PathBuf> {
-    let root = canonical_token_file_root();
-    write_gateway_token_file(&root.to_string_lossy(), token)
 }
 
 /// Reads the gateway token from `<root>/gateway/gateway.token` if present and non-empty.
@@ -185,6 +201,21 @@ mod tests {
         assert_eq!(
             resolve_token_file_root(&default_data_dir.to_string_lossy()),
             canonical_token_file_root()
+        );
+
+        let non_canonical_default = ssot
+            .join(".")
+            .join("tmp")
+            .join("..")
+            .join(crate::constants::DIR_DATA);
+        assert_eq!(
+            resolve_token_file_root(&non_canonical_default.to_string_lossy()),
+            canonical_token_file_root()
+        );
+
+        assert_eq!(
+            normalize_lexical_path(Path::new("/../operon/./data/../data")),
+            PathBuf::from("/operon/data")
         );
 
         let custom = std::env::temp_dir().join("operon-custom-instance");
