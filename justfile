@@ -6,7 +6,7 @@ default:
 
 # Verify toolchain and git submodule state
 check-env:
-    mise doctor
+    @if command -v mise >/dev/null 2>&1; then mise doctor; else echo "mise not installed (using host toolchain):"; rustc --version; node --version; pnpm --version; gitleaks version; docker --version; fi
     git submodule status
 
 # Rust core quality gate (matches .github/workflows/ci.yml)

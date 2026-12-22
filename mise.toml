@@ -1,3 +1,8 @@
+# Optional local version pins. Keep in sync with SSOT files:
+# - Rust: Cargo.toml ([workspace.metadata.ci].rust-toolchain)
+# - Node: console/.node-version
+# - pnpm: console/package.json (packageManager)
+# Cloud VMs can skip mise when compatible host runtimes are preinstalled.
 [tools]
 rust = { version = "1.99.1", components = "clippy,rustfmt" }
 node = "24.16.0"
