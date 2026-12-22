@@ -31,12 +31,15 @@ Use `pnpm ops` at the repository root for an interactive CLI wizard, or run focu
 - **OpenAPI drift (`client.test.ts`):** run `pnpm --dir console -F @operon/sdk run generate:openapi`, export types in `console/packages/sdk/src/types.ts`, and add wrappers in `console/packages/sdk/src/client.ts`.
 - **i18n (`check:i18n`):** ensure every key exists in both `en-US` and `vi-VN` locale JSONs with no duplicates or hardcoded non-key UI strings.
 
-## 3. Daily Release (`docs/RELEASING.vi.md`)
+## 3. Continuous Push & On-Demand Release (`docs/RELEASING.vi.md`)
 
 Operon ships two independent release streams hosted in their own repos: `cli-vX.Y.Z` (Rust CLI/Gateway, operon repo) and `console-vX.Y.Z` (Web/Desktop Console, console repo). GitHub Actions derives versions from tag names — never bump version files manually.
 
+### A. Continuous Push to `main` (Default after every task)
 1. **Verify:** run `just ci-all` and confirm exit code `0`.
-2. **Commit in order:** commit inside `console/` first, then stage the `console` gitlink and root changes in `operon/` (`git -C console status -s` and `git status -s` must both be empty).
+2. **Commit & push in order:** commit and push `console/` to `origin/main` first, then bump the `console` gitlink and root changes in `operon/`, commit, and push `operon/` to `origin/main` (`git -C console status -s` and `git status -s` must both be empty).
+
+### B. Tag & Release (Only when explicitly requested by user)
 3. **Preview & push tags:**
    ```bash
    node scripts/releases.mjs --next all              # dry-run preview
@@ -53,6 +56,7 @@ Operon ships two independent release streams hosted in their own repos: `cli-vX.
 ## 4. Guardrails
 
 - Keep `console` submodule commits ahead of root gitlink commits.
+- Always push verified commits to `origin/main` in every environment; reserve `cli-v*` / `console-v*` tag pushes and manual deploys strictly for explicit user release requests.
 - Respect strict local-only boundaries (`CONSTRAINTS.md`) and domain terms (`GLOSSARY.json`).
 - Keep `console/pnpm-lock.yaml` frozen unless dependencies genuinely change.
 - For memory-constrained VPS hosts only, follow `skills/low-ram-vps/SKILL.md` for serial/throttled flags (`--serial`, `TURBO_CONCURRENCY=1`, `--threads=1`). Keep standard workstations unthrottled.

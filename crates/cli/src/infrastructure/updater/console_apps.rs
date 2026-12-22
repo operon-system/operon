@@ -6,8 +6,25 @@ use super::client::fetch_bytes_with_fallback;
 use super::types::is_newer_version;
 use crate::constants::endpoints::CONSOLE_GITHUB_REPO;
 
-const CONSOLE_LATEST_BASE: &str =
-    "https://raw.githubusercontent.com/operon-system/console/release-state/updates";
+fn console_latest_base() -> String {
+    format!("https://raw.githubusercontent.com/{CONSOLE_GITHUB_REPO}/release-state/updates")
+}
+
+fn console_artifact_url_prefix() -> String {
+    format!("https://github.com/{CONSOLE_GITHUB_REPO}/releases/download/")
+}
+
+pub fn validate_console_artifact_url(url: &str) -> Result<(), String> {
+    let trimmed = url.trim();
+    let prefix = console_artifact_url_prefix();
+    if trimmed.starts_with(&prefix) {
+        Ok(())
+    } else {
+        Err(format!(
+            "Blocked console artifact URL outside {prefix}: {trimmed}"
+        ))
+    }
+}
 
 #[derive(Debug, Deserialize)]
 struct LatestConsoleManifest {
@@ -103,9 +120,19 @@ pub fn parse_console_version_from_releases(bytes: &[u8], channel: &str) -> Resul
     let matched = releases
         .into_iter()
         .find(|r| {
-            !r.draft
-                && r.tag_name.starts_with("console-v")
-                && (channel != "stable" || !r.prerelease)
+            if r.draft || !r.tag_name.starts_with("console-v") {
+                return false;
+            }
+            let ver = r.tag_name.trim_start_matches("console-v").trim();
+            if ver.is_empty() {
+                return false;
+            }
+            match channel {
+                "stable" => !r.prerelease,
+                "beta" => !r.prerelease || !ver.contains("-nightly."),
+                "nightly" => true,
+                _ => false,
+            }
         })
         .ok_or_else(|| format!("No console release found for channel '{channel}'"))?;
 
@@ -123,13 +150,13 @@ pub async fn fetch_console_manifest(
 ) -> Result<RemoteManifestCheck, Box<dyn std::error::Error>> {
     validate_release_channel(channel)?;
 
-    let feed_url = format!("{CONSOLE_LATEST_BASE}/{channel}/latest.json");
+    let feed_url = format!("{}/{channel}/latest.json", console_latest_base());
     let latest_version = match fetch_bytes_with_fallback(&feed_url, 15).await {
         Ok(latest_bytes) => parse_latest_version(&latest_bytes)?,
         Err(raw_err) => {
             // Fallback to GitHub Releases API when raw.githubusercontent.com is blocked by ISP or firewall.
             let releases_url =
-                format!("https://api.github.com/repos/{CONSOLE_GITHUB_REPO}/releases?per_page=15");
+                format!("https://api.github.com/repos/{CONSOLE_GITHUB_REPO}/releases?per_page=30");
             let releases_bytes =
                 fetch_bytes_with_fallback(&releases_url, 20)
                     .await
@@ -163,6 +190,7 @@ pub async fn fetch_console_manifest(
 pub async fn download_verified_artifact(
     artifact: &ReleaseArtifact,
 ) -> Result<Vec<u8>, Box<dyn std::error::Error>> {
+    validate_console_artifact_url(&artifact.url)?;
     let bytes = fetch_bytes_with_fallback(&artifact.url, 180).await?;
     let actual_sha = hex::encode(sha2::Sha256::digest(&bytes));
     if !actual_sha.eq_ignore_ascii_case(&artifact.sha256) {
@@ -182,13 +210,15 @@ mod tests {
     #[test]
     fn console_feed_targets_console_repository() {
         assert_eq!(CONSOLE_GITHUB_REPO, "operon-system/console");
-        assert!(CONSOLE_LATEST_BASE.contains(CONSOLE_GITHUB_REPO));
+        assert!(console_latest_base().contains(CONSOLE_GITHUB_REPO));
+        assert!(console_artifact_url_prefix().contains(CONSOLE_GITHUB_REPO));
     }
 
     #[test]
     fn parses_console_release_fallback_by_channel() {
         let payload = br#"[
             {"tag_name":"core-v1.2.6","draft":false,"prerelease":false},
+            {"tag_name":"console-v5.9.1-nightly.4.1","draft":false,"prerelease":true},
             {"tag_name":"console-v5.9.0-beta.1","draft":false,"prerelease":true},
             {"tag_name":"console-v5.8.1","draft":false,"prerelease":false}
         ]"#;
@@ -199,6 +229,38 @@ mod tests {
         assert_eq!(
             parse_console_version_from_releases(payload, "beta").unwrap(),
             "5.9.0-beta.1"
+        );
+        assert_eq!(
+            parse_console_version_from_releases(payload, "nightly").unwrap(),
+            "5.9.1-nightly.4.1"
+        );
+    }
+
+    #[test]
+    fn validates_console_artifact_url_allowlist() {
+        assert!(
+            validate_console_artifact_url(
+                "https://github.com/operon-system/console/releases/download/console-v0.1.3/Operon-0.1.3-web.zip"
+            )
+            .is_ok()
+        );
+        assert!(
+            validate_console_artifact_url(
+                "http://github.com/operon-system/console/releases/download/console-v0.1.3/Operon-0.1.3-web.zip"
+            )
+            .is_err()
+        );
+        assert!(
+            validate_console_artifact_url(
+                "https://evil.example/operon-system/console/releases/download/console-v0.1.3/Operon-0.1.3-web.zip"
+            )
+            .is_err()
+        );
+        assert!(
+            validate_console_artifact_url(
+                "https://github.com/operon-system/operon/releases/download/console-v0.1.3/Operon-0.1.3-web.zip"
+            )
+            .is_err()
         );
     }
 }

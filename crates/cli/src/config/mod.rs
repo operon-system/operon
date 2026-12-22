@@ -24,6 +24,19 @@ pub struct AppConfig {
     pub data_dir: String,
 }
 
+fn resolve_data_dir_from_env(env_value: Option<&str>) -> String {
+    if let Some(raw) = env_value {
+        let trimmed = raw.trim();
+        if !trimmed.is_empty() {
+            return trimmed.to_string();
+        }
+    }
+    canonical_ssot_dir()
+        .join(crate::constants::DIR_DATA)
+        .to_string_lossy()
+        .to_string()
+}
+
 impl AppConfig {
     pub fn load() -> Self {
         let mut server_host = env::var(crate::constants::ENV_GATEWAY_HOST)
@@ -54,12 +67,8 @@ impl AppConfig {
         let log_level =
             env::var(crate::constants::ENV_RUST_LOG).unwrap_or_else(|_| "info".to_string());
 
-        let data_dir = env::var(crate::constants::ENV_DATA_DIR).unwrap_or_else(|_| {
-            canonical_ssot_dir()
-                .join(crate::constants::DIR_DATA)
-                .to_string_lossy()
-                .to_string()
-        });
+        let env_data_dir = env::var(crate::constants::ENV_DATA_DIR).ok();
+        let data_dir = resolve_data_dir_from_env(env_data_dir.as_deref());
 
         Self {
             server_host,
@@ -68,5 +77,25 @@ impl AppConfig {
             log_level,
             data_dir,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn resolve_data_dir_ignores_empty_and_whitespace_env_values() {
+        let expected_default = canonical_ssot_dir()
+            .join(crate::constants::DIR_DATA)
+            .to_string_lossy()
+            .to_string();
+        assert_eq!(resolve_data_dir_from_env(None), expected_default);
+        assert_eq!(resolve_data_dir_from_env(Some("")), expected_default);
+        assert_eq!(resolve_data_dir_from_env(Some("   \t ")), expected_default);
+        assert_eq!(
+            resolve_data_dir_from_env(Some("  /custom/operon  ")),
+            "/custom/operon"
+        );
     }
 }
