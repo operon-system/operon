@@ -1,7 +1,52 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "version": "2.0.0",
-  "description": "Single Source of Truth (SSOT) for Operon domain terms and Simple English writing rules across code, UI, docs, specs, and business content.",
+  "version": "2.1.0",
+  "description": "Single Source of Truth (SSOT) for Operon brand naming, domain terms, and Simple English writing rules across code, UI, docs, specs, and business content.",
+  "brandRules": {
+    "umbrella": "Operon",
+    "titleFormat": "<Name> — Operon",
+    "rules": [
+      "Operon names the software ecosystem. Use standalone names (Browser, Quiz, Store, Storage, ID, Releases, Docs) whenever Operon is already in context.",
+      "Only Browser and Quiz belong in products[]; supporting services and repos (Store, Storage, ID, Skills, Releases, Docs) are not products.",
+      "Never place a product alias or domain inside parentheses, for example 'Operon Quiz (The Quiz Studio)' or 'Operon Store (store.tuquet.com)'.",
+      "Never use raw subdomains as UI headings, menu labels, or prose links. Keep URLs in href attributes and SEO tags only.",
+      "Standalone page <title> tags follow '<Name> — Operon'."
+    ],
+    "avoidNames": [
+      "Operon Browser",
+      "Operon Console",
+      "Operon Quiz",
+      "Operon Store",
+      "Operon Storage",
+      "Operon ID",
+      "Operon Skills",
+      "Operon Releases",
+      "Operon Ecosystem",
+      "The Browser Agent",
+      "The Agent Browser",
+      "The Quiz Studio",
+      "Tuquet Store",
+      "TuQuet ImgHub"
+    ]
+  },
+  "products": [
+    {
+      "id": "browser",
+      "name": "Browser",
+      "title": "Browser — Operon",
+      "taglineEn": "Local-first browser automation",
+      "taglineVi": "Tự động hóa trình duyệt cục bộ",
+      "url": "https://operon.tuquet.com/browser"
+    },
+    {
+      "id": "quiz",
+      "name": "Quiz",
+      "title": "Quiz — Operon",
+      "taglineEn": "Offline study studio",
+      "taglineVi": "Studio ôn tập offline",
+      "url": "https://quiz.tuquet.com"
+    }
+  ],
   "writingRules": {
     "style": "simpleEnglish",
     "appliesTo": [
