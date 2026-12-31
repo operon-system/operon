@@ -10,7 +10,10 @@ pub use supervisor::{
     check_status, get_log_file_path, get_pid_file_path, is_valid_gateway_name, restart_gateway,
     run_server, stop_gateway,
 };
-pub use tools::{export_openapi, manage_config, print_probe_manifest};
+pub use tools::{
+    EnrollDeviceOptions, enroll_device, export_openapi, list_tokens, manage_config,
+    print_probe_manifest, revoke_token,
+};
 
 use crate::cli::WorkerSubcommands;
 
@@ -39,6 +42,25 @@ pub async fn handle(command: WorkerSubcommands) -> Result<(), Box<dyn std::error
         WorkerSubcommands::Probe => print_probe_manifest(),
         WorkerSubcommands::ExportOpenapi { output } => export_openapi(&output),
         WorkerSubcommands::Config { edit, show, args } => manage_config(&args, edit, show),
+        WorkerSubcommands::Enroll {
+            name,
+            url,
+            expires_days,
+            web_url,
+            allow_insecure_http,
+            format,
+        } => enroll_device(
+            EnrollDeviceOptions {
+                allow_insecure_http,
+                expires_days,
+                name,
+                url,
+                web_url,
+            },
+            format.resolve().is_json(),
+        ),
+        WorkerSubcommands::Tokens { format } => list_tokens(format.resolve().is_json()),
+        WorkerSubcommands::Revoke { id } => revoke_token(&id),
     }
 }
 

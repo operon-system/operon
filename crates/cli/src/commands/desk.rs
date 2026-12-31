@@ -344,24 +344,11 @@ async fn serve_web_shell(port: u16) -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
-fn encode_fragment_value(value: &str) -> String {
-    let mut encoded = String::with_capacity(value.len());
-    for byte in value.as_bytes() {
-        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'~') {
-            encoded.push(*byte as char);
-        } else {
-            encoded.push('%');
-            encoded.push_str(&format!("{byte:02X}"));
-        }
-    }
-    encoded
-}
-
 fn attach_gateway_token_fragment(url: &str, token: Option<&str>) -> String {
     let Some(clean) = token.map(str::trim).filter(|t| !t.is_empty()) else {
         return url.to_string();
     };
-    let encoded = encode_fragment_value(clean);
+    let encoded = crate::core::gateway_auth::encode_fragment_value(clean);
     match url.split_once('#') {
         Some((base, "")) => format!("{base}#gatewayToken={encoded}"),
         Some((base, hash)) => format!("{base}#{hash}&gatewayToken={encoded}"),

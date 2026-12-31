@@ -156,6 +156,131 @@ pub fn constant_time_eq(a: &str, b: &str) -> bool {
     diff == 0
 }
 
+/// Percent-encodes a URL fragment parameter value (RFC 3986 unreserved chars preserved).
+pub fn encode_fragment_value(value: &str) -> String {
+    let mut encoded = String::with_capacity(value.len());
+    for byte in value.as_bytes() {
+        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'~') {
+            encoded.push(*byte as char);
+        } else {
+            encoded.push('%');
+            encoded.push_str(&format!("{byte:02X}"));
+        }
+    }
+    encoded
+}
+
+/// Returns true when the given origin hostname refers to device-local loopback.
+pub fn is_loopback_host(host: &str) -> bool {
+    let normalized = host.trim().to_ascii_lowercase();
+    matches!(
+        normalized.as_str(),
+        "localhost" | "127.0.0.1" | "::1" | "[::1]" | "tauri.localhost" | "asset.localhost"
+    )
+}
+
+/// Validates and normalizes an enrollment origin URL (e.g. `https://pc.ts.net`).
+/// Rejects embedded credentials, paths beyond `/`, query strings, fragments, and
+/// non-loopback `http://` unless `allow_insecure_http` is explicitly enabled.
+pub fn validate_enrollment_gateway_url(
+    raw: &str,
+    allow_insecure_http: bool,
+) -> Result<String, String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Err("Gateway URL is required.".to_string());
+    }
+
+    let (scheme, rest) = if let Some(after) = trimmed.strip_prefix("https://") {
+        ("https", after)
+    } else if let Some(after) = trimmed.strip_prefix("http://") {
+        ("http", after)
+    } else {
+        return Err("Gateway URL must start with https:// or http://.".to_string());
+    };
+
+    if rest.contains('?') || rest.contains('#') {
+        return Err("Use an origin URL only (no query string or fragment).".to_string());
+    }
+
+    let authority = match rest.strip_suffix('/') {
+        Some(stripped) => stripped,
+        None => rest,
+    };
+    if authority.is_empty() || authority.contains('/') {
+        return Err("Use an origin URL only (no path beyond '/').".to_string());
+    }
+    if authority.contains('@') {
+        return Err("Gateway URL must not contain embedded credentials.".to_string());
+    }
+    if authority.chars().any(char::is_whitespace) {
+        return Err("Gateway URL must not contain whitespace.".to_string());
+    }
+
+    let (host, port) = if let Some(after_bracket) = authority.strip_prefix('[') {
+        let Some((ipv6, tail)) = after_bracket.split_once(']') else {
+            return Err("Invalid IPv6 host in gateway URL.".to_string());
+        };
+        let port = if let Some(p) = tail.strip_prefix(':') {
+            Some(p)
+        } else if tail.is_empty() {
+            None
+        } else {
+            return Err("Invalid port separator in gateway URL.".to_string());
+        };
+        (format!("[{ipv6}]"), port)
+    } else if let Some((h, p)) = authority.rsplit_once(':') {
+        (h.to_string(), Some(p))
+    } else {
+        (authority.to_string(), None)
+    };
+
+    if host.is_empty() {
+        return Err("Gateway URL host is missing.".to_string());
+    }
+
+    if let Some(p) = port {
+        let Ok(num) = p.parse::<u16>() else {
+            return Err(format!("Invalid port '{p}' in gateway URL."));
+        };
+        if num == 0 {
+            return Err("Gateway URL port must be between 1 and 65535.".to_string());
+        }
+    }
+
+    if scheme == "http" && !is_loopback_host(&host) && !allow_insecure_http {
+        return Err(
+            "Remote http:// URLs expose Bearer tokens in transit. Use https:// (e.g. Tailscale Serve) or pass --allow-insecure-http."
+                .to_string(),
+        );
+    }
+
+    let normalized_host = host.to_ascii_lowercase();
+    let default_port = if scheme == "https" { "443" } else { "80" };
+    let origin = match port {
+        Some(p) if p != default_port => format!("{scheme}://{normalized_host}:{p}"),
+        _ => format!("{scheme}://{normalized_host}"),
+    };
+    Ok(origin)
+}
+
+/// Builds a one-click browser enrollment URL whose secret token lives exclusively
+/// in the `#` fragment so it is never sent to static web servers or HTTP logs.
+pub fn build_enrollment_url(
+    web_url: &str,
+    node_name: &str,
+    gateway_url: &str,
+    token: &str,
+) -> String {
+    let base = web_url.trim().trim_end_matches('/');
+    format!(
+        "{base}/#nodeName={}&gatewayUrl={}&gatewayToken={}",
+        encode_fragment_value(node_name.trim()),
+        encode_fragment_value(gateway_url.trim()),
+        encode_fragment_value(token.trim()),
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -220,5 +345,53 @@ mod tests {
 
         let custom = std::env::temp_dir().join("operon-custom-instance");
         assert_eq!(resolve_token_file_root(&custom.to_string_lossy()), custom);
+    }
+
+    #[test]
+    fn validate_enrollment_gateway_url_enforces_https_and_origin_only() {
+        assert_eq!(
+            validate_enrollment_gateway_url("https://PC.ts.net/", false).unwrap(),
+            "https://pc.ts.net"
+        );
+        assert_eq!(
+            validate_enrollment_gateway_url("https://pc.ts.net:443", false).unwrap(),
+            "https://pc.ts.net"
+        );
+        assert_eq!(
+            validate_enrollment_gateway_url("http://127.0.0.1:8765/", false).unwrap(),
+            "http://127.0.0.1:8765"
+        );
+        assert_eq!(
+            validate_enrollment_gateway_url("http://localhost:9000", false).unwrap(),
+            "http://localhost:9000"
+        );
+        assert_eq!(
+            validate_enrollment_gateway_url("http://[::1]:8765", false).unwrap(),
+            "http://[::1]:8765"
+        );
+        assert!(validate_enrollment_gateway_url("http://192.168.1.10:8765", false).is_err());
+        assert_eq!(
+            validate_enrollment_gateway_url("http://192.168.1.10:8765", true).unwrap(),
+            "http://192.168.1.10:8765"
+        );
+        assert!(validate_enrollment_gateway_url("https://user:pass@pc.ts.net", false).is_err());
+        assert!(validate_enrollment_gateway_url("https://pc.ts.net/api", false).is_err());
+        assert!(validate_enrollment_gateway_url("https://pc.ts.net?a=1", false).is_err());
+        assert!(validate_enrollment_gateway_url("https://pc.ts.net#x", false).is_err());
+        assert!(validate_enrollment_gateway_url("ftp://pc.ts.net", false).is_err());
+    }
+
+    #[test]
+    fn build_enrollment_url_encodes_fragment_only() {
+        let link = build_enrollment_url(
+            "https://browser.tuquet.com/",
+            "PC Home",
+            "https://pc.ts.net",
+            "opn_tok_a+b=c",
+        );
+        assert_eq!(
+            link,
+            "https://browser.tuquet.com/#nodeName=PC%20Home&gatewayUrl=https%3A%2F%2Fpc.ts.net&gatewayToken=opn_tok_a%2Bb%3Dc"
+        );
     }
 }

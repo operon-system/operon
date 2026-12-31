@@ -300,6 +300,47 @@ pub enum WorkerSubcommands {
         #[arg(short = 's', long)]
         show: bool,
     },
+
+    /// Issue a revocable access token and print a one-click browser enrollment link
+    #[command(name = "enroll")]
+    Enroll {
+        /// Display name for this workstation (e.g. "PC-Home", "MacBook")
+        #[arg(short = 'n', long)]
+        name: String,
+
+        /// Origin URL of this gateway (HTTPS recommended, e.g. https://pc.ts.net)
+        #[arg(short = 'u', long)]
+        url: String,
+
+        /// Token lifetime in days (1-3650)
+        #[arg(long, default_value_t = 90)]
+        expires_days: u32,
+
+        /// Standalone browser console origin URL
+        #[arg(long, default_value = "https://browser.tuquet.com")]
+        web_url: String,
+
+        /// Explicitly allow non-loopback http:// URLs (exposes Bearer tokens in transit)
+        #[arg(long)]
+        allow_insecure_http: bool,
+
+        #[command(flatten)]
+        format: crate::ui::FormatArgs,
+    },
+
+    /// List issued gateway access tokens (metadata only, never plaintext secrets)
+    #[command(name = "tokens")]
+    Tokens {
+        #[command(flatten)]
+        format: crate::ui::FormatArgs,
+    },
+
+    /// Revoke an issued gateway access token by ID
+    #[command(name = "revoke")]
+    Revoke {
+        /// Access token record ID (see `opn gateway tokens`)
+        id: String,
+    },
 }
 
 #[derive(Subcommand, Debug)]
