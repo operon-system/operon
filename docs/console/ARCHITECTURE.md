@@ -36,6 +36,23 @@ Tauri mounts `DesktopShell` once in `App` across all routes (including auth and 
 - **New micro-app**: run `pnpm gen:app <name>`.
 - **New screen**: add view + store under `apps/<name>/src`, register a lazy named route in `src/manifest.ts`, and navigate by route name so standalone (`createMockKernel()`) and shell prefixes both work.
 
+## Deployment targets
+
+| Target | App | Runtime / Hosting |
+| --- | --- | --- |
+| `operon.tuquet.com` | `apps/landing` | Cloudflare Pages (`vite-ssg`, `deploy-web.yml`) |
+| `browser.tuquet.com` | `apps/browsers` (standalone) | Cloudflare Pages (`deploy-browser.yml`), connects to local `opn` gateway (`127.0.0.1:8765`) with Bearer token |
+| `quiz.tuquet.com` | `apps/quiz` (standalone PWA) | Cloudflare Pages (`deploy-quiz.yml`), offline IndexedDB + optional Hub |
+| Operon Desktop (all-in-one) | `apps/workbench` + `src-tauri/` | Tauri v2 shell bundling all 12 micro-apps with native IPC token resolution |
+
+## Team scaling rules (10-dev guardrails)
+
+- Keep `packages/@core/*` completely free of product IDs, domain URLs, and runtime imports from non-`@core` `packages/*` (enforced by `pnpm check:architecture`).
+- Store canonical ecosystem URLs and product IDs solely in `@operon/constants` (`packages/constants/src/domains/ecosystem.ts`).
+- Keep `packages/kernel` free of `packages/effects/*` imports; prefer narrow capability hooks (`useKernelNotifications`, `useKernelEvents`, `useKernelApi`, `useKernelWorkspace`) over full `useKernel()`.
+- Keep all `@tauri-apps/*` imports and dependencies strictly inside `apps/workbench/` (enforced by `pnpm check:architecture`).
+- `apps/workbench/src/router/routes/index.ts` auto-discovers `./modules/**/*.ts` via `import.meta.glob` — add new micro-apps with `pnpm gen:app <name>` instead of editing central routers.
+
 ## Pre-PR checks
 
 ```sh

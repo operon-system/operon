@@ -179,6 +179,7 @@ async fn test_cors_origins() {
         "http://localhost:5173",
         "http://127.0.0.1:8765",
         "chrome-extension://abcdefghijklmnop",
+        "https://browser.tuquet.com",
     ];
 
     for origin in valid_origins {
@@ -450,7 +451,11 @@ fn cors_origin_allows_local_and_rejects_remote_domains() {
     assert!(is_allowed_cors_origin("https://tauri.localhost"));
     assert!(is_allowed_cors_origin("chrome-extension://abcdef"));
     assert!(is_allowed_cors_origin("tauri://localhost"));
+    assert!(is_allowed_cors_origin("https://browser.tuquet.com"));
+    assert!(is_allowed_cors_origin("https://browser.tuquet.com/"));
+    assert!(!is_allowed_local_origin("https://browser.tuquet.com"));
 
+    assert!(!is_allowed_cors_origin("http://browser.tuquet.com"));
     assert!(!is_allowed_cors_origin("https://operon.tuquet.com"));
     assert!(!is_allowed_cors_origin("https://tuquet.com"));
     assert!(!is_allowed_cors_origin("https://operon.github.io"));

@@ -73,7 +73,9 @@ pub fn create_router(state: crate::AppState) -> Router {
         .layer(cors)
 }
 
-pub(crate) fn is_allowed_cors_origin(origin: &str) -> bool {
+const REMOTE_BROWSER_WEB_ORIGIN: &str = "https://browser.tuquet.com";
+
+pub(crate) fn is_allowed_local_origin(origin: &str) -> bool {
     let s = origin.trim_end_matches('/');
     if s.starts_with("chrome-extension://")
         || s.starts_with("moz-extension://")
@@ -103,4 +105,9 @@ pub(crate) fn is_allowed_cors_origin(origin: &str) -> bool {
     }
 
     false
+}
+
+pub(crate) fn is_allowed_cors_origin(origin: &str) -> bool {
+    let s = origin.trim_end_matches('/');
+    is_allowed_local_origin(s) || s == REMOTE_BROWSER_WEB_ORIGIN
 }

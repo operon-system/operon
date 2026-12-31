@@ -1,6 +1,6 @@
 use crate::AppState;
 use crate::api::middleware::{extract_bearer_from_headers, verify_bearer_secret};
-use crate::api::routes::is_allowed_cors_origin;
+use crate::api::routes::is_allowed_local_origin;
 use axum::extract::ws::{CloseFrame, Message, WebSocket, WebSocketUpgrade};
 use axum::extract::{Query, State};
 use axum::http::{HeaderMap, StatusCode};
@@ -158,7 +158,7 @@ pub async fn reject_disallowed_ws_origin(
         let Ok(origin_str) = origin.to_str() else {
             return (StatusCode::FORBIDDEN, "Invalid Origin header").into_response();
         };
-        if !is_allowed_cors_origin(origin_str) {
+        if !is_allowed_local_origin(origin_str) {
             return (StatusCode::FORBIDDEN, "Origin not allowed").into_response();
         }
     }

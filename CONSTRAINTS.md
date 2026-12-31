@@ -45,10 +45,10 @@ This document defines the strict architecture boundaries, system rules, and qual
 
 ### Invariant M1: Local-Only Project Scope
 - **Rule:** Operon's core runtime is strictly a **100% local-first** local application. All contributors and agents must keep core runtime fixes and features inside this local-only scope.
-- **Exception:** `console/apps/quiz` and `console/apps/landing` stay in `console/` to share base packages, with separate web/cloud CI and deploy workflows.
+- **Exception:** `console/apps/quiz`, `console/apps/landing`, and `console/apps/browsers` stay in `console/` to share base packages, with separate web/cloud CI and deploy workflows.
 - **Enforcement:**
   - Do not implement remote account sync, remote login, remote `device` pairing, external error reporting, or remote server fallbacks.
-  - Keep CORS and launcher URLs locked to local loopback (`127.0.0.1`, `localhost`, `tauri://`, and browser extensions) with zero silent outbound startup requests.
+  - Keep CORS and launcher URLs locked to local loopback (`127.0.0.1`, `localhost`, `tauri://`, and browser extensions) with the single exact-match HTTP/SSE exception `https://browser.tuquet.com` (Bearer token required on all non-health routes; no wildcard `*.tuquet.com`; terminal WebSocket stays loopback/Tauri only). Zero silent outbound startup requests.
 
 ### Invariant M2: Browser Profile Isolation
 - **Rule:** Running `browser profile`s must not leak state or collide with each other.
