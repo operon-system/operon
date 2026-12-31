@@ -72,7 +72,7 @@ Choose **MCP** for interactive inspection, workflows, memory, and browser automa
 - **Gateway & UI:** `opn gateway start -d | stop | restart -d | status | logs -f | probe`, `opn web` (port `5320`), `opn desk`
 - **Remote Pairing & Diagnostics (zero-arg Easy Pair):**
   - Run `opn doctor --format json` first to inspect gateway health, `gateway.token`, active access tokens, Tailscale HTTPS, and Chromium driver readiness (each issue includes a concrete `fix` command).
-  - For cross-device HTTPS access without any Operon Cloud server, enable `tailscale serve --bg http://127.0.0.1:8765`, then run `opn setup` (prints a scannable QR code + one-click `https://browser.tuquet.com/#...` enrollment link; add `--open` to launch locally).
+  - Run `opn setup` (by default offers to install Tailscale, sign in via `tailscale up`, enable `tailscale serve --bg http://127.0.0.1:8765`, and print a phone-scannable QR code + `https://browser.tuquet.com/#...` link; pass `--yes` for non-interactive automation, `--no-tailscale` for loopback-only, or `--open` to launch locally).
   - Manage tokens directly with `opn gateway tokens` and `opn gateway revoke <id>`, or via the **Access Tokens** GUI (includes QR + copy link).
 - **Workspaces:** `opn workspace list|current|create "<name>"|switch <slug>|delete <slug> --yes`
 - **Secrets (AES-256-GCM):** `opn secret init`, `opn secret set <name> <val|@file|->`, `opn secret list`, `opn secret rm <name>` (reference in blocks/workflows as `{{secrets@name}}`)

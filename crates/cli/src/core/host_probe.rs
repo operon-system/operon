@@ -1,6 +1,7 @@
-//! Read-only host identity, Tailscale HTTPS auto-detection, and terminal QR rendering.
+//! Read-only host identity, Tailscale HTTPS auto-detection/setup, and terminal QR rendering.
 
-use std::process::Command;
+use std::path::PathBuf;
+use std::process::{Command, Stdio};
 
 use qrcode::QrCode;
 use qrcode::render::unicode;
@@ -12,6 +13,43 @@ pub fn detect_hostname() -> String {
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty())
         .unwrap_or_else(|| "operon-node".to_string())
+}
+
+/// Resolves the `tailscale` executable, checking standard Windows install path
+/// so a freshly installed binary works in the same shell without restarting.
+pub fn find_tailscale_bin() -> Option<PathBuf> {
+    if Command::new("tailscale")
+        .arg("version")
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .is_ok_and(|s| s.success())
+    {
+        return Some(PathBuf::from("tailscale"));
+    }
+
+    #[cfg(target_os = "windows")]
+    {
+        for candidate in [
+            r"C:\Program Files\Tailscale\tailscale.exe",
+            r"C:\Program Files (x86)\Tailscale\tailscale.exe",
+        ] {
+            let path = PathBuf::from(candidate);
+            if path.is_file() {
+                return Some(path);
+            }
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    {
+        let path = PathBuf::from("/Applications/Tailscale.app/Contents/MacOS/Tailscale");
+        if path.is_file() {
+            return Some(path);
+        }
+    }
+
+    None
 }
 
 /// Parses `Self.DNSName` from `tailscale status --json`, stripping any trailing dot.
@@ -31,10 +69,8 @@ pub fn parse_tailscale_dns_name(raw_json: &str) -> Option<String> {
 
 /// Detects the local Tailscale MagicDNS name (e.g. `pc-home.tail1234.ts.net`), if available.
 pub fn detect_tailscale_dns_name() -> Option<String> {
-    let output = Command::new("tailscale")
-        .args(["status", "--json"])
-        .output()
-        .ok()?;
+    let bin = find_tailscale_bin()?;
+    let output = Command::new(bin).args(["status", "--json"]).output().ok()?;
     if !output.status.success() {
         return None;
     }
@@ -55,7 +91,10 @@ pub fn parse_tailscale_serve_has_port(raw_json: &str, port: u16) -> bool {
 
 /// Returns true when Tailscale Serve is actively proxying the local gateway port over HTTPS.
 pub fn is_tailscale_serve_configured(port: u16) -> bool {
-    let Ok(output) = Command::new("tailscale")
+    let Some(bin) = find_tailscale_bin() else {
+        return false;
+    };
+    let Ok(output) = Command::new(bin)
         .args(["serve", "status", "--json"])
         .output()
     else {
@@ -70,12 +109,99 @@ pub fn is_tailscale_serve_configured(port: u16) -> bool {
     parse_tailscale_serve_has_port(&stdout, port)
 }
 
-/// Returns whether the `tailscale` CLI binary is installed on PATH.
+/// Returns whether the `tailscale` CLI binary is installed on the host.
 pub fn is_tailscale_installed() -> bool {
-    Command::new("tailscale")
-        .arg("version")
-        .output()
-        .is_ok_and(|o| o.status.success())
+    find_tailscale_bin().is_some()
+}
+
+/// Selects the official Tailscale install command for the target OS.
+pub fn tailscale_install_command(
+    os: &str,
+    has_brew: bool,
+) -> Option<(&'static str, &'static [&'static str])> {
+    match os {
+        "windows" => Some((
+            "winget",
+            &[
+                "install",
+                "--id",
+                "Tailscale.Tailscale",
+                "-e",
+                "--accept-source-agreements",
+                "--accept-package-agreements",
+            ],
+        )),
+        "macos" if has_brew => Some(("brew", &["install", "--cask", "tailscale"])),
+        "linux" => Some((
+            "sh",
+            &["-c", "curl -fsSL https://tailscale.com/install.sh | sh"],
+        )),
+        _ => None,
+    }
+}
+
+fn has_command(program: &str) -> bool {
+    Command::new(program)
+        .arg("--version")
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .is_ok_and(|s| s.success())
+}
+
+fn run_step_streaming(
+    program: &std::ffi::OsStr,
+    args: &[&str],
+    stdout_to_stderr: bool,
+) -> Result<(), String> {
+    let mut cmd = Command::new(program);
+    cmd.args(args);
+    if stdout_to_stderr {
+        cmd.stdout(Stdio::from(std::io::stderr()));
+    } else {
+        cmd.stdout(Stdio::inherit());
+    }
+    cmd.stderr(Stdio::inherit());
+    let status = cmd
+        .status()
+        .map_err(|e| format!("Failed to run {}: {e}", program.to_string_lossy()))?;
+    if status.success() {
+        Ok(())
+    } else {
+        Err(format!(
+            "{} exited with status {status}",
+            program.to_string_lossy()
+        ))
+    }
+}
+
+/// Installs Tailscale using the official platform package manager/installer.
+pub fn install_tailscale(stdout_to_stderr: bool) -> Result<(), String> {
+    let os = std::env::consts::OS;
+    let brew = os == "macos" && has_command("brew");
+    let Some((program, args)) = tailscale_install_command(os, brew) else {
+        return Err(format!(
+            "Automatic Tailscale install is unavailable on '{os}'. Download from https://tailscale.com/download."
+        ));
+    };
+    run_step_streaming(program.as_ref(), args, stdout_to_stderr)
+}
+
+/// Runs `tailscale up` streaming its login URL directly to the user.
+pub fn run_tailscale_up(stdout_to_stderr: bool) -> Result<(), String> {
+    let bin = find_tailscale_bin().ok_or_else(|| "Tailscale binary not found.".to_string())?;
+    run_step_streaming(bin.as_os_str(), &["up"], stdout_to_stderr)
+}
+
+/// Runs `tailscale serve --bg http://127.0.0.1:<port>` so the gateway is served over private HTTPS.
+pub fn enable_tailscale_serve(port: u16, stdout_to_stderr: bool) -> Result<(), String> {
+    let bin = find_tailscale_bin().ok_or_else(|| "Tailscale binary not found.".to_string())?;
+    let target = format!("http://127.0.0.1:{port}");
+    run_step_streaming(
+        bin.as_os_str(),
+        &["serve", "--bg", &target],
+        stdout_to_stderr,
+    )
 }
 
 /// Renders a compact, scannable UTF-8 block QR code suitable for terminals.
@@ -112,6 +238,27 @@ mod tests {
         assert!(parse_tailscale_serve_has_port(sample, 8765));
         assert!(!parse_tailscale_serve_has_port(sample, 9999));
         assert!(!parse_tailscale_serve_has_port("{}", 8765));
+    }
+
+    #[test]
+    fn tailscale_install_command_matches_supported_platforms() {
+        let (win_prog, win_args) = tailscale_install_command("windows", false).unwrap();
+        assert_eq!(win_prog, "winget");
+        assert!(win_args.contains(&"Tailscale.Tailscale"));
+
+        let (mac_prog, mac_args) = tailscale_install_command("macos", true).unwrap();
+        assert_eq!(mac_prog, "brew");
+        assert!(mac_args.contains(&"tailscale"));
+        assert!(tailscale_install_command("macos", false).is_none());
+
+        let (lin_prog, lin_args) = tailscale_install_command("linux", false).unwrap();
+        assert_eq!(lin_prog, "sh");
+        assert!(
+            lin_args
+                .iter()
+                .any(|a| a.contains("tailscale.com/install.sh"))
+        );
+        assert!(tailscale_install_command("freebsd", false).is_none());
     }
 
     #[test]

@@ -7,10 +7,13 @@ use crate::commands::gateway::{EnrollDeviceOptions, create_enrollment_in_db};
 use crate::config::AppConfig;
 use crate::core::gateway_auth::read_local_gateway_token;
 use crate::core::host_probe::{
-    detect_hostname, detect_tailscale_dns_name, is_tailscale_installed,
-    is_tailscale_serve_configured, render_terminal_qr,
+    detect_hostname, detect_tailscale_dns_name, enable_tailscale_serve, install_tailscale,
+    is_tailscale_installed, is_tailscale_serve_configured, render_terminal_qr, run_tailscale_up,
 };
 use crate::infrastructure::db::open_persistent_db;
+use crate::ui::prompt::{
+    clack_confirm, clack_step_info, clack_step_ok, clack_step_warn, is_interactive_tty,
+};
 
 #[derive(Args, Debug, Clone)]
 pub struct SetupArgs {
@@ -33,6 +36,14 @@ pub struct SetupArgs {
     /// Explicitly allow non-loopback http:// URLs (exposes Bearer tokens in transit)
     #[arg(long)]
     pub allow_insecure_http: bool,
+
+    /// Skip Tailscale auto-install/login/serve and fall back to loopback or --url
+    #[arg(long)]
+    pub no_tailscale: bool,
+
+    /// Automatically accept Tailscale install, login, and HTTPS serve steps without prompting
+    #[arg(short = 'y', long)]
+    pub yes: bool,
 
     /// Open the generated enrollment link immediately in the system browser
     #[arg(long)]
@@ -69,13 +80,127 @@ pub fn resolve_setup_gateway_url(
     (format!("http://127.0.0.1:{port}"), false)
 }
 
-/// Zero-arg Easy Pair flow: auto-detects hostname & Tailscale HTTPS, issues a
-/// revocable `opn_tok_...`, and prints a scannable QR code + 1-click browser link.
+/// Returns whether `opn setup` should run the guided Tailscale auto-setup flow.
+pub fn should_attempt_tailscale(has_explicit_url: bool, no_tailscale: bool) -> bool {
+    !has_explicit_url && !no_tailscale
+}
+
+fn setup_info(as_json: bool, msg: &str) {
+    if as_json {
+        eprintln!("[INFO] {msg}");
+    } else {
+        clack_step_info(msg);
+    }
+}
+
+fn setup_ok(as_json: bool, msg: &str) {
+    if as_json {
+        eprintln!("[OK] {msg}");
+    } else {
+        clack_step_ok(msg);
+    }
+}
+
+/// Ensures Tailscale is installed, signed in, and serving `port` over HTTPS when requested.
+fn ensure_tailscale_https(
+    port: u16,
+    yes: bool,
+    as_json: bool,
+) -> Result<(Option<String>, bool), Box<dyn std::error::Error>> {
+    let interactive = !as_json && is_interactive_tty();
+    let allow_auto = yes || interactive;
+
+    if !is_tailscale_installed() {
+        let should_install = yes
+            || (interactive
+                && clack_confirm(
+                    "Install Tailscale for phone / cross-device HTTPS access?",
+                    true,
+                )?
+                .unwrap_or(false));
+        if should_install {
+            setup_info(
+                as_json,
+                "Installing Tailscale via official package manager...",
+            );
+            match install_tailscale(as_json) {
+                Ok(()) => setup_ok(as_json, "Tailscale installed."),
+                Err(err) => clack_step_warn(format!(
+                    "Could not install Tailscale automatically: {err}. Continuing with loopback."
+                )),
+            }
+        } else if !as_json && !interactive {
+            setup_info(
+                false,
+                "Tailscale not installed (pass --yes to auto-install, or --no-tailscale for loopback only).",
+            );
+        }
+    }
+
+    if !is_tailscale_installed() {
+        return Ok((None, false));
+    }
+
+    let mut ts_dns = detect_tailscale_dns_name();
+    if ts_dns.is_none() {
+        let should_login = yes
+            || (interactive
+                && clack_confirm("Sign in to Tailscale now (opens browser)?", true)?
+                    .unwrap_or(false));
+        if should_login {
+            setup_info(as_json, "Starting Tailscale sign-in (`tailscale up`)...");
+            match run_tailscale_up(as_json) {
+                Ok(()) => {
+                    ts_dns = detect_tailscale_dns_name();
+                    if let Some(ref dns) = ts_dns {
+                        setup_ok(as_json, &format!("Tailscale connected ({dns})."));
+                    }
+                }
+                Err(err) => clack_step_warn(format!(
+                    "Tailscale sign-in did not complete: {err}. Continuing with loopback."
+                )),
+            }
+        }
+    }
+
+    let mut ts_served = ts_dns.is_some() && is_tailscale_serve_configured(port);
+    if ts_dns.is_some() && !ts_served && allow_auto {
+        setup_info(
+            as_json,
+            &format!(
+                "Enabling Tailscale HTTPS proxy (`tailscale serve --bg http://127.0.0.1:{port}`)..."
+            ),
+        );
+        match enable_tailscale_serve(port, as_json) {
+            Ok(()) => {
+                ts_served = is_tailscale_serve_configured(port);
+                if ts_served {
+                    setup_ok(as_json, "Tailscale HTTPS proxy enabled.");
+                }
+            }
+            Err(err) => clack_step_warn(format!(
+                "Could not enable Tailscale Serve automatically: {err}. If prompted, approve HTTPS in Tailscale admin and re-run `opn setup`."
+            )),
+        }
+    }
+
+    Ok((ts_dns, ts_served))
+}
+
+/// Zero-arg Easy Pair flow: sets up Tailscale HTTPS by default (unless `--no-tailscale`
+/// or `--url` is passed), issues a revocable `opn_tok_...`, and prints a scannable QR code.
 pub fn run_setup(args: SetupArgs) -> Result<(), Box<dyn std::error::Error>> {
     let config = AppConfig::load();
     let hostname = detect_hostname();
-    let ts_dns = detect_tailscale_dns_name();
-    let ts_served = ts_dns.is_some() && is_tailscale_serve_configured(config.server_port);
+    let as_json = args.format.resolve().is_json();
+
+    let (ts_dns, ts_served) = if should_attempt_tailscale(args.url.is_some(), args.no_tailscale) {
+        ensure_tailscale_https(config.server_port, args.yes, as_json)?
+    } else {
+        let dns = detect_tailscale_dns_name();
+        let served = dns.is_some() && is_tailscale_serve_configured(config.server_port);
+        (dns, served)
+    };
 
     let name = args
         .name
@@ -98,7 +223,6 @@ pub fn run_setup(args: SetupArgs) -> Result<(), Box<dyn std::error::Error>> {
         web_url: args.web_url,
     };
     let (record, normalized_url, enroll_url) = create_enrollment_in_db(&config.data_dir, &opts)?;
-    let as_json = args.format.resolve().is_json();
 
     if args.allow_insecure_http && normalized_url.starts_with("http://") {
         eprintln!(
@@ -135,14 +259,18 @@ pub fn run_setup(args: SetupArgs) -> Result<(), Box<dyn std::error::Error>> {
             }
         }
         println!("Pairing link:\n  {enroll_url}");
-        if !using_tailscale && normalized_url.starts_with("http://127.0.0.1:") {
+        if using_tailscale {
+            println!("Scan with your phone camera (Tailscale HTTPS ready).");
+        } else if normalized_url.starts_with("http://127.0.0.1:") {
             if ts_dns.is_some() {
                 println!(
-                    "Tip (remote access): tailscale serve --bg http://127.0.0.1:{}",
+                    "Loopback only — works on this PC. Enable phone QR access with: tailscale serve --bg http://127.0.0.1:{}",
                     config.server_port
                 );
             } else {
-                println!("Tip: install Tailscale for zero-config HTTPS access from other devices.");
+                println!(
+                    "Loopback only — works on this PC. Re-run `opn setup` with Tailscale for phone QR scanning."
+                );
             }
         }
         println!("Revoke later:   opn gateway revoke {}", record.id);
@@ -283,9 +411,9 @@ pub async fn run_doctor(as_json: bool) -> Result<(), Box<dyn std::error::Error>>
             id: "tailscale",
             label: "Tailscale HTTPS",
             status: "warn",
-            detail: "Not installed (optional, only needed for cross-device remote access)"
+            detail: "Not installed (run `opn setup` for phone / cross-device HTTPS access)"
                 .to_string(),
-            fix: None,
+            fix: Some("opn setup".to_string()),
         },
     };
     checks.push(ts_check);
@@ -357,6 +485,14 @@ mod tests {
             resolve_setup_gateway_url(9000, None, false),
             ("http://127.0.0.1:9000".to_string(), false)
         );
+    }
+
+    #[test]
+    fn should_attempt_tailscale_skips_explicit_url_or_opt_out() {
+        assert!(should_attempt_tailscale(false, false));
+        assert!(!should_attempt_tailscale(true, false));
+        assert!(!should_attempt_tailscale(false, true));
+        assert!(!should_attempt_tailscale(true, true));
     }
 
     #[test]
