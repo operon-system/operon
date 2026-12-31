@@ -2,8 +2,8 @@
 .SYNOPSIS
     Operon CLI Installer (Windows x64)
 .DESCRIPTION
-    Downloads operon-windows-x64.exe, verifies SHA256, installs opn.exe into %USERPROFILE%\.operon\bin, and adds to PATH.
-    to %USERPROFILE%\.operon\bin, registers gateway autostart, and starts the gateway.
+    Downloads operon-windows-x64.exe, verifies SHA256, installs opn.exe into %USERPROFILE%\.operon\bin,
+    adds it to User PATH, registers gateway autostart, and starts the local gateway.
 #>
 param(
     [switch]$NoGateway
@@ -11,6 +11,56 @@ param(
 
 $ErrorActionPreference = "Stop"
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+
+$UseUnicode = [bool]($env:WT_SESSION -or $env:TERM_PROGRAM -or ($env:TERM -and $env:TERM -ne "dumb") -or $PSVersionTable.PSVersion.Major -ge 7)
+$SymInfo = if ($UseUnicode) { [string][char]0x2192 } else { "->" }
+$SymOk   = if ($UseUnicode) { [string][char]0x2713 } else { "[OK]" }
+$SymWarn = if ($UseUnicode) { [string][char]0x26A0 } else { "[WARN]" }
+
+function Write-Banner {
+    $Title = "Operon CLI Installer (Windows x64)"
+    $Sub   = "Local-first gateway & browser runtime"
+    $Width = 46
+    $PadTitle = $Title.PadRight($Width)
+    $PadSub   = $Sub.PadRight($Width)
+    if ($UseUnicode) {
+        $H  = [string][char]0x2500
+        $V  = [string][char]0x2502
+        $TL = [string][char]0x250C
+        $TR = [string][char]0x2510
+        $ML = [string][char]0x251C
+        $MR = [string][char]0x2524
+        $BL = [string][char]0x2514
+        $BR = [string][char]0x2518
+        Write-Host ""
+        Write-Host ($TL + ($H * ($Width + 4)) + $TR) -ForegroundColor DarkGray
+        Write-Host "$V  " -NoNewline -ForegroundColor DarkGray; Write-Host $PadTitle -NoNewline -ForegroundColor Cyan; Write-Host "  $V" -ForegroundColor DarkGray
+        Write-Host ($ML + ($H * ($Width + 4)) + $MR) -ForegroundColor DarkGray
+        Write-Host "$V  " -NoNewline -ForegroundColor DarkGray; Write-Host $PadSub -NoNewline -ForegroundColor Gray; Write-Host "  $V" -ForegroundColor DarkGray
+        Write-Host ($BL + ($H * ($Width + 4)) + $BR) -ForegroundColor DarkGray
+    } else {
+        Write-Host ""
+        Write-Host ("+" + ("-" * ($Width + 4)) + "+") -ForegroundColor DarkGray
+        Write-Host ("|  " + $PadTitle + "  |") -ForegroundColor Cyan
+        Write-Host ("|  " + $PadSub + "  |") -ForegroundColor Gray
+        Write-Host ("+" + ("-" * ($Width + 4)) + "+") -ForegroundColor DarkGray
+    }
+}
+
+function Write-StepInfo([string]$Message) {
+    Write-Host "$SymInfo " -NoNewline -ForegroundColor Cyan
+    Write-Host $Message
+}
+
+function Write-StepOk([string]$Message) {
+    Write-Host "$SymOk " -NoNewline -ForegroundColor Green
+    Write-Host $Message
+}
+
+function Write-StepWarn([string]$Message) {
+    Write-Host "$SymWarn " -NoNewline -ForegroundColor Yellow
+    Write-Host $Message -ForegroundColor Yellow
+}
 
 $Repo = if ($env:OPERON_REPO) { $env:OPERON_REPO } else { "operon-system/operon" }
 $AssetName = "operon-windows-x64.exe"
@@ -20,8 +70,9 @@ $BinDir = Join-Path $OperonHome "bin"
 $TargetExe = Join-Path $BinDir "opn.exe"
 $LegacyExe = Join-Path $BinDir "operon.exe"
 $TaskName = "OperonGateway"
+$PathAdded = $false
 
-Write-Host "[operon] Installing Operon CLI to $BinDir..." -ForegroundColor Cyan
+Write-Banner
 New-Item -ItemType Directory -Path $BinDir -Force | Out-Null
 
 $TmpDir = Join-Path ([System.IO.Path]::GetTempPath()) ("operon-install-" + [Guid]::NewGuid().ToString("N"))
@@ -31,7 +82,7 @@ try {
     $TmpExe = Join-Path $TmpDir $AssetName
     $SumsFile = Join-Path $TmpDir "SHA256SUMS.txt"
 
-    Write-Host "[operon] Downloading $AssetName..." -ForegroundColor Cyan
+    Write-StepInfo "Downloading $AssetName..."
     Invoke-WebRequest -Uri "$BaseUrl/$AssetName" -OutFile $TmpExe -UseBasicParsing
 
     try {
@@ -49,7 +100,7 @@ try {
     if ($ActualHash -ne $ExpectedHash) {
         throw "SHA256 mismatch for $AssetName (expected $ExpectedHash, got $ActualHash)"
     }
-    Write-Host "[operon] SHA256 verified." -ForegroundColor Green
+    Write-StepOk "SHA256 verified"
 
     # Stop active gateway and wait until binary handles close before swapping
     foreach ($Candidate in @($TargetExe, $LegacyExe)) {
@@ -77,7 +128,7 @@ try {
     Copy-Item -Path $TmpExe -Destination $TargetExe -Force
     Remove-Item -Path $BackupExe -Force -ErrorAction SilentlyContinue
     Remove-Item -Path $LegacyExe -Force -ErrorAction SilentlyContinue
-    Write-Host "[operon] Installed binary: $TargetExe" -ForegroundColor Green
+    Write-StepOk "Installed $TargetExe"
 } finally {
     Remove-Item -Path $TmpDir -Recurse -Force -ErrorAction SilentlyContinue
 }
@@ -89,7 +140,8 @@ if (($PathEntries | ForEach-Object { $_.TrimEnd('\') }) -notcontains $BinDir.Tri
     $NewPath = (@($PathEntries) + $BinDir) -join ';'
     [Environment]::SetEnvironmentVariable("Path", $NewPath, "User")
     $env:Path = "$BinDir;$env:Path"
-    Write-Host "[operon] Added $BinDir to User PATH." -ForegroundColor Green
+    $PathAdded = $true
+    Write-StepOk "Added $BinDir to User PATH"
 } else {
     $env:Path = "$BinDir;$env:Path"
 }
@@ -101,16 +153,22 @@ if (-not $NoGateway) {
         $Trigger = New-ScheduledTaskTrigger -AtLogOn
         $Settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1) -ExecutionTimeLimit ([TimeSpan]::Zero) -MultipleInstances IgnoreNew
         Register-ScheduledTask -TaskName $TaskName -Action $Action -Trigger $Trigger -Settings $Settings -Description "Operon Gateway (127.0.0.1:8765)" -Force -ErrorAction Stop | Out-Null
-        Write-Host "[operon] Gateway autostart Scheduled Task registered: $TaskName" -ForegroundColor Green
+        Write-StepOk "Autostart registered (Scheduled Task: $TaskName)"
     } catch {
         $RunKey = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Run"
         if (-not (Test-Path $RunKey)) { New-Item -Path $RunKey -Force | Out-Null }
         Set-ItemProperty -Path $RunKey -Name $TaskName -Value "`"$TargetExe`" $GatewayArgs"
-        Write-Host "[operon] Gateway autostart registered via HKCU Run key: $TaskName" -ForegroundColor Green
+        Write-StepOk "Autostart registered (HKCU Run: $TaskName)"
     }
 
-    Write-Host "[operon] Starting gateway on 127.0.0.1:8765..." -ForegroundColor Cyan
-    & $TargetExe gateway start -H 127.0.0.1 -p 8765 -d
+    Write-StepInfo "Starting local gateway (127.0.0.1:8765)..."
+    $PrevEap = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
+    try {
+        $StartOutput = & $TargetExe gateway start -H 127.0.0.1 -p 8765 -d 2>&1
+    } finally {
+        $ErrorActionPreference = $PrevEap
+    }
 
     $Healthy = $false
     for ($i = 0; $i -lt 20; $i++) {
@@ -125,13 +183,30 @@ if (-not $NoGateway) {
     }
 
     if ($Healthy) {
-        Write-Host "[operon] Local API Gateway ready (127.0.0.1:8765)" -ForegroundColor Green
+        Write-StepOk "Local gateway healthy (http://127.0.0.1:8765)"
     } else {
-        Write-Host "[operon] Warning: binary installed, but gateway health check on 127.0.0.1:8765 did not respond yet. Run 'opn gateway status' to inspect." -ForegroundColor Yellow
+        Write-StepWarn "Gateway did not pass health check yet. Run 'opn gateway status' to inspect."
+        if ($StartOutput) {
+            foreach ($Line in $StartOutput) {
+                Write-Host "  $Line" -ForegroundColor DarkGray
+            }
+        }
     }
 }
 
 $InstalledVer = (& $TargetExe --version) 2>$null
+Write-Host ""
 if ($InstalledVer) {
-    Write-Host "[operon] Ready: $InstalledVer - Run 'opn desk' (Desktop), 'opn web' (Browser UI), or 'opn setup' (QR pair)" -ForegroundColor Cyan
+    Write-StepOk "Operon CLI install complete ($InstalledVer)"
+} else {
+    Write-StepOk "Operon CLI install complete"
 }
+if ($PathAdded) {
+    Write-StepInfo "Open a new terminal window if another shell does not find 'opn' yet."
+}
+Write-Host ""
+Write-Host "Next steps:" -ForegroundColor White
+Write-Host "  opn setup    " -NoNewline -ForegroundColor Cyan; Write-Host "Pair phone or browser.tuquet.com (Tailscale HTTPS + QR)"
+Write-Host "  opn doctor   " -NoNewline -ForegroundColor DarkGray; Write-Host "Check gateway, token, Tailscale, and browser driver" -ForegroundColor DarkGray
+Write-Host "  opn desk     " -NoNewline -ForegroundColor DarkGray; Write-Host "Launch the desktop console" -ForegroundColor DarkGray
+Write-Host ""

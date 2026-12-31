@@ -1,5 +1,7 @@
 //! Zero-arg Easy Pair (`opn setup`) and actionable host diagnostics (`opn doctor`).
 
+use std::io::{self, IsTerminal};
+
 use clap::Args;
 use serde::Serialize;
 
@@ -12,7 +14,8 @@ use crate::core::host_probe::{
 };
 use crate::infrastructure::db::open_persistent_db;
 use crate::ui::prompt::{
-    clack_confirm, clack_step_info, clack_step_ok, clack_step_warn, is_interactive_tty,
+    ClackSpinner, clack_block, clack_confirm, clack_intro, clack_note, clack_outro,
+    clack_step_info, clack_step_ok, clack_step_warn, is_interactive_tty, prompt_symbols,
 };
 
 #[derive(Args, Debug, Clone)]
@@ -101,6 +104,27 @@ fn setup_ok(as_json: bool, msg: &str) {
     }
 }
 
+/// Runs a streaming external command between visual boundaries so raw tool output
+/// (`winget`, `curl`, `tailscale`) stays clearly separated from the Clack rail.
+fn run_bounded_step<F>(as_json: bool, label: &str, f: F) -> Result<(), String>
+where
+    F: FnOnce() -> Result<(), String>,
+{
+    setup_info(as_json, label);
+    let show_rule = !as_json && io::stdout().is_terminal();
+    if show_rule {
+        let sym = prompt_symbols();
+        println!("  \x1b[90m{}\x1b[0m", sym.horiz.repeat(52));
+    }
+    let result = f();
+    if show_rule {
+        let sym = prompt_symbols();
+        println!("  \x1b[90m{}\x1b[0m", sym.horiz.repeat(52));
+        println!("  \x1b[90m{}\x1b[0m", sym.bar);
+    }
+    result
+}
+
 /// Ensures Tailscale is installed, signed in, and serving `port` over HTTPS when requested.
 fn ensure_tailscale_https(
     port: u16,
@@ -119,11 +143,9 @@ fn ensure_tailscale_https(
                 )?
                 .unwrap_or(false));
         if should_install {
-            setup_info(
-                as_json,
-                "Installing Tailscale via official package manager...",
-            );
-            match install_tailscale(as_json) {
+            match run_bounded_step(as_json, "Installing Tailscale (official installer)", || {
+                install_tailscale(as_json)
+            }) {
                 Ok(()) => setup_ok(as_json, "Tailscale installed."),
                 Err(err) => clack_step_warn(format!(
                     "Could not install Tailscale automatically: {err}. Continuing with loopback."
@@ -141,19 +163,31 @@ fn ensure_tailscale_https(
         return Ok((None, false));
     }
 
+    let ts_spinner = (!as_json).then(|| ClackSpinner::start("Checking Tailscale status..."));
     let mut ts_dns = detect_tailscale_dns_name();
+    if let Some(spinner) = ts_spinner {
+        if let Some(ref dns) = ts_dns {
+            spinner.finish(format!("Tailscale connected ({dns})"));
+        } else {
+            spinner.clear();
+        }
+    }
+
     if ts_dns.is_none() {
         let should_login = yes
             || (interactive
                 && clack_confirm("Sign in to Tailscale now (opens browser)?", true)?
                     .unwrap_or(false));
         if should_login {
-            setup_info(as_json, "Starting Tailscale sign-in (`tailscale up`)...");
-            match run_tailscale_up(as_json) {
+            match run_bounded_step(
+                as_json,
+                "Starting Tailscale sign-in (`tailscale up`)",
+                || run_tailscale_up(as_json),
+            ) {
                 Ok(()) => {
                     ts_dns = detect_tailscale_dns_name();
                     if let Some(ref dns) = ts_dns {
-                        setup_ok(as_json, &format!("Tailscale connected ({dns})."));
+                        setup_ok(as_json, &format!("Tailscale connected ({dns})"));
                     }
                 }
                 Err(err) => clack_step_warn(format!(
@@ -165,17 +199,12 @@ fn ensure_tailscale_https(
 
     let mut ts_served = ts_dns.is_some() && is_tailscale_serve_configured(port);
     if ts_dns.is_some() && !ts_served && allow_auto {
-        setup_info(
-            as_json,
-            &format!(
-                "Enabling Tailscale HTTPS proxy (`tailscale serve --bg http://127.0.0.1:{port}`)..."
-            ),
-        );
-        match enable_tailscale_serve(port, as_json) {
+        let label = format!("Enabling Tailscale HTTPS proxy for port {port}");
+        match run_bounded_step(as_json, &label, || enable_tailscale_serve(port, as_json)) {
             Ok(()) => {
                 ts_served = is_tailscale_serve_configured(port);
                 if ts_served {
-                    setup_ok(as_json, "Tailscale HTTPS proxy enabled.");
+                    setup_ok(as_json, "Tailscale HTTPS proxy enabled");
                 }
             }
             Err(err) => clack_step_warn(format!(
@@ -187,20 +216,23 @@ fn ensure_tailscale_https(
     Ok((ts_dns, ts_served))
 }
 
+fn print_pairing_link(url: &str) {
+    if io::stdout().is_terminal() {
+        let sym = prompt_symbols();
+        println!("  \x1b[90m{}\x1b[0m  \x1b[1mPairing link\x1b[0m", sym.bar);
+        println!("  \x1b[90m{}\x1b[0m  \x1b[36m{url}\x1b[0m", sym.bar);
+        println!("  \x1b[90m{}\x1b[0m", sym.bar);
+    } else {
+        println!("Pairing link: {url}");
+    }
+}
+
 /// Zero-arg Easy Pair flow: sets up Tailscale HTTPS by default (unless `--no-tailscale`
 /// or `--url` is passed), issues a revocable `opn_tok_...`, and prints a scannable QR code.
 pub fn run_setup(args: SetupArgs) -> Result<(), Box<dyn std::error::Error>> {
     let config = AppConfig::load();
     let hostname = detect_hostname();
     let as_json = args.format.resolve().is_json();
-
-    let (ts_dns, ts_served) = if should_attempt_tailscale(args.url.is_some(), args.no_tailscale) {
-        ensure_tailscale_https(config.server_port, args.yes, as_json)?
-    } else {
-        let dns = detect_tailscale_dns_name();
-        let served = dns.is_some() && is_tailscale_serve_configured(config.server_port);
-        (dns, served)
-    };
 
     let name = args
         .name
@@ -209,6 +241,18 @@ pub fn run_setup(args: SetupArgs) -> Result<(), Box<dyn std::error::Error>> {
         .filter(|s| !s.is_empty())
         .map(ToString::to_string)
         .unwrap_or(hostname);
+
+    if !as_json {
+        clack_intro("OPN", &format!("Easy Pair · {name}"));
+    }
+
+    let (ts_dns, ts_served) = if should_attempt_tailscale(args.url.is_some(), args.no_tailscale) {
+        ensure_tailscale_https(config.server_port, args.yes, as_json)?
+    } else {
+        let dns = detect_tailscale_dns_name();
+        let served = dns.is_some() && is_tailscale_serve_configured(config.server_port);
+        (dns, served)
+    };
 
     let (gateway_url, using_tailscale) = match args.url {
         Some(explicit) => (explicit, false),
@@ -225,9 +269,9 @@ pub fn run_setup(args: SetupArgs) -> Result<(), Box<dyn std::error::Error>> {
     let (record, normalized_url, enroll_url) = create_enrollment_in_db(&config.data_dir, &opts)?;
 
     if args.allow_insecure_http && normalized_url.starts_with("http://") {
-        eprintln!(
-            "Warning: enrolling insecure HTTP origin ({normalized_url}). Bearer tokens are sent unencrypted."
-        );
+        clack_step_warn(format!(
+            "Enrolling insecure HTTP origin ({normalized_url}). Bearer tokens are sent unencrypted."
+        ));
     }
 
     if as_json {
@@ -244,36 +288,43 @@ pub fn run_setup(args: SetupArgs) -> Result<(), Box<dyn std::error::Error>> {
             }))?
         );
     } else {
-        println!("Operon Easy Pair ready");
-        println!("  Workstation:  {}", record.name);
-        println!("  Gateway URL:  {normalized_url}");
-        println!("  Token prefix: {}", record.token_prefix);
-        println!(
-            "  Expires at:   {}",
-            record.expires_at.as_deref().unwrap_or("never")
+        let expires = record.expires_at.as_deref().unwrap_or("never");
+        clack_note(
+            "Workstation paired",
+            &[
+                format!("Workstation:  {}", record.name),
+                format!("Gateway URL:  {normalized_url}"),
+                format!("Token prefix: {}", record.token_prefix),
+                format!("Expires at:   {expires}"),
+                format!("Revoke later: opn gateway revoke {}", record.id),
+            ],
         );
         if !args.no_qr {
             match render_terminal_qr(&enroll_url) {
-                Ok(qr) => println!("\n{qr}\n"),
-                Err(err) => eprintln!("(Could not render terminal QR: {err})"),
+                Ok(qr) => clack_block(&qr),
+                Err(err) => clack_step_warn(format!("Could not render terminal QR: {err}")),
             }
         }
-        println!("Pairing link:\n  {enroll_url}");
+        print_pairing_link(&enroll_url);
         if using_tailscale {
-            println!("Scan with your phone camera (Tailscale HTTPS ready).");
+            clack_step_ok("Scan with your phone camera (Tailscale HTTPS ready)");
         } else if normalized_url.starts_with("http://127.0.0.1:") {
             if ts_dns.is_some() {
-                println!(
-                    "Loopback only — works on this PC. Enable phone QR access with: tailscale serve --bg http://127.0.0.1:{}",
+                clack_step_info(format!(
+                    "Loopback only — works on this PC. Enable phone QR access: tailscale serve --bg http://127.0.0.1:{}",
                     config.server_port
-                );
+                ));
             } else {
-                println!(
-                    "Loopback only — works on this PC. Re-run `opn setup` with Tailscale for phone QR scanning."
+                clack_step_info(
+                    "Loopback only — works on this PC. Re-run `opn setup` with Tailscale for phone QR scanning.",
                 );
             }
         }
-        println!("Revoke later:   opn gateway revoke {}", record.id);
+        if args.open {
+            clack_outro("Opening pairing link in your browser.");
+        } else {
+            clack_outro("Ready to pair.");
+        }
     }
 
     if args.open {
@@ -285,6 +336,76 @@ pub fn run_setup(args: SetupArgs) -> Result<(), Box<dyn std::error::Error>> {
 
 pub fn has_doctor_failures(checks: &[DoctorCheck]) -> bool {
     checks.iter().any(|c| c.status == "fail")
+}
+
+/// Summarizes `(ok, warn, fail, first_fix)` for the `opn doctor` footer, prioritizing failures.
+pub fn doctor_summary(checks: &[DoctorCheck]) -> (usize, usize, usize, Option<&str>) {
+    let mut ok = 0usize;
+    let mut warn = 0usize;
+    let mut fail = 0usize;
+    let mut first_fail_fix = None;
+    let mut first_warn_fix = None;
+    for check in checks {
+        match check.status {
+            "ok" => ok += 1,
+            "warn" => {
+                warn += 1;
+                if first_warn_fix.is_none() {
+                    first_warn_fix = check.fix.as_deref();
+                }
+            }
+            _ => {
+                fail += 1;
+                if first_fail_fix.is_none() {
+                    first_fail_fix = check.fix.as_deref();
+                }
+            }
+        }
+    }
+    (ok, warn, fail, first_fail_fix.or(first_warn_fix))
+}
+
+fn print_doctor_section(title: &str) {
+    if io::stdout().is_terminal() {
+        let sym = prompt_symbols();
+        println!(
+            "  \x1b[36m{}\x1b[0m  \x1b[1;97m{title}\x1b[0m",
+            sym.step_active
+        );
+    } else {
+        println!("[{title}]");
+    }
+}
+
+fn print_doctor_check(check: &DoctorCheck) {
+    if io::stdout().is_terminal() {
+        let sym = prompt_symbols();
+        let (glyph, color) = match check.status {
+            "ok" => (sym.step_submit, "\x1b[32m"),
+            "warn" => (sym.step_warn, "\x1b[33m"),
+            _ => (sym.step_cancel, "\x1b[31m"),
+        };
+        println!(
+            "  \x1b[90m{}\x1b[0m  {color}{glyph}\x1b[0m {:<16} {}",
+            sym.bar, check.label, check.detail
+        );
+        if let Some(ref fix) = check.fix {
+            println!(
+                "  \x1b[90m{}\x1b[0m      \x1b[90mfix:\x1b[0m {fix}",
+                sym.bar
+            );
+        }
+    } else {
+        let tag = match check.status {
+            "ok" => "[OK]  ",
+            "warn" => "[WARN]",
+            _ => "[FAIL]",
+        };
+        println!("  {tag} {:<16} {}", check.label, check.detail);
+        if let Some(ref fix) = check.fix {
+            println!("         fix: {fix}");
+        }
+    }
 }
 
 async fn probe_gateway_health(port: u16) -> bool {
@@ -305,6 +426,8 @@ async fn probe_gateway_health(port: u16) -> bool {
 /// Runs 5 fast local-only readiness checks with numbered fix commands.
 pub async fn run_doctor(as_json: bool) -> Result<(), Box<dyn std::error::Error>> {
     let config = AppConfig::load();
+    let hostname = detect_hostname();
+    let spinner = (!as_json).then(|| ClackSpinner::start("Running local diagnostics..."));
     let mut checks = Vec::with_capacity(5);
 
     // 1. Gateway health
@@ -436,29 +559,42 @@ pub async fn run_doctor(as_json: bool) -> Result<(), Box<dyn std::error::Error>>
         },
     });
 
+    if let Some(spinner) = spinner {
+        spinner.clear();
+    }
+
     let ok = !has_doctor_failures(&checks);
     if as_json {
         println!(
             "{}",
             serde_json::to_string_pretty(&serde_json::json!({
                 "ok": ok,
-                "hostname": detect_hostname(),
+                "hostname": hostname,
                 "checks": checks,
             }))?
         );
     } else {
-        println!("Operon Doctor — {}", detect_hostname());
-        for (idx, check) in checks.iter().enumerate() {
-            let tag = match check.status {
-                "ok" => "[OK]  ",
-                "warn" => "[WARN]",
-                _ => "[FAIL]",
-            };
-            println!("  {}. {tag} {:<16} {}", idx + 1, check.label, check.detail);
-            if let Some(ref fix) = check.fix {
-                println!("            fix: {fix}");
+        let groups: [(&str, &[&str]); 3] = [
+            ("Gateway", &["gateway", "gateway_token", "access_tokens"]),
+            ("Remote Access", &["tailscale"]),
+            ("Runtime", &["browser_runtime"]),
+        ];
+        clack_intro("OPN", &format!("Doctor · {hostname}"));
+        for (title, ids) in groups {
+            print_doctor_section(title);
+            for check in checks.iter().filter(|c| ids.contains(&c.id)) {
+                print_doctor_check(check);
             }
         }
+        let (ok_count, warn_count, fail_count, first_fix) = doctor_summary(&checks);
+        let summary = if warn_count == 0 && fail_count == 0 {
+            format!("All {ok_count} checks passed")
+        } else if let Some(fix) = first_fix {
+            format!("{ok_count} ok · {warn_count} warn · {fail_count} fail — next: {fix}")
+        } else {
+            format!("{ok_count} ok · {warn_count} warn · {fail_count} fail")
+        };
+        clack_outro(&summary);
     }
 
     if !ok {
@@ -514,5 +650,36 @@ mod tests {
             fix: Some("opn gateway start -d".to_string()),
         }];
         assert!(has_doctor_failures(&with_fail));
+    }
+
+    #[test]
+    fn doctor_summary_counts_and_prioritizes_fail_fix() {
+        let checks = vec![
+            DoctorCheck {
+                id: "tailscale",
+                label: "Tailscale HTTPS",
+                status: "warn",
+                detail: "missing".to_string(),
+                fix: Some("opn setup".to_string()),
+            },
+            DoctorCheck {
+                id: "gateway",
+                label: "Local gateway",
+                status: "fail",
+                detail: "down".to_string(),
+                fix: Some("opn gateway start -d".to_string()),
+            },
+            DoctorCheck {
+                id: "browser_runtime",
+                label: "Browser driver",
+                status: "ok",
+                detail: "ready".to_string(),
+                fix: None,
+            },
+        ];
+        assert_eq!(
+            doctor_summary(&checks),
+            (1, 1, 1, Some("opn gateway start -d"))
+        );
     }
 }
