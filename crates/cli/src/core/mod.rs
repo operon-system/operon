@@ -2,6 +2,7 @@ pub mod automation;
 pub mod browser;
 pub mod error;
 pub mod gateway_auth;
+pub mod host_probe;
 pub mod models;
 pub mod process;
 pub mod secrets;

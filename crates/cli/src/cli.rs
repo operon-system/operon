@@ -105,6 +105,17 @@ pub enum Commands {
     #[command(name = "version")]
     Version,
 
+    /// Zero-arg Easy Pair: auto-detect hostname/Tailscale and print pairing QR & link
+    #[command(name = "setup")]
+    Setup(crate::commands::doctor::SetupArgs),
+
+    /// Diagnose gateway, token, Tailscale HTTPS, and browser driver readiness
+    #[command(name = "doctor")]
+    Doctor {
+        #[command(flatten)]
+        format: crate::ui::FormatArgs,
+    },
+
     /// Inspect and export system and configuration schemas
     #[command(name = "schema", hide = true)]
     Schema {

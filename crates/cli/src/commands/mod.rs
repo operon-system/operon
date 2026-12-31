@@ -1,5 +1,6 @@
 pub mod browser;
 pub mod desk;
+pub mod doctor;
 pub mod env_cmd;
 pub mod gateway;
 pub mod mcp;

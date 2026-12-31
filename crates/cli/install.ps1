@@ -133,5 +133,5 @@ if (-not $NoGateway) {
 
 $InstalledVer = (& $TargetExe --version) 2>$null
 if ($InstalledVer) {
-    Write-Host "[operon] Ready: $InstalledVer - Run 'opn web' (Browser UI) or 'opn desk' (Desktop App)" -ForegroundColor Cyan
+    Write-Host "[operon] Ready: $InstalledVer - Run 'opn desk' (Desktop), 'opn web' (Browser UI), or 'opn setup' (QR pair)" -ForegroundColor Cyan
 }

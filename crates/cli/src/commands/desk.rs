@@ -441,7 +441,7 @@ pub fn build_web_console_launch_url(port: u16, route: &str) -> String {
     attach_gateway_token_fragment(&base, token.as_deref())
 }
 
-fn open_in_system_browser(url: &str) -> Result<(), Box<dyn std::error::Error>> {
+pub(crate) fn open_in_system_browser(url: &str) -> Result<(), Box<dyn std::error::Error>> {
     #[cfg(target_os = "windows")]
     {
         std::process::Command::new("cmd")

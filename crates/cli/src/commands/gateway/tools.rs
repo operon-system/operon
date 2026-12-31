@@ -46,7 +46,7 @@ pub struct EnrollDeviceOptions {
     pub web_url: String,
 }
 
-fn create_enrollment_in_db(
+pub(crate) fn create_enrollment_in_db(
     data_dir: &str,
     opts: &EnrollDeviceOptions,
 ) -> Result<

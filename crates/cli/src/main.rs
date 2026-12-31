@@ -96,6 +96,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             println!("operon {}", env!("CARGO_PKG_VERSION"));
             Ok(())
         }
+        Some(Commands::Setup(args)) => commands::doctor::run_setup(args),
+        Some(Commands::Doctor { format }) => {
+            commands::doctor::run_doctor(format.resolve().is_json()).await
+        }
         Some(Commands::Schema { command }) => commands::schema::handle(command, false).await,
         Some(Commands::Mcp) => commands::mcp::run().await,
         None => {

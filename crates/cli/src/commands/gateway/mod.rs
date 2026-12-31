@@ -10,6 +10,7 @@ pub use supervisor::{
     check_status, get_log_file_path, get_pid_file_path, is_valid_gateway_name, restart_gateway,
     run_server, stop_gateway,
 };
+pub(crate) use tools::create_enrollment_in_db;
 pub use tools::{
     EnrollDeviceOptions, enroll_device, export_openapi, list_tokens, manage_config,
     print_probe_manifest, revoke_token,
