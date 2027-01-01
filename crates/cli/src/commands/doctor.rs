@@ -227,9 +227,96 @@ fn print_pairing_link(url: &str) {
     }
 }
 
+async fn ensure_local_gateway_for_setup(port: u16, yes: bool, as_json: bool) -> bool {
+    if probe_gateway_health(port).await {
+        setup_ok(
+            as_json,
+            &format!("Local gateway healthy (127.0.0.1:{port})"),
+        );
+        return true;
+    }
+
+    let interactive = !as_json && is_interactive_tty();
+    let should_start = yes
+        || (interactive
+            && clack_confirm(
+                &format!("Local gateway on port {port} is offline. Start it now?"),
+                true,
+            )
+            .ok()
+            .flatten()
+            .unwrap_or(false));
+
+    if !should_start {
+        if !as_json {
+            clack_step_warn(
+                "Local gateway is offline — start it with `opn gateway start -d` before scanning.",
+            );
+        }
+        return false;
+    }
+
+    let spinner =
+        (!as_json).then(|| ClackSpinner::start(format!("Starting gateway on 127.0.0.1:{port}...")));
+    let spawn_res = std::env::current_exe().and_then(|exe| {
+        let mut cmd = std::process::Command::new(exe);
+        cmd.args([
+            "gateway",
+            "start",
+            "-H",
+            "127.0.0.1",
+            "-p",
+            &port.to_string(),
+            "-d",
+        ])
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null());
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            const CREATE_NO_WINDOW: u32 = 0x08000000;
+            const DETACHED_PROCESS: u32 = 0x00000008;
+            cmd.creation_flags(CREATE_NO_WINDOW | DETACHED_PROCESS);
+        }
+        cmd.spawn()
+    });
+
+    if let Err(err) = spawn_res {
+        if let Some(sp) = spinner {
+            sp.clear();
+        }
+        clack_step_warn(format!(
+            "Failed to start gateway automatically: {err}. Run `opn gateway start -d`."
+        ));
+        return false;
+    }
+
+    for _ in 0..10 {
+        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+        if probe_gateway_health(port).await {
+            if let Some(sp) = spinner {
+                sp.finish(format!("Local gateway started (127.0.0.1:{port})"));
+            } else {
+                eprintln!("[OK] Local gateway started (127.0.0.1:{port})");
+            }
+            return true;
+        }
+    }
+
+    if let Some(sp) = spinner {
+        sp.clear();
+    }
+    clack_step_warn(format!(
+        "Gateway spawned on 127.0.0.1:{port}, but health check timed out. Inspect with `opn gateway status`."
+    ));
+    false
+}
+
 /// Zero-arg Easy Pair flow: sets up Tailscale HTTPS by default (unless `--no-tailscale`
-/// or `--url` is passed), issues a revocable `opn_tok_...`, and prints a scannable QR code.
-pub fn run_setup(args: SetupArgs) -> Result<(), Box<dyn std::error::Error>> {
+/// or `--url` is passed), verifies/starts the local gateway, issues a revocable
+/// `opn_tok_...`, and prints a scannable QR code.
+pub async fn run_setup(args: SetupArgs) -> Result<(), Box<dyn std::error::Error>> {
     let config = AppConfig::load();
     let hostname = detect_hostname();
     let as_json = args.format.resolve().is_json();
@@ -245,6 +332,12 @@ pub fn run_setup(args: SetupArgs) -> Result<(), Box<dyn std::error::Error>> {
     if !as_json {
         clack_intro("OPN", &format!("Easy Pair · {name}"));
     }
+
+    let gateway_healthy = if args.url.is_none() {
+        Some(ensure_local_gateway_for_setup(config.server_port, args.yes, as_json).await)
+    } else {
+        None
+    };
 
     let (ts_dns, ts_served) = if should_attempt_tailscale(args.url.is_some(), args.no_tailscale) {
         ensure_tailscale_https(config.server_port, args.yes, as_json)?
@@ -283,6 +376,7 @@ pub fn run_setup(args: SetupArgs) -> Result<(), Box<dyn std::error::Error>> {
                 "tokenPrefix": record.token_prefix,
                 "expiresAt": record.expires_at,
                 "gatewayUrl": normalized_url,
+                "gatewayHealthy": gateway_healthy,
                 "tailscaleAutoDetected": using_tailscale,
                 "enrollmentUrl": enroll_url,
             }))?
@@ -306,6 +400,9 @@ pub fn run_setup(args: SetupArgs) -> Result<(), Box<dyn std::error::Error>> {
             }
         }
         print_pairing_link(&enroll_url);
+        if gateway_healthy == Some(false) {
+            clack_step_info("Gateway is offline — run `opn gateway start -d` before scanning.");
+        }
         if using_tailscale {
             clack_step_ok("Scan with your phone camera (Tailscale HTTPS ready)");
         } else if normalized_url.starts_with("http://127.0.0.1:") {
@@ -322,6 +419,8 @@ pub fn run_setup(args: SetupArgs) -> Result<(), Box<dyn std::error::Error>> {
         }
         if args.open {
             clack_outro("Opening pairing link in your browser.");
+        } else if gateway_healthy == Some(false) {
+            clack_outro("Pairing link created — start gateway before scanning.");
         } else {
             clack_outro("Ready to pair.");
         }

@@ -11,6 +11,9 @@ param(
 
 $ErrorActionPreference = "Stop"
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+try {
+    [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+} catch {}
 
 $UseUnicode = [bool]($env:WT_SESSION -or $env:TERM_PROGRAM -or ($env:TERM -and $env:TERM -ne "dumb") -or $PSVersionTable.PSVersion.Major -ge 7)
 $SymInfo = if ($UseUnicode) { [string][char]0x2192 } else { "->" }
@@ -62,6 +65,46 @@ function Write-StepWarn([string]$Message) {
     Write-Host $Message -ForegroundColor Yellow
 }
 
+function Invoke-OperonDownload([string]$Uri, [string]$OutFile, [switch]$ShowProgress) {
+    $CurlExe = Get-Command curl.exe -ErrorAction SilentlyContinue
+    if ($CurlExe) {
+        $CurlArgs = if ($ShowProgress) {
+            @("-fL", "--progress-bar", "--retry", "2", "--retry-delay", "1", "-o", $OutFile, $Uri)
+        } else {
+            @("-fsSL", "--retry", "2", "--retry-delay", "1", "-o", $OutFile, $Uri)
+        }
+        $PrevEap = $ErrorActionPreference
+        $ErrorActionPreference = "Continue"
+        try {
+            & $CurlExe.Source @CurlArgs
+            $ExitCode = $LASTEXITCODE
+        } finally {
+            $ErrorActionPreference = $PrevEap
+        }
+        if ($ExitCode -ne 0) {
+            throw "Download failed (curl exit code $ExitCode): $Uri"
+        }
+        return
+    }
+
+    # PowerShell 5.1 Invoke-WebRequest is drastically slower with the default progress bar enabled.
+    $PrevProgress = $ProgressPreference
+    $ProgressPreference = "SilentlyContinue"
+    try {
+        for ($Attempt = 1; $Attempt -le 3; $Attempt++) {
+            try {
+                Invoke-WebRequest -Uri $Uri -OutFile $OutFile -UseBasicParsing
+                return
+            } catch {
+                if ($Attempt -eq 3) { throw }
+                Start-Sleep -Seconds 1
+            }
+        }
+    } finally {
+        $ProgressPreference = $PrevProgress
+    }
+}
+
 $Repo = if ($env:OPERON_REPO) { $env:OPERON_REPO } else { "operon-system/operon" }
 $AssetName = "operon-windows-x64.exe"
 $BaseUrl = "https://github.com/$Repo/releases/latest/download"
@@ -83,10 +126,12 @@ try {
     $SumsFile = Join-Path $TmpDir "SHA256SUMS.txt"
 
     Write-StepInfo "Downloading $AssetName..."
-    Invoke-WebRequest -Uri "$BaseUrl/$AssetName" -OutFile $TmpExe -UseBasicParsing
+    Invoke-OperonDownload -Uri "$BaseUrl/$AssetName" -OutFile $TmpExe -ShowProgress
+    $SizeMb = [math]::Round((Get-Item $TmpExe).Length / 1MB, 1)
+    Write-StepOk "Downloaded $AssetName ($SizeMb MB)"
 
     try {
-        Invoke-WebRequest -Uri "$BaseUrl/SHA256SUMS.txt" -OutFile $SumsFile -UseBasicParsing
+        Invoke-OperonDownload -Uri "$BaseUrl/SHA256SUMS.txt" -OutFile $SumsFile
     } catch {
         throw "Failed to download SHA256SUMS.txt for verification ($($_.Exception.Message))."
     }

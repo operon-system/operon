@@ -60,6 +60,7 @@ docker compose up -d
 Release binaries are currently published for Windows x64 only:
 ```powershell
 irm https://github.com/operon-system/operon/releases/latest/download/install.ps1 | iex
+opn setup
 ```
 
 ### Local development
@@ -85,6 +86,8 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for local CI checks, `db-reset` flags, an
 ## CLI
 
 ```bash
+opn setup                                                       # Tailscale HTTPS + QR pair
+opn doctor                                                      # Check gateway, token, Tailscale & driver
 opn gateway status
 opn gateway start -d
 opn web
